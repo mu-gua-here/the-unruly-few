@@ -17,8 +17,20 @@ class_name PlayerHUD
 @export var hunger_label: Label
 @export var energy_bar: ProgressBar
 @export var energy_label: Label
+@export var citizen_stats_bar: HBoxContainer
 @export var clock_label: Label ## top-left in-game clock (12h). Show/hide it with the toggle_clock action (G)
 @export var day_night: DayNightCycle ## where the in-game time of day is read from
+
+const STAT_ICONS := {
+	"population": "res://sprites/hud_population.svg",
+	"health": "res://sprites/hud_health.svg",
+	"hunger": "res://sprites/hud_hunger.svg",
+	"energy": "res://sprites/hud_energy.svg",
+	"happiness": "res://sprites/hud_happiness.svg",
+	"approval": "res://sprites/hud_approval.svg",
+}
+const STAT_WARN_BELOW := 60.0
+const STAT_BAD_BELOW := 30.0
 
 @export_group("Low-health warning")
 ## Below this much health (in HP) the red edge stays on screen permanently.
@@ -69,6 +81,7 @@ var _low_intensity := 0.0 # smoothed persistent low-health vignette
 var _intensity := 0.0
 var _energy_intensity := 0.0
 var _last_clock_minute := -1
+var _citizen_stats_timer := 0.0
 
 
 func _ready() -> void:
@@ -76,11 +89,17 @@ func _ready() -> void:
 	vignette.visible = false
 	_energy_vignette_mat = energy_vignette.material as ShaderMaterial
 	energy_vignette.visible = false
+	_init_stat_icons()
+	_update_citizen_stats()
 	_try_bind_player()
 
 
 func _process(delta: float) -> void:
 	_update_clock()
+	_citizen_stats_timer -= delta
+	if _citizen_stats_timer <= 0.0:
+		_citizen_stats_timer = 1.0
+		_update_citizen_stats()
 	if _player == null:
 		_try_bind_player() # the Player registers itself with Globals in its own _ready()
 
@@ -116,15 +135,17 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked():
 		return
-	if clock_label and event.is_action_pressed("toggle_clock"):
+	if clock_label and Globals.dev_mode and event.is_action_pressed("toggle_clock"):
 		clock_label.visible = not clock_label.visible
 		_last_clock_minute = -1 # refresh the text right away when it comes back
-
 
 # In-game time as 12h text. DayNightCycle.time_of_day is 0..1 with 0 = midnight, so 0.25 = 6:00 AM, 0.5 = 12:00 PM.
 # Only touches the label when the displayed minute changes.
 func _update_clock() -> void:
 	if clock_label == null or day_night == null or not clock_label.visible:
+		return
+	if not Globals.dev_mode:
+		clock_label.visible = false
 		return
 	var minute_of_day := int(day_night.time_of_day * 1440.0) % 1440
 	if minute_of_day == _last_clock_minute:
@@ -135,6 +156,76 @@ func _update_clock() -> void:
 	if hour_12 == 0:
 		hour_12 = 12
 	clock_label.text = "%d:%02d %s" % [hour_12, minute_of_day % 60, "AM" if hour_24 < 12 else "PM"]
+
+
+func _update_citizen_stats() -> void:
+	var citizen_count := 0
+	var health_total := 0.0
+	var hunger_total := 0.0
+	var energy_total := 0.0
+	var happiness_total := 0.0
+	var approval_total := 0.0
+
+	for node in get_tree().get_nodes_in_group("citizen"):
+		var citizen := node as Node3D
+		if citizen == null or bool(citizen.get("is_corpse")) or citizen.is_queued_for_deletion():
+			continue
+		var data := citizen.get("data") as CitizenData
+		if data == null:
+			continue
+		citizen_count += 1
+		health_total += float(citizen.get("health")) / maxf(float(citizen.get("max_health")), 1.0) * 100.0
+		hunger_total += float(citizen.get("hunger"))
+		energy_total += float(citizen.get("energy"))
+		happiness_total += data.happiness
+		approval_total += data.approval
+
+	if citizen_stats_bar == null:
+		return
+
+	_set_stat_chip("Population", str(citizen_count), PolicyCatalog.COLOR_VALUE)
+	var stats := [
+		["Health", health_total],
+		["Hunger", hunger_total],
+		["Energy", energy_total],
+		["Happiness", happiness_total],
+		["Approval", approval_total],
+	]
+	for stat in stats:
+		var chip_name: String = stat[0]
+		var value := "—" if citizen_count == 0 else str(roundi(float(stat[1]) / citizen_count))
+		var color := PolicyCatalog.COLOR_MUTED if citizen_count == 0 else _stat_color(float(stat[1]) / citizen_count)
+		_set_stat_chip(chip_name, value, color)
+
+
+func _init_stat_icons() -> void:
+	if citizen_stats_bar == null:
+		return
+	for key in STAT_ICONS:
+		var chip := citizen_stats_bar.get_node_or_null(String(key).capitalize())
+		if chip == null:
+			continue
+		var icon := chip.get_node_or_null("HBox/Icon") as TextureRect
+		if icon != null:
+			icon.texture = load(STAT_ICONS[key]) as Texture2D
+
+
+func _set_stat_chip(chip_name: String, value_text: String, color: Color) -> void:
+	var chip := citizen_stats_bar.get_node_or_null(chip_name)
+	if chip == null:
+		return
+	var value_label := chip.get_node_or_null("HBox/Value") as Label
+	if value_label != null:
+		value_label.text = value_text
+		value_label.add_theme_color_override("font_color", color)
+
+
+func _stat_color(value: float) -> Color:
+	if value < STAT_BAD_BELOW:
+		return PolicyCatalog.COLOR_BAD
+	if value < STAT_WARN_BELOW:
+		return PolicyCatalog.COLOR_WARN
+	return PolicyCatalog.COLOR_GOOD
 
 
 # 0 at/above low_health_threshold; below it, always at least low_health_floor, rising linearly to 1 at 0 HP.

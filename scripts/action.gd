@@ -15,7 +15,7 @@ class_name Action
 ## ALLOW / FORBID are PERMISSION actions: they never run, PolicyEngine.is_permitted() reads them (see Policy).
 ## GO_TO_ZONE walks to the nearest tile of `zone`.
 ## GO_TO_POSITION walks to a world position the player clicked (manual only: the Vector3 is the resolved_target).
-enum Kind { ASSIGN_JOB, ASSIGN_HOUSING, ASSIGN_GATHER, ASSIGN_BUILD_TASK, ASSIGN_HAUL, EAT, WANDER, REST, ALLOW, FORBID, GO_TO_ZONE, GO_TO_POSITION }
+enum Kind { ASSIGN_JOB, ASSIGN_HOUSING, ASSIGN_GATHER, ASSIGN_BUILD_TASK, ASSIGN_HAUL, EAT, WANDER, REST, ALLOW, FORBID, GO_TO_ZONE, GO_TO_POSITION, ASSIGN_GATHER_LOGS, ASSIGN_GATHER_FRUIT, ASSIGN_GATHER_HAY, CLEAR_STUMPS }
 
 ## What a permission is about. ENTER = stand on / walk through the tile; the others are the work a citizen does there.
 enum Activity { ENTER, CHOP, PICK_FRUIT, BUILD }
@@ -29,6 +29,19 @@ enum Activity { ENTER, CHOP, PICK_FRUIT, BUILD }
 
 func is_permission() -> bool:
 	return kind == Kind.ALLOW or kind == Kind.FORBID
+
+static func is_gather_action(action_kind: int) -> bool:
+	return action_kind in [Kind.ASSIGN_GATHER, Kind.ASSIGN_GATHER_LOGS, Kind.ASSIGN_GATHER_FRUIT, Kind.ASSIGN_GATHER_HAY]
+
+static func gather_resource_type(action_kind: int) -> String:
+	match action_kind:
+		Kind.ASSIGN_GATHER_LOGS:
+			return "logs"
+		Kind.ASSIGN_GATHER_FRUIT:
+			return "food"
+		Kind.ASSIGN_GATHER_HAY:
+			return "hay"
+	return ""
 
 
 static func new_assign_job() -> Action:
@@ -95,6 +108,12 @@ static func new_forbid(p_activity: Activity, p_zone: int) -> Action:
 static func new_go_to_position() -> Action:
 	var a := Action.new()
 	a.kind = Kind.GO_TO_POSITION
+	return a
+
+## Dig out the nearest reachable stump (see Citizen.start_clearing_nearest_stump). A standing task: a citizen that is free again goes for the next one.
+static func new_clear_stumps() -> Action:
+	var a := Action.new()
+	a.kind = Kind.CLEAR_STUMPS
 	return a
 
 ## Walk to the nearest tile of a zone (see Citizen.start_go_to_zone)

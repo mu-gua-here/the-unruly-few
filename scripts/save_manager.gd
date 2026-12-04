@@ -1,7 +1,7 @@
 extends Node
 class_name SaveManager
 
-## Saves and loads the game to user://savegame.tres (see SaveData). First stage: structures, logs and fruit.
+## Saves and loads the game to user://savegame.tres (see SaveData).
 ##
 ## Save: press the "save" input action. A dialog with a progress bar pops up while the data is gathered a few hundred
 ## things per frame (so the bar really moves); "Cancel" abandons it at any point. The file is written to a temp file
@@ -20,6 +20,7 @@ const CHUNK := 200 # things handled per frame, so the progress bar can update an
 const MAX_FILE_BYTES := 64 * 1024 * 1024
 const MAX_STRUCTURES := 50000
 const MAX_PROPS := 50000
+const MAX_GATHERABLES := 50000
 const MAX_ZONE_CELLS := 500000
 const MAX_COORD := 10000.0 # nothing real sits further than this from the origin
 const MAX_PROP_AMOUNT := 1000
@@ -35,18 +36,67 @@ static var _load_pending := false
 @export var cancel_button: Button
 
 var _busy := false
+var _world_ready := false # false while a load is still being applied: leaving then must not overwrite the save with a half-built world
+var _web_exit_cb: JavaScriptObject # keeps the browser callback alive
 var _cancelled := false
 var _saved_mouse_mode := Input.MOUSE_MODE_VISIBLE
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("save_manager")
 	if dialog != null:
 		dialog.visible = false
 	if cancel_button != null:
 		cancel_button.pressed.connect(func(): _cancelled = true)
+	_world_ready = not _load_pending
 	if _load_pending:
 		_load_pending = false
 		_apply_saved_game()
+	if OS.has_feature("web") and not OS.is_debug_build():
+		_hook_web_exit()
+
+# --- Save on leaving (release builds only, never debug) ---------------------------------------------------------
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_on_exit()
+
+## The browser never sends a close request: save when the tab is hidden or the page is left instead
+func _hook_web_exit() -> void:
+	_web_exit_cb = JavaScriptBridge.create_callback(_on_web_leave)
+	JavaScriptBridge.get_interface("document").addEventListener("visibilitychange", _web_exit_cb)
+	JavaScriptBridge.get_interface("window").addEventListener("pagehide", _web_exit_cb)
+
+func _on_web_leave(_args: Array) -> void:
+	if str(JavaScriptBridge.get_interface("document").visibilityState) == "hidden":
+		save_on_exit()
+
+## One quick save with no dialog, all in one go (the game is closing, there is no time for the progress bar).
+## Skipped in debug builds, while a save is already running, while a load is still being applied, and online.
+func save_on_exit() -> void:
+	var b := Globals.builder as Builder
+	if OS.is_debug_build() or _busy or not _world_ready or Globals.online_client or Globals.is_game_over or b == null:
+		return
+	var data := SaveData.new()
+	data.build_version = str(ProjectSettings.get_setting("application/config/version", ""))
+	data.saved_unix_time = int(Time.get_unix_time_from_system())
+	_capture_time(data)
+	_capture_buildings(b, data)
+	_capture_zones(b, data)
+	_capture_innovation(data)
+	_capture_gatherables(b, data)
+	for node in get_tree().get_nodes_in_group("resource_prop"):
+		var prop := node as ResourceProp
+		if prop != null and not prop.collected and not prop.is_queued_for_deletion():
+			data.prop_types.append(String(prop.get_meta("resource_type", "")))
+			data.prop_positions.append(prop.global_position)
+			data.prop_rotations.append(prop.global_rotation)
+			data.prop_amounts.append(int(prop.get_meta("amount", 1)))
+	var err := ResourceSaver.save(data, TEMP_PATH)
+	if err != OK or not _file_has_content(TEMP_PATH):
+		DirAccess.remove_absolute(TEMP_PATH)
+		return
+	_replace_save_file()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked():
@@ -106,12 +156,15 @@ func save_game() -> void:
 	var data := SaveData.new()
 	data.build_version = str(ProjectSettings.get_setting("application/config/version", ""))
 	data.saved_unix_time = int(Time.get_unix_time_from_system())
+	_capture_time(data)
 
 	if await _step(0.05, "Buildings..."):
 		_end()
 		return
 	_capture_buildings(b, data)
 	_capture_zones(b, data)
+	_capture_innovation(data)
+	_capture_gatherables(b, data)
 	if not await _capture_props(data):
 		_end()
 		return
@@ -137,6 +190,22 @@ func save_game() -> void:
 	await get_tree().create_timer(0.6).timeout
 	_end()
 
+## The time of day, so a loaded game is the same hour (and the same light) as when it was saved
+func _capture_time(data: SaveData) -> void:
+	var cycle := Globals.day_night as DayNightCycle
+	if cycle != null:
+		data.time_of_day = cycle.time_of_day
+
+## Discoveries known, pooled insight and the current research (ids only: new discoveries added later just start unknown)
+func _capture_innovation(data: SaveData) -> void:
+	var innovation := Globals.innovation
+	if innovation == null:
+		return
+	data.innovation_saved = true
+	data.known_discoveries = innovation.get_known_ids()
+	data.insight = innovation.insight
+	data.researching_id = innovation.researching.id if innovation.researching != null else ""
+
 func _capture_zones(b: Builder, data: SaveData) -> void:
 	data.zones_saved = true
 	for type in ZoneMap.BRUSHES:
@@ -157,6 +226,19 @@ func _capture_buildings(b: Builder, data: SaveData) -> void:
 		data.structure_names.append(b.structures[index].item_name)
 		data.structure_positions.append(entry["position"])
 		data.structure_yaws.append(entry["rotation_y"])
+
+## Names identify authored world objects across a clean scene reload; only non-full bushes need fruit state.
+func _capture_gatherables(b: Builder, data: SaveData) -> void:
+	for object_name in b.felled_objects:
+		data.felled_object_names.append(object_name)
+	for node in get_tree().get_nodes_in_group("fruit_bush"):
+		var bush := node as FruitBush
+		if bush == null or bush.is_queued_for_deletion():
+			continue
+		var fruits_left := bush.fruits_left()
+		if fruits_left < bush.get_fruit_count():
+			data.fruit_bush_names.append(String(bush.name))
+			data.fruit_bush_fruits_left.append(fruits_left)
 
 ## Loose logs / fruit, a chunk per frame. Returns false if the player cancelled.
 func _capture_props(data: SaveData) -> bool:
@@ -231,6 +313,9 @@ func _is_sane(d: SaveData) -> bool:
 	var p := d.prop_types.size()
 	if p > MAX_PROPS or d.prop_positions.size() != p or d.prop_rotations.size() != p or d.prop_amounts.size() != p:
 		return false
+	var f := d.fruit_bush_names.size()
+	if d.felled_object_names.size() > MAX_GATHERABLES or f > MAX_GATHERABLES or d.fruit_bush_fruits_left.size() != f:
+		return false
 	var z := d.zone_cells.size()
 	return z <= MAX_ZONE_CELLS and d.zone_names.size() == z
 
@@ -249,6 +334,7 @@ func _apply_saved_game() -> void:
 	_begin("Loading game", "Starting the world...", "Skip")
 	var data := _read_save()
 	if data == null:
+		_world_ready = true # nothing to apply: the fresh world is the world
 		_end()
 		_notice("Load failed", "The save file is missing or damaged.", 3.0)
 		return
@@ -263,9 +349,11 @@ func _apply_saved_game() -> void:
 	if await _step(0.1, "Buildings..."):
 		_end()
 		return
+	_apply_time(data)
 	if not await _apply_buildings(b, data):
 		_end()
 		return
+	_apply_gatherables(b, data)
 	if data.zones_saved:
 		var cells := PackedVector3Array()
 		var names := PackedStringArray()
@@ -274,13 +362,22 @@ func _apply_saved_game() -> void:
 				cells.append(data.zone_cells[i])
 				names.append(data.zone_names[i])
 		b.restore_zones(cells, names)
+	if data.innovation_saved and Globals.innovation != null:
+		Globals.innovation.load_state(data.known_discoveries, data.insight, data.researching_id)
 	if not await _apply_props(b, data):
 		_end()
 		return
 	_set_progress(1.0, "Loaded")
+	_world_ready = true
 	cancel_button.visible = false
 	await get_tree().create_timer(0.6).timeout
 	_end()
+
+## Puts the clock back to the saved hour (ignored for saves from before it was kept, or a nonsense value)
+func _apply_time(data: SaveData) -> void:
+	var cycle := Globals.day_night as DayNightCycle
+	if cycle != null and is_finite(data.time_of_day) and data.time_of_day >= 0.0 and data.time_of_day <= 1.0:
+		cycle.time_of_day = data.time_of_day
 
 func _apply_buildings(b: Builder, data: SaveData) -> bool:
 	b.clear_placed_structures()
@@ -301,6 +398,28 @@ func _apply_buildings(b: Builder, data: SaveData) -> bool:
 	if missing > 0:
 		push_warning("SaveManager: %d saved buildings no longer exist in this build and were skipped." % missing)
 	return true
+
+## Replays felling against the fresh authored world and restores fruit already picked from standing bushes.
+func _apply_gatherables(b: Builder, data: SaveData) -> void:
+	var felled := {}
+	for object_name in data.felled_object_names:
+		felled[object_name] = true
+	var ids_by_name := {}
+	for id in b.placed_structures:
+		var node := b.placed_structures[id].get("node") as Node3D
+		if node != null:
+			ids_by_name[String(node.name)] = id
+	for object_name in felled:
+		if ids_by_name.has(object_name):
+			b.remove_structure_instance(ids_by_name[object_name])
+
+	var fruits_by_name := {}
+	for i in data.fruit_bush_names.size():
+		fruits_by_name[data.fruit_bush_names[i]] = data.fruit_bush_fruits_left[i]
+	for node in get_tree().get_nodes_in_group("fruit_bush"):
+		var bush := node as FruitBush
+		if bush != null and fruits_by_name.has(String(bush.name)):
+			bush.set_fruits_left(clampi(fruits_by_name[String(bush.name)], 0, bush.get_fruit_count()))
 
 func _apply_props(b: Builder, data: SaveData) -> bool:
 	var total := data.prop_types.size()

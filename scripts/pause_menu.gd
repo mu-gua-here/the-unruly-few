@@ -20,7 +20,7 @@ const PREVIEW_SOUND := "sounds/toggle.ogg" # played when you let go of a volume 
 const PREVIEW_VOLUME_DB := -20.0
 ## The UI is always drawn at this fraction of the window's base size; the UI scale setting multiplies on top of it, so the
 ## slider reads 1.00x at the default look (applied content_scale_factor = slider * UI_BASE_SCALE)
-const UI_BASE_SCALE := 1.0
+const UI_BASE_SCALE := 0.85
 
 # Auto quality: after every change it waits AUTO_SETTLE (shaders / buffers hitch), then averages the frame rate over
 # AUTO_WINDOW seconds; below AUTO_LOW_RATIO of the FPS cap it drops one preset. It never goes back up on its own (that would
@@ -81,6 +81,7 @@ const CONTROL_ROWS := [
 		"selection_5", "selection_6", "selection_7", "selection_8", "selection_9",
 	]],
 	["Change hotbar page", ["hotbar_page_prev", "hotbar_page_next"]],
+	["Open research window", ["open_research"]],
 	["Open policy editor", ["open_policy_editor"]],
 	["Show / hide clock", ["toggle_clock"]],
 	["Game speed (slower / normal / faster)", ["time_slower", "time_normal", "time_faster"]],
@@ -88,11 +89,23 @@ const CONTROL_ROWS := [
 	["Quick load", ["load"]],
 ]
 
-const CONTROL_NOTES := [
-	"Left-click selects citizens and picks up loose items or fruit. Hold left-click to chop trees or help build. Select a citizen, then click a tree, fruit bush or construction site to assign them.",
-	"Build mode: click to place. Press Z to enter / leave zone painting; use 1-5 to choose a brush and click-drag to paint.",
-	"Drag with the right or middle mouse button to orbit the camera; left-drag empty ground also orbits. Scroll to zoom. Right-click rotates the selected building.",
-	"Offline / host: hold F to eat carried fruit. Press X to sleep or wake.",
+const TUTORIAL_CARDS := [
+	{
+		"title": "Give your people a purpose",
+		"text": "Left-click a citizen to select them, then click a tree, fruit bush or building site to send them there. Need a hand yourself? Hold left-click to gather fruit, chop, or help build.",
+	},
+	{
+		"title": "Claim a patch of ground",
+		"text": "Press [b]Z[/b] to paint zones, then [b]1-7[/b] to pick a brush. Click-drag to mark wood, hay or food stockpiles, gathering, building or restricted ground. A full stockpile means overflow on the ground - make room for more tiles.",
+	},
+	{
+		"title": "Take in the whole valley",
+		"text": "Drag with the right or middle mouse button to orbit; left-drag empty ground works too. Scroll to zoom. Right-click a selected building to rotate it.",
+	},
+	{
+		"title": "Look after yourself",
+		"text": "Carry fruit, then hold [b]F[/b] to eat. Press [b]X[/b] to sleep - time races ahead until you are rested or hurt. Playing offline? Use the game-speed keys to set your own pace.",
+	},
 ]
 
 @export var sun: DirectionalLight3D
@@ -104,6 +117,12 @@ const CONTROL_NOTES := [
 @export var save_dialog: CanvasLayer
 
 @onready var _menu := %MenuLayer as CanvasLayer
+@onready var _tutorial_layer := %TutorialLayer as CanvasLayer
+@onready var _tutorial_step_label := %TutorialStep as Label
+@onready var _tutorial_title := %TutorialTitle as Label
+@onready var _tutorial_text := %TutorialText as RichTextLabel
+@onready var _tutorial_back := %TutorialBack as Button
+@onready var _tutorial_next := %TutorialNext as Button
 @onready var _center := %Center as Control
 @onready var _main_page := %MainPage as Control
 @onready var _settings_page := %SettingsPage as Control
@@ -136,6 +155,8 @@ var _base_drag_sens := 0.25
 var _quit_armed := false
 var _dirty := false
 var _syncing := false # true while the widgets are being set from the settings, so they don't write back
+var _tutorial_seen := false
+var _tutorial_index := 0
 
 # Auto quality bookkeeping (msec timestamps, so the game-speed control can't skew it)
 var _auto_window_start := 0
@@ -173,6 +194,7 @@ func _notification(what: int) -> void:
 		open()
 
 func _process(_delta: float) -> void:
+	_maybe_show_tutorial()
 	if _show_fps:
 		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	if _auto:
@@ -212,6 +234,12 @@ func _max_quality() -> int:
 # --- Opening and closing -------------------------------------------------------
 
 func _input(event: InputEvent) -> void:
+	if _tutorial_layer.visible:
+		if event is InputEventKey:
+			if event.is_action_pressed(PAUSE_ACTION, false, true):
+				_finish_tutorial()
+			get_viewport().set_input_as_handled()
+		return
 	if not _menu.visible or not event is InputEventKey:
 		return
 	# Input is disabled while paused: keys never reach the game (some nodes keep running while paused, e.g. quick save)
@@ -246,7 +274,7 @@ func open() -> void:
 	_set_paused(true)
 
 func is_open() -> bool:
-	return _menu.visible
+	return _menu.visible or _tutorial_layer.visible
 
 func close() -> void:
 	_save_settings()
@@ -284,6 +312,9 @@ func _show_page(page: Control) -> void:
 
 func _connect_widgets() -> void:
 	%Dim.gui_input.connect(_on_dim_gui_input)
+	_tutorial_back.pressed.connect(_previous_tutorial_card)
+	%TutorialSkip.pressed.connect(_finish_tutorial)
+	_tutorial_next.pressed.connect(_next_tutorial_card)
 	%ResumeButton.pressed.connect(close)
 	%SettingsButton.pressed.connect(_show_page.bind(_settings_page))
 	%BackButton.pressed.connect(_show_page.bind(_main_page))
@@ -375,9 +406,12 @@ func _on_load_pressed() -> void:
 func _on_quit_pressed() -> void:
 	if not _quit_armed:
 		_quit_armed = true
-		_quit_button.text = "Unsaved progress is lost. Quit?"
+		_quit_button.text = "Unsaved progress is lost. Quit?" if OS.is_debug_build() else "Quit game? (progress is saved)"
 		return
 	_save_settings()
+	var saver := get_tree().get_first_node_in_group("save_manager")
+	if saver != null:
+		saver.save_on_exit() # release builds only; does nothing in debug
 	get_tree().quit()
 
 # --- Applying ------------------------------------------------------------------
@@ -486,10 +520,46 @@ func _build_controls_text() -> void:
 				keys.append(key)
 		if not keys.is_empty():
 			text += "%s: [b]%s[/b]\n" % [row[0], " / ".join(keys)]
-	for note in CONTROL_NOTES:
-		text += "%s\n" % note
 	text += "Pause menu: [b]%s[/b]" % _key_texts(PAUSE_ACTION, false)
 	(%ControlsText as RichTextLabel).text = text
+
+func _maybe_show_tutorial() -> void:
+	if _tutorial_seen or _tutorial_layer.visible or Globals.hosting_world or _dialog_showing():
+		return
+	if view != null and view.has_method("is_open") and bool(view.call("is_open")):
+		return
+	_tutorial_index = 0
+	_update_tutorial_card()
+	_tutorial_layer.visible = true
+	Globals.cancel_gameplay_input()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_set_paused(true)
+
+func _update_tutorial_card() -> void:
+	var card: Dictionary = TUTORIAL_CARDS[_tutorial_index]
+	_tutorial_step_label.text = "FIELD GUIDE  /  %d OF %d" % [_tutorial_index + 1, TUTORIAL_CARDS.size()]
+	_tutorial_title.text = card["title"]
+	_tutorial_text.text = card["text"]
+	_tutorial_back.disabled = _tutorial_index == 0
+	_tutorial_next.text = "Start playing" if _tutorial_index == TUTORIAL_CARDS.size() - 1 else "Next"
+
+func _previous_tutorial_card() -> void:
+	_tutorial_index = maxi(0, _tutorial_index - 1)
+	_update_tutorial_card()
+
+func _next_tutorial_card() -> void:
+	if _tutorial_index == TUTORIAL_CARDS.size() - 1:
+		_finish_tutorial()
+		return
+	_tutorial_index += 1
+	_update_tutorial_card()
+
+func _finish_tutorial() -> void:
+	_tutorial_layer.visible = false
+	_tutorial_seen = true
+	_dirty = true
+	_save_settings()
+	_set_paused(false)
 
 ## Key names of an action as text (the keyboard and mouse bindings only); `first_only` stops at the first one
 func _key_texts(action: StringName, first_only: bool) -> String:
@@ -528,11 +598,11 @@ func _load_settings() -> void:
 	_ui_scale = clampf(config.get_value("interface", "ui_scale_rel", _ui_scale), 0.5, 2.0)
 	_sensitivity = clampf(config.get_value("interface", "sensitivity", _sensitivity), 0.1, 3.0)
 	_show_fps = config.get_value("interface", "show_fps", _show_fps)
+	_tutorial_seen = config.get_value("tutorial", "seen", _tutorial_seen)
 
 func _save_settings() -> void:
 	if not _dirty:
 		return
-	_dirty = false
 	var config := ConfigFile.new()
 	for bus in _volume:
 		config.set_value("audio", String(bus).to_lower(), _volume[bus])
@@ -545,6 +615,7 @@ func _save_settings() -> void:
 	config.set_value("interface", "ui_scale_rel", _ui_scale)
 	config.set_value("interface", "sensitivity", _sensitivity)
 	config.set_value("interface", "show_fps", _show_fps)
+	config.set_value("tutorial", "seen", _tutorial_seen)
 	var err := config.save(SETTINGS_PATH)
 	if err != OK:
 		push_error("PauseMenu: failed to save settings (error %d)." % err)

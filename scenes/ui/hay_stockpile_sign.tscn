@@ -1,0 +1,124 @@
+[gd_scene format=3 uid="uid://y1wawm4y27ft"]
+
+[ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="1_font"]
+[ext_resource type="Script" uid="uid://bsrrqb1wxh16c" path="res://scripts/stockpile_sign.gd" id="2_sign"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_post"]
+albedo_color = Color(0.52, 0.34, 0.18, 1)
+
+[sub_resource type="CylinderMesh" id="Mesh_post"]
+material = SubResource("Mat_post")
+top_radius = 0.1
+bottom_radius = 0.13
+height = 2.9
+radial_segments = 8
+
+[sub_resource type="CylinderShape3D" id="Shape_post"]
+height = 2.9
+radius = 0.13
+
+[sub_resource type="StandardMaterial3D" id="Mat_board"]
+albedo_color = Color(0.88, 0.74, 0.4, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_board"]
+material = SubResource("Mat_board")
+size = Vector3(2.4, 1.3, 0.14)
+
+[sub_resource type="BoxShape3D" id="Shape_board"]
+size = Vector3(2.4, 1.3, 0.14)
+
+[sub_resource type="StandardMaterial3D" id="Mat_trim"]
+albedo_color = Color(0.62, 0.45, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_trim"]
+material = SubResource("Mat_trim")
+size = Vector3(2.7, 0.14, 0.24)
+
+[sub_resource type="BoxShape3D" id="Shape_trim"]
+size = Vector3(2.7, 0.14, 0.24)
+
+[node name="HayStockpileSign" type="Node3D" unique_id=829172330 node_paths=PackedStringArray("front_count", "back_count")]
+script = ExtResource("2_sign")
+front_count = NodePath("FrontCount")
+back_count = NodePath("BackCount")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1894948574]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+radius = 1.5
+affect_navigation_mesh = true
+carve_navigation_mesh = true
+avoidance_layers = 2
+
+[node name="PostLeft" type="MeshInstance3D" parent="." unique_id=1666884794]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 1.45, 0)
+mesh = SubResource("Mesh_post")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="PostLeft" unique_id=1497669170]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PostLeft/StaticBody3D" unique_id=1690690506]
+shape = SubResource("Shape_post")
+
+[node name="PostRight" type="MeshInstance3D" parent="." unique_id=866437616]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 1.45, 0)
+mesh = SubResource("Mesh_post")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="PostRight" unique_id=795781338]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PostRight/StaticBody3D" unique_id=539998291]
+shape = SubResource("Shape_post")
+
+[node name="Board" type="MeshInstance3D" parent="." unique_id=762449554]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+mesh = SubResource("Mesh_board")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Board" unique_id=431951231]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Board/StaticBody3D" unique_id=11104207]
+shape = SubResource("Shape_board")
+
+[node name="TopTrim" type="MeshInstance3D" parent="." unique_id=681652093]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.72, 0)
+mesh = SubResource("Mesh_trim")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="TopTrim" unique_id=661466812]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TopTrim/StaticBody3D" unique_id=1248911630]
+shape = SubResource("Shape_trim")
+
+[node name="FrontTitle" type="Label3D" parent="." unique_id=1887641983]
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 2.2, 0.08)
+pixel_size = 0.009
+modulate = Color(0.98, 0.92, 0.7, 1)
+outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
+text = "HAY"
+font = ExtResource("1_font")
+font_size = 72
+outline_size = 14
+
+[node name="FrontCount" type="Label3D" parent="." unique_id=1745176178]
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 1.6, 0.08)
+pixel_size = 0.007
+modulate = Color(0.98, 0.92, 0.7, 1)
+outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
+text = "Hay: 0"
+font = ExtResource("1_font")
+font_size = 64
+
+[node name="BackTitle" type="Label3D" parent="." unique_id=1456659268]
+transform = Transform3D(-0.5, 0, 7.54979e-08, 0, 0.5, 0, -7.54979e-08, 0, -0.5, 0, 2.2, -0.08)
+pixel_size = 0.009
+modulate = Color(0.98, 0.92, 0.7, 1)
+outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
+text = "HAY"
+font = ExtResource("1_font")
+font_size = 72
+outline_size = 14
+
+[node name="BackCount" type="Label3D" parent="." unique_id=1289042848]
+transform = Transform3D(-0.5, 0, 7.54979e-08, 0, 0.5, 0, -7.54979e-08, 0, -0.5, 0, 1.6, -0.08)
+pixel_size = 0.007
+modulate = Color(0.98, 0.92, 0.7, 1)
+outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
+text = "Hay: 0"
+font = ExtResource("1_font")
+font_size = 64

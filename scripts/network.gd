@@ -97,6 +97,21 @@ func _process(delta: float) -> void:
 			_set_status("Could not reach the server.\nRetrying in %d s ..." % ceili(_retry_left))
 
 
+# The SceneTree's multiplayer peer outlives this node: reload_current_scene() (loading a save) frees the Network, but the old
+# WebSocket server keeps its port and an old client its socket, so the fresh Network's create_server() then fails with
+# "already in use" (error 22). Hand everything back when this node leaves the tree, and again before starting a server.
+func _release_old_peer() -> void:
+	var old := multiplayer.multiplayer_peer
+	if old != null and not (old is OfflineMultiplayerPeer):
+		old.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+func _exit_tree() -> void:
+	_release_old_peer()
+	if Globals.network == self:
+		Globals.network = null
+
+
 # --- Username ---
 
 # Shown on every start with the saved name filled in, so it is one Enter to carry on (or type another name).
@@ -221,12 +236,16 @@ func register_player(requested_name: String, requested_color: Color) -> void:
 
 func _start_server() -> void:
 	var port := int(_user_arg("--port=", str(DEFAULT_PORT)))
+	_release_old_peer() # a reload (loading a save) leaves the previous run's socket open on this port
 	var peer := WebSocketMultiplayerPeer.new()
 	peer.inbound_buffer_size = BUFFER_SIZE # a late joiner is sent the world's history in big chunks
 	peer.outbound_buffer_size = BUFFER_SIZE
 	var err := peer.create_server(port, "*", _tls_options())
 	if err != OK:
-		push_error("Network: could not start the server on port %d (error %d)." % [port, err])
+		if err == ERR_ALREADY_IN_USE:
+			push_error("Network: port %d is already in use -- is another server (or a second copy of the game started as a server) running?" % port)
+		else:
+			push_error("Network: could not start the server on port %d (error %d)." % [port, err])
 		_set_status("Server failed to start (error %d)" % err)
 		return
 	multiplayer.multiplayer_peer = peer

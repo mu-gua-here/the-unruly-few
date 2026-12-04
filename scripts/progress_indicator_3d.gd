@@ -77,13 +77,14 @@ func _apply_value_visibility() -> void:
 # flag "stalled, missing resources" (e.g. a red/orange tint) without needing
 # a second bar node.
 func set_bar_color(new_color: Color) -> void:
+	if bar_color == new_color:
+		return
 	bar_color = new_color
-	if _fill_style != null:
-		_fill_style.bg_color = new_color
 
 func set_visible_in_range(in_range: bool) -> void:
+	var update_mode := SubViewport.UPDATE_ALWAYS if in_range else SubViewport.UPDATE_DISABLED
+	if sprite.visible == in_range and viewport.render_target_update_mode == update_mode:
+		return
 	sprite.visible = in_range
 	_apply_value_visibility()
-	viewport.render_target_update_mode = (
-		SubViewport.UPDATE_ALWAYS if in_range else SubViewport.UPDATE_DISABLED
-	)
+	viewport.render_target_update_mode = update_mode

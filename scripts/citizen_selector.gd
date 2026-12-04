@@ -28,10 +28,13 @@ var builder: Node = null
 @export_subgroup("")
 @export var hostile_label: Label
 @export var assign_hint_label: Label
+@export var track_button: Button
 @export var ring: MeshInstance3D
 @export var outline_material: Material ## yellow overlay drawn on a citizen under the mouse (within the player's reach) as a "you can select me" hint
+@export var tracking_material: Material ## the tracked citizen's overlay: drawn through walls and above everything else (depth test off)
 var _hovered: Node3D = null # citizen under the mouse and within the player's reach: gets the outline as a "you can select me" hint
 var _hover_meshes: Array[MeshInstance3D] = []
+var _tracked_meshes: Array[MeshInstance3D] = []
 
 var _plate_hover: Node3D = null # citizen under the mouse at any distance: the only one (besides the selected) with a nameplate
 var _details_open := false # the player's choice; the panel only shows while a citizen is selected, and stays open when selecting someone else
@@ -43,6 +46,7 @@ func _ready() -> void:
 	ring.visible = false
 	hostile_label.visible = false
 	assign_hint_label.visible = false
+	track_button.toggled.connect(_on_track_toggled)
 	# Try to auto-find the camera if not assigned, so this works even if you
 	# forget to wire it up in the Inspector.
 	if view_camera == null:
@@ -58,6 +62,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == details_key and selected_citizen != null:
 		_details_open = not _details_open
 		details_panel.visible = _details_open
+		get_viewport().set_input_as_handled()
+		return
+	# Esc lets go of the citizen without clicking the ground (which would send them walking there)
+	if selected_citizen != null and event.is_action_pressed("ui_cancel") and not event.is_echo():
+		_deselect()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -92,9 +101,10 @@ func _try_select_at(screen_pos: Vector2) -> void:
 		return
 	
 	
-	# Not a citizen -- with a CITIZEN selected (the player isn't commandable), a click on the world sends them to that spot.
+	# Not a citizen -- with a CITIZEN selected (the player isn't commandable), a click on a tree or bush sends them to gather it,
+	# and a click on any other spot sends them to walk there.
 	if selected_citizen and is_instance_valid(selected_citizen) and result and result.has("position"):
-		var ok := _execute_go_to(result.position)
+		var ok := _execute_click_order(screen_pos, result.position)
 		_flash_assign_hint(ok)
 		_after_assign(ok)
 		get_viewport().set_input_as_handled()
@@ -126,6 +136,26 @@ func _find_nearest_on_screen(screen_pos: Vector2) -> Node3D:
 			best = c
 	
 	return best
+
+## What a click on the world orders: a tree or bush under the cursor is GATHERED (walk there and chop / pick, then carry on with
+## the nearest ones), anything else is just a walk to that spot. Online the server only knows the walk for now.
+func _execute_click_order(screen_pos: Vector2, world_pos: Vector3) -> bool:
+	if not Globals.online_client and builder != null:
+		# A loose log or fruit under the click: the citizen fetches that one (Action.ASSIGN_HAUL with the prop as its target)
+		var prop := _prop_at(screen_pos)
+		if prop != null:
+			return PolicyEngine.execute(Action.new_assign_haul(), selected_citizen, String(prop.name))
+		# A stump under the click comes before trees (its own collider, so surrounding trees can't claim the click): clear it
+		# (a task of its own, see Citizen.start_clearing_stump)
+		var stump: Node3D = builder.pick_stump_node_at(screen_pos)
+		if stump != null and selected_citizen.has_method("start_clearing_stump"):
+			return selected_citizen.start_clearing_stump(stump)
+		var id: String = builder.pick_object_at(screen_pos)
+		if id != Builder.NO_ID:
+			var index: int = builder.get_structure_index(id)
+			if index >= 0 and index < builder.structures.size() and builder.structures[index].gatherable:
+				return PolicyEngine.execute(Action.new_assign_gather(), selected_citizen, id)
+	return _execute_go_to(world_pos)
 
 ## Orders the selected citizen to walk to a world position. Online the citizen lives on the server, so ask it to do this and
 ## show its answer when it arrives (WorldSync.assign_result).
@@ -165,6 +195,9 @@ func _flash_assign_hint(success: bool, reason: String = PolicyEngine.last_failur
 
 func _select(citizen: Node3D) -> void:
 	_set_hover(null) # the outline goes away on click; from here on it marks assignable targets instead
+	_set_tracked_citizen(null)
+	track_button.set_pressed_no_signal(false)
+	track_button.text = "Track position"
 	_hide_selected_plate()
 	selected_citizen = citizen
 	_set_plate(citizen, true) # the selected citizen keeps their nameplate even when the mouse moves away
@@ -179,11 +212,54 @@ func _hide_selected_plate() -> void:
 		_set_plate(selected_citizen, false)
 
 func _deselect() -> void:
+	_set_tracked_citizen(null)
+	track_button.set_pressed_no_signal(false)
+	track_button.text = "Track position"
 	_hide_selected_plate()
 	selected_citizen = null
 	panel.visible = false
 	details_panel.visible = false
 	ring.visible = false
+
+## A citizen died and became a body: let go of it if it was selected, tracked or hovered
+func on_citizen_gone(citizen: Node3D) -> void:
+	if selected_citizen == citizen:
+		_deselect()
+	if _hovered == citizen:
+		_set_hover(null)
+	if _plate_hover == citizen:
+		_plate_hover = null
+
+## From the Data Hub: selects the citizen and tracks them (outlined through walls), as if "Track position" was pressed
+func track_citizen(citizen: Node3D) -> void:
+	if citizen == null or not is_instance_valid(citizen):
+		return
+	_select(citizen) # (clears any earlier tracking)
+	track_button.set_pressed_no_signal(true)
+	track_button.text = "Stop tracking"
+	_set_tracked_citizen(citizen)
+
+func _on_track_toggled(enabled: bool) -> void:
+	if selected_citizen == null or not is_instance_valid(selected_citizen):
+		track_button.set_pressed_no_signal(false)
+		return
+	_set_tracked_citizen(selected_citizen if enabled else null)
+	track_button.text = "Stop tracking" if enabled else "Track position"
+
+func _set_tracked_citizen(citizen: Node3D) -> void:
+	for mesh in _tracked_meshes:
+		if is_instance_valid(mesh):
+			mesh.material_overlay = null
+	_tracked_meshes.clear()
+	if citizen == null:
+		return
+	var overlay: Material = tracking_material if tracking_material != null else outline_material
+	if overlay == null:
+		return
+	for node in citizen.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		mesh.material_overlay = overlay
+		_tracked_meshes.append(mesh)
 
 ## The citizen under the mouse: whatever the physics ray hits first. If that is a citizen it is picked; if it is a tree,
 ## log or building it blocks the click. The on-screen click assist (a moving citizen is easy to miss by a few pixels)
@@ -216,8 +292,7 @@ func _in_work_reach(citizen: Node3D) -> bool:
 ## A citizen's floating nameplate (name and bars) shows only while the mouse is on them (any distance), or while they
 ## are selected -- 100 citizens in one spot would otherwise pile up into an unreadable mess. Other players' nameplates
 ## are never touched.
-func _update_nameplates() -> void:
-	var under_mouse := _citizen_under_mouse(false)
+func _update_nameplates(under_mouse: Node3D) -> void:
 	if under_mouse == _plate_hover:
 		return
 	if _plate_hover != null and is_instance_valid(_plate_hover) and _plate_hover != selected_citizen:
@@ -232,15 +307,48 @@ func _set_plate(citizen: Node3D, shown: bool) -> void:
 		plate.set_shown(shown)
 
 ## Yellow outline on the hovered citizen, only while they are within the player's work reach
-func _update_hover() -> void:
+func _update_hover(hovered_any: Node3D) -> void:
 	var target: Node3D = null
 	var player := Globals.player
-	if player != null and (builder == null or not builder.build_mode):
-		var candidate := _citizen_under_mouse()
-		if candidate != null and candidate != selected_citizen \
-				and Builder.flat_distance(candidate.global_position, player.global_position) <= Builder.PLAYER_WORK_REACH:
-			target = candidate
+	if player != null and (builder == null or not builder.build_mode) and hovered_any != null and hovered_any != selected_citizen:
+		if _in_work_reach(hovered_any):
+			target = hovered_any
 	_set_hover(target)
+
+# --- Assignment target hint: while a citizen is selected, the tree / bush under the cursor is outlined, so the player can see
+# that a click would send the citizen to gather it (the same ray the click uses, Builder.pick_gatherable_node_at).
+var _assign_hovered: Node3D = null
+var _assign_meshes: Array[MeshInstance3D] = []
+
+## The loose log / fruit under a screen position (see Player.prop_under_cursor), or null
+func _prop_at(screen_pos: Vector2) -> ResourceProp:
+	var player := Globals.player
+	if player == null or not player.has_method("prop_under_cursor"):
+		return null
+	return player.prop_under_cursor(screen_pos)
+
+func _update_assign_hover() -> void:
+	var target: Node3D = null
+	if selected_citizen != null and is_instance_valid(selected_citizen) and builder != null \
+			and not builder.build_mode and not Globals.online_client and not Globals.is_gameplay_input_blocked():
+		target = _prop_at(Globals.aim_position()) # a loose log / fruit first: that is what a click would fetch
+		if target == null:
+			target = builder.pick_stump_node_at(Globals.aim_position()) # a stump can be cleared too (before trees, like the click)
+		if target == null:
+			target = builder.pick_gatherable_node_at(Globals.aim_position())
+	if target == _assign_hovered:
+		return
+	for mesh in _assign_meshes:
+		if is_instance_valid(mesh):
+			mesh.material_overlay = null
+	_assign_meshes.clear()
+	_assign_hovered = target
+	if target == null or outline_material == null:
+		return
+	for node in target.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		mesh.material_overlay = outline_material
+		_assign_meshes.append(mesh)
 
 func _set_hover(target: Node3D) -> void:
 	if target == _hovered:
@@ -258,8 +366,10 @@ func _set_hover(target: Node3D) -> void:
 		_hover_meshes.append(mesh)
 
 func _process(_delta: float) -> void:
-	_update_hover()
-	_update_nameplates()
+	var hovered_any := _citizen_under_mouse(false)
+	_update_hover(hovered_any)
+	_update_assign_hover()
+	_update_nameplates(hovered_any)
 	if selected_citizen and is_instance_valid(selected_citizen):
 		_refresh_panel()
 		_update_ring_position()
@@ -268,8 +378,11 @@ func _process(_delta: float) -> void:
 		_deselect()
 
 func _update_ring_position() -> void:
-	# Flat ring sitting just above the ground at the citizen's feet
-	ring.global_position = selected_citizen.global_position + Vector3(0, 0.05, 0)
+	var hidden: bool = selected_citizen.get("is_in_hut") == true or not selected_citizen.visible
+	ring.visible = not hidden
+	if not hidden:
+		# Flat ring sitting just above the ground at the citizen's feet
+		ring.global_position = selected_citizen.global_position + Vector3(0, 0.05, 0)
 
 func _refresh_panel() -> void:
 	if selected_citizen == null or not is_instance_valid(selected_citizen):
@@ -286,7 +399,7 @@ func _refresh_panel() -> void:
 	# Slim docked card: just what you need while assigning (health / hunger / energy are on the nameplate)
 	name_label.text = citizen_name
 	stats_label.clear()
-	stats_label.append_text("[b]Job:[/b] %s\n[b]Doing:[/b] %s" % [job_text, doing])
+	stats_label.append_text("[b]Job:[/b] %s\n[b]Doing:[/b] %s\n[color=#9a9a9a][i]Click them again or press Esc to deselect[/i][/color]" % [job_text, doing])
 	_set_bar(bars_box, "Happiness", d.happiness, 100.0)
 	
 	hostile_label.visible = "is_chasing_player" in selected_citizen and selected_citizen.is_chasing_player
@@ -312,8 +425,18 @@ func _activity(c: Node3D) -> String:
 		return "-"
 	if c.get("is_chasing_player") == true:
 		return "Chasing the player"
+	if c.get("is_in_hut") == true:
+		return "Resting in hut"
 	if c.get("is_resting") == true:
 		return "Resting"
+	if c.get("is_eating") == true:
+		return "Eating"
+	if c.get("is_foraging") == true:
+		return "Looking for food"
+	if c.get("is_burying") == true:
+		return "Burying the dead"
+	if c.get("is_clearing_stump") == true:
+		return "Clearing a stump"
 	if c.get("is_building") == true:
 		return "Building"
 	if c.get("is_gathering") == true:

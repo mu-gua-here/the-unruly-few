@@ -13,32 +13,25 @@ backlight = Color(1, 1, 1, 1)
 material = SubResource("ORMMaterial3D_2wyq8")
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_2tfuy"]
+radius = 0.7
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_grabhint"]
-content_margin_left = 22.0
-content_margin_top = 8.0
-content_margin_right = 22.0
-content_margin_bottom = 8.0
-bg_color = Color(0.09, 0.07, 0.05, 0.78)
-border_width_left = 3
-border_width_top = 3
-border_width_right = 3
-border_width_bottom = 3
-border_color = Color(1, 0.84, 0.25, 1)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
-shadow_color = Color(0, 0, 0, 0.45)
-shadow_size = 8
-shadow_offset = Vector2(0, 3)
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_qhqgy"]
+bg_color = Color(0.1782119, 0.17821208, 0.17821205, 0.54901963)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+expand_margin_left = 15.0
+expand_margin_top = 15.0
+expand_margin_right = 15.0
+expand_margin_bottom = 15.0
 
 [node name="Player" type="CharacterBody3D" unique_id=402418124 node_paths=PackedStringArray("nameplate", "body_mesh", "grab_hint", "grab_hint_label")]
 script = ExtResource("1_3vyb7")
 nameplate = NodePath("Nameplate")
 body_mesh = NodePath("MeshInstance3D")
-grab_hint = NodePath("GrabHUD/GrabHint")
-grab_hint_label = NodePath("GrabHUD/GrabHint/Label")
+grab_hint = NodePath("GrabHUD/CenterContainer/GrabHint")
+grab_hint_label = NodePath("GrabHUD/CenterContainer/GrabHint/Label")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=1348972503]
 mesh = SubResource("CapsuleMesh_og1vs")
@@ -52,22 +45,24 @@ show_bars = false
 
 [node name="GrabHUD" type="CanvasLayer" parent="." unique_id=148516458]
 
-[node name="GrabHint" type="PanelContainer" parent="GrabHUD" unique_id=1025286653]
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -50.5
-offset_top = -85.0
-offset_right = 50.5
-offset_bottom = -50.0
+[node name="CenterContainer" type="CenterContainer" parent="GrabHUD" unique_id=1411018148]
+anchors_preset = -1
+anchor_left = 0.4752604
+anchor_top = 0.9259259
+anchor_right = 0.52473956
+anchor_bottom = 0.9552469
 grow_horizontal = 2
 grow_vertical = 0
-mouse_filter = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_grabhint")
+size_flags_horizontal = 4
+size_flags_vertical = 4
+metadata/_edit_use_anchors_ = true
 
-[node name="Label" type="Label" parent="GrabHUD/GrabHint" unique_id=1141535929]
+[node name="GrabHint" type="PanelContainer" parent="GrabHUD/CenterContainer" unique_id=1025286653]
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_qhqgy")
+
+[node name="Label" type="Label" parent="GrabHUD/CenterContainer/GrabHint" unique_id=1141535929]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.97, 0.88, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)

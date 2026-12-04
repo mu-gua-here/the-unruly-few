@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- low-poly light bulb: a faceted amber bulb on a grey cap -->
+  <polygon points="32,26 32,8 44.7,13.3" fill="#f2c15a"/>
+  <polygon points="32,26 44.7,13.3 50,26" fill="#e8b04b"/>
+  <polygon points="32,26 50,26 44.7,38.7" fill="#d69a35"/>
+  <polygon points="32,26 44.7,38.7 32,44" fill="#c98a2c"/>
+  <polygon points="32,26 32,44 19.3,38.7" fill="#d69a35"/>
+  <polygon points="32,26 19.3,38.7 14,26" fill="#e8b04b"/>
+  <polygon points="32,26 14,26 19.3,13.3" fill="#f7d27a"/>
+  <polygon points="32,26 19.3,13.3 32,8" fill="#f2c15a"/>
+  <polygon points="24,44 40,44 38,52 26,52" fill="#8c8878"/>
+  <polygon points="26,52 38,52 36,58 28,58" fill="#6d6a5c"/>
+  <polygon points="28,58 36,58 32,62" fill="#4f4d43"/>
+</svg>

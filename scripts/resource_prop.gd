@@ -17,7 +17,12 @@ class_name ResourceProp
 # is inside the stockpile block counts and tidies onto the pile.
 const SETTLE_SPEED_THRESHOLD := 3.0
 const PUPPET_SMOOTHING := 15.0
-const PILE_CHECK_INTERVAL := 0.25 # how often a loose prop checks whether it should tidy onto its pile
+const PILE_CHECK_INTERVAL := 0.5 # how often a loose prop checks whether it should tidy onto its pile
+const FRUIT_DESPAWN_TIME := 30.0 # seconds a loose fruit stays on the ground outside a stockpile before despawning
+const LOG_DESPAWN_TIME := 120.0 # seconds a loose log stays outside a stockpile before despawning
+const DESPAWN_WARN_TIME := 6.0 # seconds before despawn when the prop starts flashing
+const CARRIER_COLLISION_LAYER := 4
+const CARRIER_COLLISION_MASK := 7
 
 # Hard speed caps. A lag spike (very common on the web build) makes the physics step resolve penetration in one go and can fire a
 # prop off at absurd speed; clamping it in _integrate_forces keeps it from ever leaving the island that way.
@@ -58,6 +63,18 @@ static func has_room_for(carried: Array, prop: ResourceProp) -> bool:
 	return logs == 0 and carried.size() < MAX_CARRY
 
 ## How much slower a carrier walks for what is in its arms: 1.0 empty-handed or with fruit, LOG_CARRY_SPEED_MULT with a log
+const LOG_MASS := 50.0 # kg a carried log adds to its carrier (a 50 kg carrier holding one moves at half speed, falls harder: Carrier._weight_factor)
+const FRUIT_MASS := 0.3 # kg per carried fruit: next to nothing
+
+## Total mass (kg) of what a carrier holds: this is what slows it, makes it fall faster and hurts its landings (see Carrier)
+static func carry_mass(carried: Array) -> float:
+	var total := 0.0
+	for held_prop in carried:
+		if is_instance_valid(held_prop):
+			total += LOG_MASS if (held_prop as ResourceProp).is_log() else FRUIT_MASS
+	return total
+
+## Superseded by carry_mass (kept so nothing else breaks): the old fixed speed multiplier for a log
 static func carry_speed_mult(carried: Array) -> float:
 	for held_prop in carried:
 		if is_instance_valid(held_prop) and (held_prop as ResourceProp).is_log():
@@ -67,31 +84,60 @@ static func carry_speed_mult(carried: Array) -> float:
 var collected: bool = false # set once the prop was used up (consume()): it no longer counts or moves
 ## True while this prop holds a slot on its stockpile's pile: first flying to it, then (once _arrived) lying on it frozen in
 ## place: solid, but not simulated. Taking one out leaves the ones above where they are (Builder takes the topmost first).
-var in_pile := false
+var in_pile := false:
+	set(value):
+		in_pile = value
+		_sync_nav_obstacle()
+
+## Keep the scene's optional obstacle disabled: stockpile logs remain physical, but
+## per-log navigation obstacles scale poorly and steer citizens away from push targets.
+func _sync_nav_obstacle() -> void:
+	var obstacle := get_node_or_null("NavigationObstacle3D") as NavigationObstacle3D
+	if obstacle != null:
+		obstacle.avoidance_enabled = false
 var _arrived := false # reached its slot and is now lying there frozen
 var _tween: Tween
 var _pile_layer := 1
 var _pile_mask := 1
 var _pile_check := 0.0
+var _loose_age := 0.0
+var _flash_phase := 0.0
 var held: bool = false # carried in front of someone (press E, see player.gd / citizen.gd) -- frozen and non-colliding, not simulated
 var _grab_from := Vector3.ZERO
 var _grab_start_ms := -100000 # when grab() ran; the hop into the hands plays for GRAB_ANIM_TIME after it
 var _held_layer := 1
 var _held_mask := 1
+var _tracks_carrier_contacts := false
 var is_puppet := false # set by Builder before the prop enters the tree
 var _target_position := Vector3.ZERO
 var _target_quaternion := Quaternion.IDENTITY
 var _has_target := false
 
 func _ready() -> void:
+	_sync_nav_obstacle()
 	if is_puppet:
 		# Moved by the server's updates, not by physics. Kinematic, so players still can't walk through it.
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		freeze = true
 		return
-	# Needed so get_colliding_bodies() works -- lets us shove Carriers (see PhysicsPush.solve_rigid_contacts()).
-	contact_monitor = true
-	max_contacts_reported = 8
+	# Small props don't collide with carriers, so contact reporting would never be used for them.
+	var touches_carriers := (collision_layer & CARRIER_COLLISION_MASK) != 0 \
+			or (collision_mask & CARRIER_COLLISION_LAYER) != 0
+	_tracks_carrier_contacts = touches_carriers
+	_set_contact_monitoring(touches_carriers)
+
+func _set_contact_monitoring(enabled: bool) -> void:
+	if enabled:
+		max_contacts_reported = 8
+		contact_monitor = true
+	else:
+		contact_monitor = false
+		max_contacts_reported = 0
+
+func _exit_tree() -> void:
+	var sync := Globals.world_sync as WorldSync
+	if sync != null:
+		sync.forget_prop(String(name))
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if freeze:
@@ -111,19 +157,28 @@ func _physics_process(delta: float) -> void:
 	if held or collected:
 		return
 	if in_pile:
+		_reset_loose_despawn()
 		return # flying to its slot, or lying frozen on it: nothing to simulate
-	PhysicsPush.solve_rigid_contacts(self) # loose props are shoved around like any physics body
+	if not sleeping and contact_monitor and max_contacts_reported > 0:
+		PhysicsPush.solve_rigid_contacts(self) # loose props are shoved around like any physics body
 	var owning_builder = get_meta("builder", null)
-	if owning_builder == null:
-		return
 	var resource_type := String(get_meta("resource_type", ""))
-	if not owning_builder.is_piled_type(resource_type):
-		return
+	var in_stockpile: Variant = owning_builder != null and resource_type != "" and owning_builder.is_in_pile_block(resource_type, global_position)
+	if in_stockpile:
+		_reset_loose_despawn()
+	else:
+		_tick_loose_despawn(delta)
+		if collected:
+			return
 	_pile_check -= delta
 	if _pile_check > 0.0:
 		return
 	_pile_check = PILE_CHECK_INTERVAL
-	if owning_builder.is_in_pile_block(resource_type, global_position) and is_settled():
+	if owning_builder == null:
+		return
+	if not owning_builder.is_piled_type(resource_type):
+		return
+	if in_stockpile and is_settled():
 		_stack_on_pile(owning_builder)
 
 ## True once this prop is lying still (not carried, not shrinking away): Builder counts a stockpile's contents from
@@ -138,12 +193,14 @@ func _stack_on_pile(owning_builder) -> void:
 	var slot = owning_builder.claim_stack_slot(self)
 	if slot == null:
 		return
+	_reset_loose_despawn()
 	in_pile = true
 	_arrived = false
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true
+	_set_contact_monitoring(false)
 	_pile_layer = collision_layer
 	_pile_mask = collision_mask
 	collision_layer = 0
@@ -162,7 +219,7 @@ func _land_on_pile() -> void:
 	collision_layer = _pile_layer
 	collision_mask = _pile_mask
 	# Stays frozen: a piled prop is a solid static block, with no simulation and no contact reporting (see _leave_pile)
-	contact_monitor = false
+	_set_contact_monitoring(false)
 	_arrived = true
 
 # Gives up this prop's slot on the pile (grabbed, used up). A prop still flying to its slot gets its collision back.
@@ -174,7 +231,7 @@ func _leave_pile() -> void:
 	if not _arrived:
 		collision_layer = _pile_layer
 		collision_mask = _pile_mask
-	contact_monitor = true # a prop that left the pile is a physics body again (see PhysicsPush.solve_rigid_contacts)
+	_set_contact_monitoring(_tracks_carrier_contacts)
 	var owning_builder = get_meta("builder", null)
 	if owning_builder != null:
 		owning_builder.release_stack_slot(self)
@@ -186,6 +243,7 @@ func unpile() -> void:
 	if not in_pile:
 		return
 	_leave_pile()
+	_reset_loose_despawn()
 	freeze = false
 	sleeping = false
 
@@ -234,10 +292,60 @@ func _face_carry_direction(forward: Vector3) -> void:
 	var delta := get_physics_process_delta_time() if Engine.is_in_physics_frame() else get_process_delta_time()
 	global_basis = Basis(global_basis.get_rotation_quaternion().slerp(target, 1.0 - exp(-CARRY_TURN_RATE * delta)))
 
+# A carried prop stays solid for everyone except the one holding it (collision exceptions with its carrier), and its spot in the
+# hands is swept against the world (Base / Structures GridMaps + trees) so it can't be carried into a wall -- otherwise a log dropped
+# in a tight space was released already inside the geometry and got stuck. Only happens when the carrier passes itself to carry_to().
+const CARRY_WORLD_MASK := 6 # physics layers 2 (trees) and 3 (world GridMaps)
+var _carrier: PhysicsBody3D = null
+var _carry_shape: CollisionShape3D = null
+
+func _attach_to_carrier(carrier: PhysicsBody3D) -> void:
+	if carrier == _carrier:
+		return
+	_detach_from_carrier()
+	_carrier = carrier
+	carrier.add_collision_exception_with(self)
+	add_collision_exception_with(carrier)
+	collision_layer = _held_layer
+	collision_mask = _held_mask
+
+func _detach_from_carrier() -> void:
+	if _carrier != null and is_instance_valid(_carrier):
+		_carrier.remove_collision_exception_with(self)
+		remove_collision_exception_with(_carrier)
+	_carrier = null
+
+## `target`, pulled back along its line from the carrier until the prop's own collider no longer overlaps the world
+func _clamp_carry_target(target: Vector3) -> Vector3:
+	if not is_inside_tree() or not is_instance_valid(_carrier):
+		return target
+	if _carry_shape == null:
+		for node in find_children("*", "CollisionShape3D", true, false):
+			if (node as CollisionShape3D).shape != null:
+				_carry_shape = node as CollisionShape3D
+				break
+		if _carry_shape == null:
+			return target
+	var start := Vector3(_carrier.global_position.x, target.y, _carrier.global_position.z)
+	var shape_basis := global_basis * _carry_shape.transform.basis
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape_rid = _carry_shape.shape.get_rid()
+	params.transform = Transform3D(shape_basis, start + global_basis * _carry_shape.transform.origin)
+	params.motion = target - start
+	params.collision_mask = CARRY_WORLD_MASK
+	params.exclude = [get_rid(), _carrier.get_rid()]
+	var result := get_world_3d().direct_space_state.cast_motion(params)
+	if result.size() < 2:
+		return target
+	return start + (target - start) * result[0]
+
 ## Moves a held item to its spot in its carrier's hands. Right after grab() it hops there along a small arc with a pop of scale
 ## (same TRANS_BACK ease-out as the flight onto a stockpile pile); afterwards it just sits at `target`.
-func carry_to(target: Vector3, forward: Vector3 = Vector3.FORWARD) -> void:
+func carry_to(target: Vector3, forward: Vector3 = Vector3.FORWARD, carrier: PhysicsBody3D = null) -> void:
 	_face_carry_direction(forward)
+	if carrier != null:
+		_attach_to_carrier(carrier)
+		target = _clamp_carry_target(target)
 	var t := clampf(float(Time.get_ticks_msec() - _grab_start_ms) / 1000.0 / GRAB_ANIM_TIME, 0.0, 1.0)
 	if t >= 1.0:
 		global_position = target
@@ -249,6 +357,7 @@ func carry_to(target: Vector3, forward: Vector3 = Vector3.FORWARD) -> void:
 	scale = Vector3.ONE * (1.0 + GRAB_ANIM_POP * sin(t * PI))
 
 func grab() -> void:
+	_reset_loose_despawn()
 	_grab_from = global_position
 	_grab_start_ms = Time.get_ticks_msec()
 	_leave_pile()
@@ -264,6 +373,8 @@ func grab() -> void:
 	collision_mask = 0
 
 func release(throw_velocity: Vector3 = Vector3.ZERO) -> void:
+	_detach_from_carrier()
+	_reset_loose_despawn()
 	held = false
 	scale = Vector3.ONE # in case it was dropped mid-hop
 	collision_layer = _held_layer
@@ -273,9 +384,44 @@ func release(throw_velocity: Vector3 = Vector3.ZERO) -> void:
 	sleeping = false
 	linear_velocity = throw_velocity
 
+## Set down on a stockpile tile the carrier is standing in: no throw, no forward drift. The prop is released with zero velocity and
+## handed straight to its pile (it drops onto its slot without colliding), so nothing overshoots the tile. A full pile leaves it
+## falling straight down where it was held. (The caller checked the carrier is inside the zone; the held spot is up to CARRY_FORWARD
+## in front of them and may sit just over the tile's edge, so the pile claim does not re-check the prop's own position.)
+func drop_into_stockpile() -> void:
+	release(Vector3.ZERO)
+	var owning_builder = get_meta("builder", null)
+	if owning_builder == null or collected or is_puppet:
+		return
+	if owning_builder.is_piled_type(String(get_meta("resource_type", ""))):
+		_stack_on_pile(owning_builder)
+
 ## The wood this log stood for went into a building: shrink away and disappear (on the server and every client)
+func _reset_loose_despawn() -> void:
+	_loose_age = 0.0
+	_flash_phase = 0.0
+	if not visible:
+		visible = true
+
+func _tick_loose_despawn(delta: float) -> void:
+	var limit := LOG_DESPAWN_TIME if is_log() else FRUIT_DESPAWN_TIME
+	_loose_age += delta
+	var remaining := limit - _loose_age
+	if remaining <= 0.0:
+		if Globals.hosting_world and Globals.world_sync != null:
+			Globals.world_sync.broadcast("prop_consume", [String(name)])
+		consume()
+		return
+	if remaining <= DESPAWN_WARN_TIME:
+		var warn_t := clampf(1.0 - remaining / DESPAWN_WARN_TIME, 0.0, 1.0)
+		_flash_phase += delta * lerpf(4.0, 12.0, warn_t)
+		visible = fmod(_flash_phase, 1.0) < 0.5
+	elif not visible:
+		visible = true
+
 func consume() -> void:
 	_leave_pile()
+	visible = true
 	collected = true
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true

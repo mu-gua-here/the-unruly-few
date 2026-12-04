@@ -5,23 +5,25 @@ class_name PolicyEditor
 ## The UI is the PolicyEditor scene instanced in main.tscn (edit it in the editor); this script wires it to PolicyEngine.
 ##
 ##  - Rules tab: the list of policies (highest priority first: the first rule that fits a citizen wins), and a
-##    "Legal Mad Libs" form for the selected rule: WHEN <conditions> THEN [Action]. The conditions are a tree of
+##    "Legal Mad Libs" form for the selected rule: WHEN <conditions> THEN <actions>. The conditions are a tree of
 ##    PolicyGroupRows (each its own ALL/AND or ANY/OR, optionally NOT) holding PolicyClauseRows (each optionally NOT),
-##    so AND, OR and NOT can be mixed freely. Below it: the rule read back as a colour-coded sentence, and a live
-##    preview of how many citizens the rule fits right now.
+##    so AND, OR and NOT can be mixed freely. Below it: the rule read back as a colour-coded sentence, a live
+##    preview of how many citizens the rule fits right now, and the PASS POLICY button.
 ##  - Data Hub tab: every citizen's vital stats, refreshed while open.
 ##
-## Rules are the same Policy / Condition / Action Resources PolicyEngine.think() runs, and are edited in place, so a change
-## takes effect the moment the editor closes. The editor pauses the world like the pause menu does (not online: the world
-## runs on the server there, and online clients can't change the rules from here yet).
-## Closes with the Close button, a click on the dimmed area, Esc or the pause key.
+## DRAFTS: the form never edits the rule book directly. Picking a rule makes a copy of it (the draft, _policy); a new policy
+## starts as a blank draft. Edits only change the draft, and nothing reaches PolicyEngine (so no citizen follows it) until the
+## player presses PASS POLICY. Leaving a draft with unpassed changes (picking another rule, New, moving a rule, Reset, closing)
+## first asks "leave and discard them?".
+## The editor pauses the world like the pause menu does (not online: the world runs on the server there, and online clients
+## can't change the rules from here yet). Closes with the Close button, a click on the dimmed area, Esc or the pause key.
 ## Colours: see PolicyCatalog (WHEN/THEN gold, fields blue, values green, AND/OR orange, NOT red, actions violet, names teal).
 
 const PAUSE_ACTION := &"pause_menu" # project.godot input map
+const TOGGLE_ACTION := &"open_policy_editor" # project.godot input map (Tab): opens and closes the editor
 const REFRESH_EVERY := 0.5 # seconds between live-preview / Data Hub refreshes
-const NEW_RULE_NAME := "New rule"
 const MAX_NAMES_SHOWN := 6
-const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Task", "Job"]
+const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Task", "Job"]
 const STAT_WARN_BELOW := 60.0
 const STAT_BAD_BELOW := 30.0
 ## The whole editor window is drawn at this fraction of its authored size (on top of the game's UI scale)
@@ -49,6 +51,7 @@ const EDITOR_SCALE := 0.75
 @onready var _down_button: Button = %DownButton
 @onready var _reset_button: Button = %ResetButton
 @onready var _reset_dialog: ConfirmationDialog = %ResetDialog
+@onready var _unsaved_dialog: ConfirmationDialog = %UnsavedDialog
 
 @onready var _empty_note: Label = %EmptyNote
 @onready var _form: VBoxContainer = %Form
@@ -64,13 +67,19 @@ const EDITOR_SCALE := 0.75
 @onready var _add_action_button: Button = %AddActionButton
 @onready var _sentence: RichTextLabel = %Sentence
 @onready var _preview: RichTextLabel = %PreviewLabel
+@onready var _pass_button: Button = %PassPolicyButton
+@onready var _pass_status: Label = %PassPolicyStatus
 
 @onready var _hub_summary: RichTextLabel = %HubSummary
 @onready var _hub_tree: Tree = %HubTree
 
-var _policy: Policy = null # the rule being edited
-var _root_group: PolicyGroupRow = null # the editable conditions of _policy
-var _loading := false # true while the form is filled from a rule, so that doesn't write back into it
+var _source: Policy = null # the policy in the rule book the draft was copied from; null = a brand-new policy not passed yet
+var _policy: Policy = null # the DRAFT being edited (a copy: nothing here touches PolicyEngine until it is passed)
+var _new_draft := false # _policy is a new policy that is not in the rule book yet
+var _dirty := false # the player changed the draft since it was loaded or last passed
+var _pending := Callable() # what to do once the player agrees to throw the unpassed changes away
+var _root_group: PolicyGroupRow = null # the editable conditions of the draft
+var _loading := false # true while the form is filled from the draft, so that doesn't write back into it
 var _prev_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _was_shift_locked := false # the camera's pointer lock when the editor opened, put back when it closes
 var _refresh_timer := 0.0
@@ -96,28 +105,33 @@ func _ready() -> void:
 	PolicyCatalog.tint(_delete_button, PolicyCatalog.COLOR_NO)
 	PolicyCatalog.tint(_new_button, PolicyCatalog.COLOR_GOOD)
 
+	_hub_tree.columns = HUB_COLUMNS.size() # (the scene's Tree was authored with fewer columns)
 	for i in HUB_COLUMNS.size():
 		_hub_tree.set_column_title(i, HUB_COLUMNS[i])
-		_hub_tree.set_column_expand(i, i == 0 or i == 7)
+		_hub_tree.set_column_expand(i, i == 0 or i == HUB_COLUMNS.size() - 1)
 		_hub_tree.set_column_custom_minimum_width(i, 150 if i == 0 else 90)
 
 	_dim.gui_input.connect(_on_dim_gui_input)
-	_close_button.pressed.connect(close)
+	_close_button.pressed.connect(request_close)
 	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_hub())
+	_hub_tree.item_selected.connect(_on_hub_row_selected)
 
 	_rule_list.item_selected.connect(_on_rule_selected)
 	_new_button.pressed.connect(_on_new_pressed)
 	_delete_button.pressed.connect(_on_delete_pressed)
 	_up_button.pressed.connect(_on_move_pressed.bind(-1))
 	_down_button.pressed.connect(_on_move_pressed.bind(1))
-	_reset_button.pressed.connect(_reset_dialog.popup_centered)
+	_reset_button.pressed.connect(_on_reset_pressed)
 	_reset_dialog.confirmed.connect(_on_reset_confirmed)
+	_unsaved_dialog.confirmed.connect(_on_unsaved_confirmed)
+	_unsaved_dialog.canceled.connect(_on_unsaved_canceled)
 
 	_name_edit.text_changed.connect(_on_name_changed)
 	_enabled_check.toggled.connect(func(on: bool) -> void: _set_flag("enabled", on))
 	_idle_check.toggled.connect(func(on: bool) -> void: _set_flag("only_when_idle", on))
 	_survival_check.toggled.connect(func(on: bool) -> void: _set_flag("survival", on))
 	_add_action_button.pressed.connect(_on_add_action_pressed)
+	_pass_button.pressed.connect(_on_pass_pressed)
 
 
 # --- Opening and closing -----------------------------------------------------------------------------------------
@@ -147,13 +161,25 @@ func open() -> void:
 	_tabs.visible = not Globals.online_client
 	_layer.visible = true
 	_set_paused(true)
-	_refresh_list(_policy)
+	# Back on the rule that was open last time (if it still exists), otherwise the first
+	var start: Policy = _source if PolicyEngine.policies.has(_source) else null
+	if start == null and not PolicyEngine.policies.is_empty():
+		start = PolicyEngine.policies[0]
+	_load_policy(start)
 	_refresh_hub()
 	_refresh_timer = REFRESH_EVERY
 
+## Closes unless there are unpassed changes: then the player is asked first (the Close button, Esc and the dimmed area all
+## come through here)
+func request_close() -> void:
+	_guard(close)
+
+## Closes at once. An unpassed draft is thrown away.
 func close() -> void:
 	if not is_open():
 		return
+	_new_draft = false
+	_dirty = false
 	_layer.visible = false
 	_set_paused(false)
 	# The camera drops its pointer lock on its own as soon as the cursor is freed (view._sync_shift_lock_state), so putting
@@ -172,22 +198,30 @@ func _set_paused(on: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if _reset_dialog.visible:
+	if _reset_dialog.visible or _unsaved_dialog.visible:
 		return # Esc cancels the dialog, not the editor
-	# Typing a rule name must not close the editor when the name has a "p" in it
+	# Typing a rule name must not close the editor when the name has a "p" in it (or Tab move focus in the text box)
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
-	if event.is_action_pressed("ui_cancel") or (not typing and event.is_action_pressed(PAUSE_ACTION)):
-		close()
+	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION))):
+		request_close()
 		get_viewport().set_input_as_handled()
 
-## While open nothing underneath should react (only matters where the tree isn't paused: hosting a world)
-func _unhandled_input(_event: InputEvent) -> void:
+## While open nothing underneath should react (only matters where the tree isn't paused: hosting a world).
+## While closed, the toggle key (Tab) opens the editor from anywhere -- the notice board is not required.
+func _unhandled_input(event: InputEvent) -> void:
 	if is_open():
 		get_viewport().set_input_as_handled()
+		return
+	if not event is InputEventKey or not event.pressed or event.echo or not event.is_action_pressed(TOGGLE_ACTION):
+		return
+	if get_tree().paused or Globals.is_gameplay_input_blocked():
+		return # name dialog, pause menu or another window is up
+	get_viewport().set_input_as_handled()
+	open()
 
 func _on_dim_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close()
+		request_close()
 
 func _process(delta: float) -> void:
 	if not is_open():
@@ -198,6 +232,28 @@ func _process(delta: float) -> void:
 	_refresh_timer = REFRESH_EVERY
 	_refresh_preview()
 	_refresh_hub()
+
+
+# --- Unpassed changes --------------------------------------------------------------------------------------------
+
+## Runs `proceed` straight away, or (when the draft has unpassed changes) only once the player agrees to discard them
+func _guard(proceed: Callable) -> void:
+	if not _dirty:
+		proceed.call()
+		return
+	_pending = proceed
+	_unsaved_dialog.popup_centered()
+
+func _on_unsaved_confirmed() -> void:
+	_dirty = false
+	var proceed := _pending
+	_pending = Callable()
+	if proceed.is_valid():
+		proceed.call()
+
+func _on_unsaved_canceled() -> void:
+	_pending = Callable()
+	_rebuild_list() # put the highlight back on the rule that is still open
 
 
 # --- The rule list -----------------------------------------------------------------------------------------------
@@ -216,60 +272,99 @@ func _style_list_item(index: int) -> void:
 	_rule_list.set_item_text(index, _list_text(policy, index))
 	_rule_list.set_item_custom_fg_color(index, PolicyCatalog.COLOR_NAME if policy.enabled else PolicyCatalog.COLOR_MUTED)
 
-## Rebuilds the list and selects `select` (or the first rule)
-func _refresh_list(select: Policy = null) -> void:
+## The extra last entry for a new policy that has not been passed yet, in amber
+func _style_draft_item() -> void:
+	var index := PolicyEngine.policies.size()
+	if not _new_draft or _policy == null or index >= _rule_list.item_count:
+		return
+	var text := _policy.policy_name if _policy.policy_name != "" else "New policy"
+	_rule_list.set_item_text(index, "%d. %s  (unpassed)" % [index + 1, text])
+	_rule_list.set_item_custom_fg_color(index, PolicyCatalog.COLOR_KEYWORD)
+
+## Which list entry shows the open policy
+func _list_index() -> int:
+	if _new_draft:
+		return PolicyEngine.policies.size()
+	return PolicyEngine.policies.find(_source)
+
+## Rebuilds the list entries (and the highlight) without touching the form
+func _rebuild_list() -> void:
 	_loading = true
 	_rule_list.clear()
 	for i in PolicyEngine.policies.size():
 		_rule_list.add_item("")
 		_style_list_item(i)
-	var index := PolicyEngine.policies.find(select)
-	if index < 0 and not PolicyEngine.policies.is_empty():
-		index = 0
+	if _new_draft:
+		_rule_list.add_item("")
+		_style_draft_item()
+	var index := _list_index()
 	if index >= 0:
 		_rule_list.select(index)
-		_policy = PolicyEngine.policies[index]
-	else:
-		_policy = null
 	_loading = false
+
+## Opens `source` (a policy of the rule book, or null for none) as a fresh draft
+func _load_policy(source: Policy) -> void:
+	_new_draft = false
+	_source = source
+	_policy = source.clone() if source != null else null
+	_dirty = false
+	_rebuild_list()
 	_load_form()
 
 func _on_rule_selected(index: int) -> void:
-	_policy = PolicyEngine.policies[index]
-	_load_form()
+	if _loading or index >= PolicyEngine.policies.size():
+		return # (the last entry is the open, unpassed new policy)
+	var target: Policy = PolicyEngine.policies[index]
+	if target == _source and not _new_draft:
+		return
+	_guard(_load_policy.bind(target))
 
 func _update_buttons() -> void:
-	var index := PolicyEngine.policies.find(_policy)
-	_delete_button.disabled = _policy == null or _policy.is_default
+	var index := PolicyEngine.policies.find(_source) # -1 for a new, unpassed policy
+	_delete_button.disabled = _source == null or _source.is_default
 	_up_button.disabled = index <= 0
 	_down_button.disabled = index < 0 or index >= PolicyEngine.policies.size() - 1
 
 func _on_new_pressed() -> void:
-	# Starts as the design doc's example: WHEN [Age] is above [12] THEN [Gather resources]
-	var when: Array[Condition] = [Condition.leaf("age", ">", 12)]
-	var rule := Policy.new()
-	rule.policy_name = NEW_RULE_NAME
-	rule.condition = Condition.op_and(when)
-	rule.action = Action.new_assign_gather()
-	rule.only_when_idle = true
+	_guard(_start_new_policy)
+
+## A blank draft: no name, no conditions, no actions. It joins the rule book only when passed.
+func _start_new_policy() -> void:
+	var draft := Policy.new()
+	draft.only_when_idle = true
 	# Just above the lowest rule (the gathering tradition), so it outranks it; the player moves it from there
-	rule.priority = PolicyEngine.policies.back().priority + 5 if not PolicyEngine.policies.is_empty() else 0
-	PolicyEngine.add_policy(rule)
-	_refresh_list(rule)
+	draft.priority = PolicyEngine.policies.back().priority + 5 if not PolicyEngine.policies.is_empty() else 0
+	_source = null
+	_policy = draft
+	_new_draft = true
+	_dirty = false
+	_rebuild_list()
+	_load_form()
 	_name_edit.grab_focus()
-	_name_edit.select_all()
 
 func _on_delete_pressed() -> void:
-	PolicyEngine.remove_policy(_policy)
-	_refresh_list(null)
+	if _source == null or _source.is_default:
+		return
+	var index := PolicyEngine.policies.find(_source)
+	PolicyEngine.remove_policy(_source)
+	var next: Policy = null
+	if not PolicyEngine.policies.is_empty():
+		next = PolicyEngine.policies[clampi(index, 0, PolicyEngine.policies.size() - 1)]
+	_load_policy(next)
 
 func _on_move_pressed(direction: int) -> void:
-	PolicyEngine.move_policy(_policy, direction)
-	_refresh_list(_policy)
+	if _source == null:
+		return
+	_guard(func() -> void:
+		PolicyEngine.move_policy(_source, direction)
+		_load_policy(_source))
+
+func _on_reset_pressed() -> void:
+	_guard(_reset_dialog.popup_centered)
 
 func _on_reset_confirmed() -> void:
 	PolicyEngine.reset_to_default_traditions()
-	_refresh_list(null)
+	_load_policy(PolicyEngine.policies[0] if not PolicyEngine.policies.is_empty() else null)
 
 
 # --- The rule form -----------------------------------------------------------------------------------------------
@@ -280,6 +375,8 @@ func _load_form() -> void:
 	_empty_note.visible = _policy == null
 	_clear_conditions()
 	if _policy == null:
+		_rebuild_action_rows()
+		_update_pass_state()
 		return
 	_loading = true
 	_name_edit.text = _policy.policy_name
@@ -296,6 +393,7 @@ func _load_form() -> void:
 	_rebuild_action_rows()
 	_loading = false
 	_refresh_texts()
+	_update_pass_state()
 
 ## One row per action of the rule, in order
 func _rebuild_action_rows() -> void:
@@ -321,7 +419,7 @@ func _clear_conditions() -> void:
 		_root_group.queue_free()
 		_root_group = null
 
-## Rebuilds the rule's Condition from the group tree (an empty tree = no condition = matches everyone)
+## Rebuilds the draft's Condition from the group tree (an empty tree = no condition = matches everyone)
 func _apply_condition() -> void:
 	if _loading or _policy == null or _root_group == null:
 		return
@@ -366,14 +464,63 @@ func _on_action_move(direction: int, action: Action) -> void:
 	_rebuild_action_rows()
 	_after_edit()
 
+## Any change by the player: it only touches the draft and marks it as having unpassed changes
 func _after_edit() -> void:
 	if _loading or _policy == null:
 		return
-	var index := PolicyEngine.policies.find(_policy)
-	if index >= 0:
-		_style_list_item(index)
+	_dirty = true
+	_style_draft_item()
 	_refresh_texts()
-	PolicyEngine.policies_changed.emit()
+	_update_pass_state()
+
+
+# --- Passing the policy ------------------------------------------------------------------------------------------
+
+## A policy needs a name and at least one action before it can be passed
+func _can_pass() -> bool:
+	if _policy == null or _policy.policy_name.strip_edges() == "":
+		return false
+	for action in _policy.actions:
+		if action != null:
+			return true
+	return false
+
+## The PASS POLICY button is live only for a passable draft with something to pass; the line beside it says where things stand
+func _update_pass_state() -> void:
+	if _policy == null:
+		return
+	var valid := _can_pass()
+	var pending := _dirty or _new_draft
+	_pass_button.disabled = not (valid and pending)
+	if not valid:
+		_pass_status.text = "Add a name and an action to pass this."
+		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_WARN if _dirty else PolicyCatalog.COLOR_MUTED)
+	elif pending:
+		_pass_status.text = "Unpassed changes."
+		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_KEYWORD)
+	else:
+		_pass_status.text = "Passed: citizens follow this."
+		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_YES)
+
+## Makes the draft official: a new policy joins the rule book, an existing one is overwritten with the draft
+func _on_pass_pressed() -> void:
+	if not _can_pass() or not (_dirty or _new_draft):
+		return
+	if _new_draft:
+		var rule := _policy
+		PolicyEngine.add_policy(rule)
+		_source = rule
+		_new_draft = false
+		_policy = rule.clone() # the draft stays a separate copy from here on
+		_dirty = false
+		_rebuild_list()
+		_load_form()
+	else:
+		_source.copy_rule_from(_policy)
+		_dirty = false
+		PolicyEngine.policies_changed.emit()
+		_rebuild_list()
+		_update_pass_state()
 
 
 # --- Sentence, live preview and Data Hub -------------------------------------------------------------------------
@@ -395,6 +542,9 @@ func _citizens() -> Array:
 func _refresh_preview() -> void:
 	if _policy == null:
 		_preview.text = ""
+		return
+	if _new_draft and _policy.condition == null and _policy.actions.is_empty():
+		_preview.text = PolicyCatalog.paint("A blank policy. Add conditions and actions, then pass it.", PolicyCatalog.COLOR_MUTED, true)
 		return
 	var citizens := _citizens()
 	if citizens.is_empty():
@@ -423,6 +573,16 @@ func _stat_color(value: float) -> Color:
 		return PolicyCatalog.COLOR_WARN
 	return PolicyCatalog.COLOR_GOOD
 
+## Clicking a row in the Data Hub selects that citizen and tracks them: they are outlined through walls once the editor is closed
+func _on_hub_row_selected() -> void:
+	var item := _hub_tree.get_selected()
+	if item == null:
+		return
+	var citizen = item.get_metadata(0)
+	var selector := get_tree().get_first_node_in_group("citizen_selector")
+	if is_instance_valid(citizen) and selector != null and selector.has_method("track_citizen"):
+		selector.track_citizen(citizen)
+
 func _refresh_hub() -> void:
 	if not is_open() or _tabs.current_tab != 1:
 		return
@@ -435,30 +595,31 @@ func _refresh_hub() -> void:
 		for i in citizens.size():
 			_hub_tree.create_item(root)
 	var item := root.get_first_child()
-	var totals := {"health": 0.0, "hunger": 0.0, "energy": 0.0, "happiness": 0.0}
+	var totals := {"health": 0.0, "hunger": 0.0, "energy": 0.0, "happiness": 0.0, "approval": 0.0}
 	for citizen in citizens:
 		item.set_text(0, citizen.data.citizen_name)
+		item.set_metadata(0, citizen) # clicking the row tracks this citizen (_on_hub_row_selected)
 		item.set_custom_color(0, PolicyCatalog.COLOR_NAME)
 		item.set_text(1, str(PolicyEngine.get_field(citizen, "age")))
 		item.set_custom_color(1, PolicyCatalog.COLOR_VALUE)
-		for i in range(2, 6):
+		for i in range(2, 7):
 			var field: String = HUB_COLUMNS[i].to_lower()
 			var value := float(PolicyEngine.get_field(citizen, field))
 			totals[field] += value
 			item.set_text(i, str(roundi(value)))
 			item.set_custom_color(i, _stat_color(value))
-		item.set_text(6, str(PolicyEngine.get_field(citizen, "task")))
-		item.set_custom_color(6, PolicyCatalog.COLOR_ACTION)
+		item.set_text(7, str(PolicyEngine.get_field(citizen, "task")))
+		item.set_custom_color(7, PolicyCatalog.COLOR_ACTION)
 		var job := str(PolicyEngine.get_field(citizen, "job"))
-		item.set_text(7, job if job != "" else "-")
-		item.set_custom_color(7, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
+		item.set_text(8, job if job != "" else "-")
+		item.set_custom_color(8, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
 		item = item.get_next()
 	if citizens.is_empty():
 		_hub_summary.text = PolicyCatalog.paint("Nobody lives here yet.", PolicyCatalog.COLOR_MUTED, true)
 		return
 	var n := float(citizens.size())
 	var parts: Array[String] = []
-	for stat in ["health", "hunger", "energy", "happiness"]:
+	for stat in ["health", "hunger", "energy", "happiness", "approval"]:
 		var average: float = totals[stat] / n
 		parts.append("%s %s" % [stat, PolicyCatalog.paint(str(roundi(average)), _stat_color(average), true)])
 	_hub_summary.text = "Population %s  |  average %s" % [

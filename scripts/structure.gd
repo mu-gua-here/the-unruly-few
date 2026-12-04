@@ -38,7 +38,7 @@ enum JobTask { NONE, GATHER, BUILD, HAUL, FORAGE }
 		notify_property_list_changed()
 @export var resource_type: String = "" # e.g. "wood", "stone" — matches a key in DataMap's stockpile
 @export var resource_yield: int = 0 # Amount granted to the stockpile per gather (the minimum, when resource_yield_max is set)
-@export var resource_yield_max: int = 0 # If above resource_yield, every tree rolls its own yield between the two (a fruit tree: 1-2 logs). 0 = always exactly resource_yield
+@export var resource_yield_max: int = 0 # if above resource_yield, each gatherable rolls its own yield between the two; 0 = always exactly resource_yield
 @export var secondary_resource_type: String = "" # A second thing dropped while it is chopped, e.g. "food" for a fruit tree. Empty = nothing
 @export var secondary_yield_min: int = 0 # Fruit per tree, rolled per tree between min and max
 @export var secondary_yield_max: int = 0
@@ -48,13 +48,14 @@ enum JobTask { NONE, GATHER, BUILD, HAUL, FORAGE }
 @export var food_hunger_bonus: float = 15.0 # hunger restored to the gatherer on a successful food_chance roll
 
 @export_subgroup("Construction")
-@export var build_cost: Dictionary = {} # resource_type (String) -> amount required from the stockpile, drawn down as builders work the site
+@export var build_cost: Dictionary = {} # resource_type (String) -> amount carried from the stockpile to the site by workers
 @export var build_time: float = 10.0 # Total builder-seconds of labor needed to finish (see ConstructionSite.progress)
 @export var build_energy_required: float = 1.0 # Energy cost per second of active labor spent building this structure (player or citizen)
 @export var demolish_time: float = 4.0 # Seconds of the player's labour (enter with Command+B, then click and hold the structure) to take it apart
 
 @export_subgroup("Unlock")
 @export var unlock_requirements: Dictionary = {} # resource_type (String) -> cumulative lifetime amount gathered (DataMap.lifetime_gathered, not current stockpile) needed before this is buildable. Empty = unlocked from the start.
+@export var required_discoveries: Array[String] = [] # Discovery ids (see Innovation) the society must know before this is buildable. Combined with unlock_requirements (both must hold). Empty = none needed.
 
 func get_display_name() -> String:
 	if display_name != "":
@@ -63,7 +64,7 @@ func get_display_name() -> String:
 		return item_name.capitalize()
 	return "Structure"
 
-## How much of the main resource (wood) one tree gives: fixed, or rolled between resource_yield and resource_yield_max
+## How much of the main resource one gatherable gives: fixed, or rolled between resource_yield and resource_yield_max
 func roll_yield() -> int:
 	if resource_yield_max > resource_yield:
 		return randi_range(resource_yield, resource_yield_max)

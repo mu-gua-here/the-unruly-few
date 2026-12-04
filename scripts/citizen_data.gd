@@ -3,11 +3,14 @@ extends Node
 
 @export var id: String = "%06d" % randi_range(0, 999999)
 @export var citizen_name: String = NameGenerator.generate_name()
-@export var age: int = randi_range(2, 100)
+@export var age: int = randi_range(2, 60)
 @export var job: String = ""
 @export var job_task: int = Structure.JobTask.NONE # what the job makes them do automatically, see Structure.JobTask
 @export var workplace_id: String = "" # Builder.placed_structures id of the workplace employing them
 @export var job_satisfaction: float = 50.0
-@export var happiness: float = 100.0
-@export var housing_satisfaction: float = 0.0
-@export var approval: float = 50.0
+@export var happiness: float = 60.0 # how they feel right now (0-100); eases towards a target worked out in Citizen._update_mood
+@export var grief: float = 0.0 # recent shocks (a neighbour dying, being attacked) dragging happiness down; fades on its own
+@export_range(0.0, 1.0) var compassion: float = randf_range(0.2, 1.0) # how much other people's wellbeing and suffering rubs off on them
+@export_range(0.0, 0.4) var stubbornness: float = randf_range(0.0, 0.35) # how likely they are to refuse orders on their own
+@export var housing_satisfaction: float = 50.0 # 50 = neutral (no home assigned yet); a home raises it towards 100
+@export var approval: float = 50.0 # what they think of whoever runs the settlement (0-100); follows happiness slowly

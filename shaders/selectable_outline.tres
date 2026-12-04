@@ -6,5 +6,5 @@
 render_priority = 0
 shader = ExtResource("1_outline")
 shader_parameter/outline_color = Color(1, 0.85, 0.1, 1)
-shader_parameter/rim_power = 6.0
-shader_parameter/fill_strength = 0.1
+shader_parameter/rim_power = 2.0
+shader_parameter/fill_strength = 0.35

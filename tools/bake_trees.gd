@@ -19,7 +19,8 @@ extends EditorScript
 
 const TREE_NAME_PREFIX := "tree"
 const OUTPUT_DATA_PATH := "res://data/tree_instance_data.tres"
-const DEFAULT_WOOD_YIELD := 5
+const MIN_WOOD_YIELD := 1
+const MAX_WOOD_YIELD := 3
 
 func _run() -> void:
 	var scene_root := get_scene()
@@ -60,7 +61,7 @@ func _run() -> void:
 		var data := TreeInstanceData.new()
 		data.transform = child.transform
 		data.variant_path = variant_path
-		data.wood_amount = DEFAULT_WOOD_YIELD
+		data.wood_amount = randi_range(MIN_WOOD_YIELD, MAX_WOOD_YIELD)
 		data.chopped = false
 		all_tree_data.append(data)
 

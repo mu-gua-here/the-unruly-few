@@ -1,6 +1,6 @@
 # First Stone
 
-A low-poly society simulator built in Godot 4. Start with a handful of tribespeople in a mud-house settlement and guide them as they gather, build, and organise themselves into a civilisation.
+A low-poly society simulator built in Godot 4. Begin with five fellow tribespeople and guide them as they gather, build, and organise themselves into a civilisation.
 
 Play it in your browser or download it: https://mu-gua-here.itch.io/first-stone
 
@@ -8,13 +8,13 @@ Play it in your browser or download it: https://mu-gua-here.itch.io/first-stone
 
 You play a character in the world, not a cursor in the sky. Walk up to trees, cut them down, grab fruit, and work alongside your citizens. Each citizen has their own name, health, energy and happiness, and you can assign them jobs such as cutting trees, gathering fruit, hauling logs and building.
 
-What your people gather goes to the stockpiles. Logs and building materials go to one, and food goes to the other. Wood is whatever logs have actually settled in the log stockpile, and builders use those real logs. Build huts, lodges and other structures on a tile grid, then watch your settlement grow through the day/night cycle.
+What your people gather goes to the stockpiles. Trees yield logs, and food and hay are stored as physical resources too. Hay patches are harvestable nodes; place instances of [hay_patch.tscn](scenes/hay_patch.tscn) in open fields. Planned construction waits for assigned citizens to carry those resources from the stockpile to the site before building begins.
 
 ## Goal
 
 The long-term goal is a society that changes as it grows, with you shaping the rules instead of micromanaging every task.
 
-- **Policy editor** (in design): write laws in a "Legal Mad Libs" style, such as `WHEN [Age] > [12] THEN [Assign] [Forager]`, with a live preview of the population impact and cost. You reach it through a centrepiece in your settlement. It starts as a tribal campfire and grows into town halls and parliaments as the civilisation advances.
+- **Policy editor** (in design): write laws in a "Legal Mad Libs" style, such as `WHEN [Age] > [12] THEN [Assign] [Forager]`, with a live preview of the population impact and cost. You reach it through a centrepiece in your settlement. It starts as a signboard in a tribal settlement and upgrades as you advance.
 - **Fluid progression**: variables like wealth, taxation and ideology unlock as your society researches technologies and builds administrative infrastructure.
 - **Saving**: persist your progress across sessions and builds.
 - **Online play**: a multiplayer server for the web build.
@@ -34,12 +34,13 @@ These are planned and not all of them are in the game yet. See `BUCKET_LIST.md` 
 | Ctrl | Lock / free the mouse pointer |
 | E | Grab fruit and other small items |
 | Q | Drop carried items |
+| V | Attack citizens or other players |
 
 You can only interact with things within a short reach of your character. Selectable objects are outlined in yellow when you are close enough.
 
 ## Platforms
 
-Runs natively (Forward+ renderer) and on the web (Compatibility renderer). Web visuals are still being tuned to match the native build.
+Runs natively (Forward+ renderer) and on the web (Compatibility renderer). Web visuals may look slightly different from their native counterparts due to different renderers.
 
 ## Built with
 

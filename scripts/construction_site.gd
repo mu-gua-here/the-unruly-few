@@ -3,7 +3,7 @@ class_name ConstructionSite
 
 ## Tracks an in-progress structure placement. Created by action_build()
 ## instead of an instant gridmap.set_cell_item -- a structure is now planned,
-## then built, consuming committed resources and builder labor over time.
+## then supplied by workers and built with builder labor over time.
 ##
 ## Post-GridMap: identified by `id` (a generated String) with an explicit
 ## world `position`/`rotation_y`, rather than a Vector3i cell.
@@ -19,7 +19,7 @@ class_name ConstructionSite
 @export var position: Vector3
 @export var rotation_y: float = 0.0
 @export var progress: float = 0.0      # 0..1
-@export var resources_committed: Dictionary = {}   # resource_type (String) -> amount already drawn from stockpile
+@export var resources_committed: Dictionary = {}   # resource_type (String) -> amount physically delivered to the site
 @export var assigned_builders: Array[String] = []  # citizen ids currently working this site
 
 func is_complete() -> bool:

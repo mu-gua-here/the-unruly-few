@@ -6,6 +6,50 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_group_row.tscn" id="4_group"]
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_action_row.tscn" id="5_action"]
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pass"]
+bg_color = Color(0.486, 0.78, 0.498, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 28.0
+content_margin_top = 10.0
+content_margin_right = 28.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pass_hover"]
+bg_color = Color(0.6, 0.87, 0.62, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 28.0
+content_margin_top = 10.0
+content_margin_right = 28.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pass_pressed"]
+bg_color = Color(0.4, 0.68, 0.42, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 28.0
+content_margin_top = 10.0
+content_margin_right = 28.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pass_disabled"]
+bg_color = Color(0.22, 0.25, 0.22, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 28.0
+content_margin_top = 10.0
+content_margin_right = 28.0
+content_margin_bottom = 10.0
+
 [node name="PolicyEditor" type="Node" unique_id=2024720668]
 process_mode = 3
 script = ExtResource("1_editor")
@@ -251,6 +295,38 @@ bbcode_enabled = true
 fit_content = true
 scroll_active = false
 
+[node name="PassPolicyRow" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/RightScroll/RightBox/Form"]
+layout_mode = 2
+
+[node name="PassPolicyStatus" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/RightScroll/RightBox/Form/PassPolicyRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 1
+theme_override_font_sizes/font_size = 18
+vertical_alignment = 1
+
+[node name="PassPolicySpacer" type="Control" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/RightScroll/RightBox/Form/PassPolicyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="PassPolicyButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/RightScroll/RightBox/Form/PassPolicyRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+tooltip_text = "Make this policy official: citizens start following it."
+theme_override_colors/font_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/font_pressed_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/font_hover_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/font_focus_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/font_hover_pressed_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/font_disabled_color = Color(0.5, 0.55, 0.5, 1)
+theme_override_font_sizes/font_size = 26
+theme_override_styles/normal = SubResource("StyleBoxFlat_pass")
+theme_override_styles/hover = SubResource("StyleBoxFlat_pass_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_pass_pressed")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_pass_disabled")
+text = "PASS POLICY"
+
 [node name="Data Hub" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs" unique_id=1038117674]
 visible = false
 layout_mode = 2
@@ -282,4 +358,15 @@ size = Vector2i(460, 120)
 theme = ExtResource("2_theme")
 ok_button_text = "Reset"
 dialog_text = "Remove every rule you wrote and restore the starting traditions?"
+dialog_autowrap = true
+
+[node name="UnsavedDialog" type="ConfirmationDialog" parent="." unique_id=1933583317]
+unique_name_in_owner = true
+title = "Unpassed policy changes"
+initial_position = 2
+size = Vector2i(500, 140)
+theme = ExtResource("2_theme")
+ok_button_text = "Leave"
+cancel_button_text = "Stay"
+dialog_text = "You have unpassed policy changes. Leave and discard them?"
 dialog_autowrap = true

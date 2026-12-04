@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="Discovery" format=3]
+
+[ext_resource type="Script" path="res://scripts/discovery.gd" id="1_discovery"]
+
+[resource]
+script = ExtResource("1_discovery")
+id = "storage"
+display_name = "Storage"
+description = "Keeping a surplus through lean days. Researched faster when food runs short."
+cost = 60.0
+prerequisites = Array[String](["farming"])
+need_tag = "food"

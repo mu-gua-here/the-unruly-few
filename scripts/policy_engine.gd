@@ -45,6 +45,7 @@ const _CITIZEN_FIELDS := {
 	"rest_ready": "_get_citizen_rest_ready",     # not already resting, not mid-shove, not sulking after failing to reach a shelter
 	"busy": "_get_citizen_busy",                 # chopping, building, pushing a log, eating or resting
 	"wander_ready": "_get_citizen_wander_ready", # the idle timer ran out
+	"sky": "_get_citizen_sky", # where the sun and moon are: "dawn", "day", "dusk" or "night" (citizens read the sky, not a clock)
 	"task": "_get_citizen_task",                 # "idle", "gathering", "building", "pushing", "hauling", "eating", "resting"
 	"zone": "_get_citizen_zone",                 # the zone the citizen stands in: a ZoneMap item name ("restricted", "gathering"...) or "none"
 }
@@ -173,6 +174,8 @@ func _get_citizen_eat_ready(citizen): return citizen.eat_ready()
 func _get_citizen_is_night(_citizen):
 	var b = _builder()
 	return b != null and b.is_night()
+func _get_citizen_sky(_citizen):
+	return Globals.day_night.sky_phase() if Globals.day_night != null else "day"
 func _get_citizen_shelter_available(_citizen):
 	var b = _builder()
 	return b != null and not b.shelter_ids().is_empty()
@@ -237,11 +240,21 @@ const UNREACHABLE_PAUSE := 4.0 # seconds a citizen stands still after being sent
 ## (Milestone B) leave this null and let execute() search.
 func execute(action: Action, subject, resolved_target = null) -> bool:
 	last_failure = ""
+	if action != null and _is_citizen(subject) and not _will_obey(subject, action, true):
+		return false
+	# A hand-given order overrides what the citizen was doing on its own account (foraging, burying, clearing a stump)
+	if resolved_target != null and _is_citizen(subject) and subject.has_method("cancel_innate_tasks") and action != null \
+			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION]):
+		subject.cancel_innate_tasks()
 	var ok := _dispatch(action, subject, resolved_target)
 	# A task the player handed a citizen by hand: ordinary policies leave that citizen alone until it is done.
 	# Innate needs are handled by Citizen before the policy engine runs. See Policy.survival and think().
-	if ok and resolved_target != null and _is_citizen(subject) and action != null \
-			and action.kind in [Action.Kind.ASSIGN_GATHER, Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION]:
+	var persistent_forage: bool = ok and action != null and Action.is_gather_action(action.kind) \
+			and _is_citizen(subject) and subject.has_method("is_manual_foraging") and subject.is_manual_foraging()
+	if persistent_forage:
+		subject.manual_task = false
+	elif ok and resolved_target != null and _is_citizen(subject) and action != null \
+			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION]):
 		subject.manual_task = true
 	return ok
 
@@ -261,8 +274,8 @@ func _dispatch(action: Action, subject, resolved_target = null) -> bool:
 		Action.Kind.ASSIGN_HOUSING:
 			return _execute_assign_housing(b, subject, resolved_target)
 
-		Action.Kind.ASSIGN_GATHER:
-			return _execute_assign_gather(b, subject, resolved_target)
+		Action.Kind.ASSIGN_GATHER, Action.Kind.ASSIGN_GATHER_LOGS, Action.Kind.ASSIGN_GATHER_FRUIT, Action.Kind.ASSIGN_GATHER_HAY:
+			return _execute_assign_gather(b, subject, resolved_target, Action.gather_resource_type(action.kind))
 
 		Action.Kind.ASSIGN_BUILD_TASK:
 			return _execute_assign_build_task(b, subject, resolved_target)
@@ -278,6 +291,9 @@ func _dispatch(action: Action, subject, resolved_target = null) -> bool:
 
 		Action.Kind.GO_TO_POSITION:
 			return _execute_go_to_position(subject, resolved_target)
+
+		Action.Kind.CLEAR_STUMPS:
+			return _is_citizen(subject) and subject.has_method("start_clearing_nearest_stump") and subject.start_clearing_nearest_stump()
 
 		Action.Kind.ALLOW, Action.Kind.FORBID:
 			return false # permissions are read by is_permitted(); they are never "run"
@@ -363,9 +379,11 @@ func _find_nearest_building_with_free_slot(b, pos: Vector3, type: int) -> Buildi
 ## Pass it directly to the citizen so they walk to that exact tree, not
 ## whatever happens to be nearest. Policy path (no resolved_target) falls
 ## back to the citizen finding the nearest gatherable themselves.
-func _execute_assign_gather(b, citizen, resolved_target = null) -> bool:
+func _execute_assign_gather(b, citizen, resolved_target = null, resource_type: String = "") -> bool:
 	if not _is_citizen(citizen):
 		return false
+	if resource_type != "":
+		citizen.gather_filter = resource_type
 	if resolved_target is String and resolved_target != b.NO_ID:
 		if citizen.has_method("can_reach") and not citizen.can_reach(b.get_structure_position(resolved_target)):
 			last_failure = "That target is unreachable."
@@ -416,6 +434,9 @@ var unlocked_tiers: Array[String] = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.
 func _ready() -> void:
 	_install_default_traditions()
 
+func _exit_tree() -> void:
+	policies.clear()
+
 func add_policy(policy: Policy) -> void:
 	policies.append(policy)
 	policies.sort_custom(func(a: Policy, b: Policy) -> bool: return a.priority > b.priority)
@@ -463,12 +484,18 @@ func reset_to_default_traditions() -> void:
 ## editor is never a blank canvas. Hunger, exhaustion and bedtime are NOT traditions: they are innate (see Citizen._update_needs and
 ## Player), so what is left here is how the community arranges itself.
 func _install_default_traditions() -> void:
-	# Gather at the gathering area: idle citizens (not working, eating, sleeping or out for a stroll) walk to the designated
-	# gathering area, the blue zone in front of the notice board, and stay there. Without a gathering zone (or once they stand in
-	# it) this has nothing to do and they amble about on their own. A tradition like any other: the player can edit or disable it.
+	# Gather at the gathering area: at dawn and dusk (by the look of the sky, not a clock) idle citizens (not working, eating, sleeping
+	# or out for a stroll) walk to the designated gathering area, the blue zone in front of the notice board, and stay there. Without
+	# a gathering zone (or once they stand in it) this has nothing to do and they amble about on their own. A tradition like any
+	# other: the player can edit or disable it.
+	var twilight: Array[Condition] = [
+		Condition.leaf("sky", "==", "dawn"),
+		Condition.leaf("sky", "==", "dusk"),
+	]
 	var gather_when: Array[Condition] = [
 		Condition.leaf("busy", "==", false),
 		Condition.leaf("zone", "!=", ZoneMap.item_name(ZoneMap.Type.GATHERING)),
+		Condition.op_or(twilight),
 	]
 	var gather := Policy.new()
 	gather.policy_name = "Gather at the gathering area"
@@ -513,12 +540,45 @@ func think(citizen, survival_only: bool = false) -> bool:
 	last_failure = saved_failure
 	return ran
 
+## Checks whether a citizen is willing and able to obey an order or policy. Sets `last_failure` when refusing.
+func _will_obey(citizen, action: Action, is_manual: bool) -> bool:
+	if citizen == null or citizen.data == null or action == null:
+		return true
+	if action.is_permission():
+		return true
+	if citizen.get("is_chasing_player") == true:
+		last_failure = "Too angry to listen!"
+		return false
+	if citizen.energy < 20.0:
+		last_failure = "Too exhausted to obey."
+		return false
+	if citizen.data.happiness < 25.0:
+		last_failure = "Too unhappy to obey."
+		return false
+	if citizen.data.approval < 25.0:
+		last_failure = "Doesn't trust your leadership."
+		return false
+	var now := Time.get_ticks_msec() / 1000.0
+	if not is_manual and float(citizen.get("_policy_refuse_until")) > now:
+		return false
+	var mood_factor := clampf((citizen.data.approval + citizen.data.happiness) / 120.0, 0.25, 1.0)
+	var stubborn := float(citizen.data.get("stubbornness"))
+	var compliance := clampf(mood_factor * (1.0 - stubborn * 0.65), 0.15, 0.98)
+	if randf() > compliance:
+		last_failure = "Refused: doesn't feel like complying."
+		if not is_manual:
+			citizen.set("_policy_refuse_until", now + 10.0)
+		return false
+	return true
+
 ## Tries a policy's behaviour actions in order and stops at the first one that applies (permission actions are skipped:
 ## see is_permitted). Returns true if one ran.
 func _run_behaviour(policy: Policy, citizen) -> bool:
 	for a in policy.actions:
 		if a == null or a.is_permission():
 			continue
+		if not policy.survival and not _will_obey(citizen, a, false):
+			return false
 		if _dispatch(a, citizen):
 			return true
 	return false

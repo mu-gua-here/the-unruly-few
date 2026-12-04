@@ -1,7 +1,7 @@
 class_name SaveData
 extends Resource
 
-## What a saved game keeps, written to user://savegame.tres by SaveManager. First stage: structures, logs and fruit.
+## What a saved game keeps, written to user://savegame.tres by SaveManager.
 ##
 ## Rules that make a save survive a NEW BUILD of the game:
 ##  * Things are saved by NAME (a structure's item_name), never by index: re-exporting the MeshLibrary reorders indices.
@@ -14,6 +14,7 @@ const CURRENT_VERSION := 1
 @export var save_version := CURRENT_VERSION
 @export var saved_unix_time := 0
 @export var build_version := "" # project setting application/config/version, for debugging only
+@export var time_of_day := -1.0 # DayNightCycle.time_of_day (0..1); -1 in saves from before it was kept: the fresh start time stays
 
 # --- Buildings on the Structures GridMap: one entry per building ---
 @export var structure_names := PackedStringArray() # Structure.item_name
@@ -25,8 +26,19 @@ const CURRENT_VERSION := 1
 @export var zone_cells := PackedVector3Array() # (x, y, z) of each zoned tile
 @export var zone_names := PackedStringArray() # ZoneMap item name, parallel to zone_cells
 
+# --- Innovation: discoveries the society knows, pooled insight, and what it is researching ---
+@export var innovation_saved := false # false in saves from before innovation existed: the fresh start is kept
+@export var known_discoveries := PackedStringArray() # Discovery.id
+@export var insight := 0.0
+@export var researching_id := ""
+
 # --- Loose resource props (logs, fruit): one entry per prop ---
 @export var prop_types := PackedStringArray()
 @export var prop_positions := PackedVector3Array()
 @export var prop_rotations := PackedVector3Array() # Euler angles
 @export var prop_amounts := PackedInt32Array()
+
+# --- Gatherables in the authored world ---
+@export var felled_object_names := PackedStringArray() # static tree/bush node names
+@export var fruit_bush_names := PackedStringArray() # bushes with fewer fruits than their full count
+@export var fruit_bush_fruits_left := PackedInt32Array() # parallel to fruit_bush_names

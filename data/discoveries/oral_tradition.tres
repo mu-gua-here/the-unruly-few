@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="Discovery" format=3]
+
+[ext_resource type="Script" path="res://scripts/discovery.gd" id="1_discovery"]
+
+[resource]
+script = ExtResource("1_discovery")
+id = "oral_tradition"
+display_name = "Oral Tradition"
+description = "Stories, names and shared rules. Unlocks happiness, approval and jobs in the policy editor."
+cost = 30.0
+unlocks_policy_tier = "social"

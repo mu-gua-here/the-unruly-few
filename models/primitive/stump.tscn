@@ -1,4 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cdvrfjkviubs1"]
+
+[ext_resource type="Script" path="res://scripts/interactable.gd" id="1_e7d83"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bark"]
 albedo_color = Color(0.36, 0.24, 0.14, 1)
@@ -6,7 +8,6 @@ roughness = 0.95
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_stump"]
 material = SubResource("StandardMaterial3D_bark")
-top_radius = 0.5
 bottom_radius = 0.68
 height = 0.7
 radial_segments = 8
@@ -28,28 +29,48 @@ rings = 1
 height = 0.7
 radius = 0.6
 
-[node name="Stump" type="Node3D"]
+[sub_resource type="Gradient" id="Gradient_hint"]
+offsets = PackedFloat32Array(0.14150943, 0.6650943, 1)
+colors = PackedColorArray(1, 0.85, 0.1, 1, 1, 0.85, 0.1, 1, 1, 0.85, 0.1, 0)
 
-[node name="Bark" type="MeshInstance3D" parent="."]
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_eibqp"]
+gradient = SubResource("Gradient_hint")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="Stump" type="Node3D" unique_id=543957495 node_paths=PackedStringArray("interact_hint")]
+script = ExtResource("1_e7d83")
+interact_hint = NodePath("InteractHint")
+
+[node name="Bark" type="MeshInstance3D" parent="." unique_id=817854600]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
 mesh = SubResource("CylinderMesh_stump")
 
-[node name="CutTop" type="MeshInstance3D" parent="."]
+[node name="CutTop" type="MeshInstance3D" parent="." unique_id=1851265123]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.705, 0)
 mesh = SubResource("CylinderMesh_top")
 
-[node name="Trunk" type="StaticBody3D" parent="."]
+[node name="Trunk" type="StaticBody3D" parent="." unique_id=450781279]
 collision_layer = 2
 collision_mask = 7
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Trunk"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Trunk" unique_id=164947074]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
 shape = SubResource("CylinderShape3D_stump")
 
-[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="."]
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1378966612]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
 radius = 0.7
+avoidance_enabled = false
 affect_navigation_mesh = true
 carve_navigation_mesh = true
 avoidance_layers = 2
 use_3d_avoidance = true
+
+[node name="InteractHint" type="Sprite3D" parent="." unique_id=411370458]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+visible = false
+billboard = 1
+no_depth_test = true
+texture = SubResource("GradientTexture2D_eibqp")

@@ -5,9 +5,12 @@ extends Node3D
 ## Player stats (health, energy) live on the Player itself -- read them via
 ## Globals.player or connect to Player.health_changed.
 
+var dev_mode := false
+
 var player: CharacterBody3D = null
 var builder: Node = null
 var day_night: Node = null # the DayNightCycle: the game's clock (see game_days)
+var innovation: Innovation = null # the society's insight pool and known discoveries
 
 ## Multiplayer (set by Network in its _ready). The dedicated server runs the world's simulation -- the Builder and
 ## every citizen's AI. Clients get their citizens as puppets replicated from the server.
@@ -15,6 +18,21 @@ var hosting_world := false
 var online_client := false
 var network: Node = null
 var world_sync: Node = null
+
+## True only when playing on your own copy of the world: the game found no server to join and fell back to standalone
+## (Network._standalone). Anything that would desync other players (the game-speed control) is for this case only.
+func is_offline() -> bool:
+	return network != null and not online_client and bool(network.get("_standalone"))
+
+## Game over (offline only): the player died or every citizen did. The GameOver screen listens and takes over; the world is paused.
+signal game_over(reason: String)
+var is_game_over := false
+
+func trigger_game_over(reason: String) -> void:
+	if is_game_over or not is_offline():
+		return
+	is_game_over = true
+	game_over.emit(reason)
 
 ## Where the player is pointing on screen: the mouse, or the screen centre while shift lock has the mouse captured.
 func aim_position() -> Vector2:
@@ -31,6 +49,25 @@ func register_builder(b: Node) -> void:
 
 func register_day_night(d: Node) -> void:
 	day_night = d
+
+func register_innovation(i: Innovation) -> void:
+	innovation = i
+
+func clear_innovation(i: Innovation) -> void:
+	if innovation == i:
+		innovation = null
+
+func clear_player(p: CharacterBody3D) -> void:
+	if player == p:
+		player = null
+
+func clear_builder(b: Node) -> void:
+	if builder == b:
+		builder = null
+
+func clear_day_night(d: Node) -> void:
+	if day_night == d:
+		day_night = null
 
 func is_gameplay_input_blocked() -> bool:
 	for blocker in get_tree().get_nodes_in_group("gameplay_input_blocker"):

@@ -27,6 +27,9 @@ func setup(action: Action, first: bool) -> void:
 	_action = action
 	if not _built:
 		_build()
+	if action.kind == Action.Kind.ASSIGN_GATHER and not _kinds.has(action.kind):
+		_kind_option.add_item(PolicyCatalog.action_label(action.kind))
+		_kinds.append(action.kind)
 	_loading = true
 	_kind_option.select(_kinds.find(action.kind))
 	_activity_option.select(action.activity)

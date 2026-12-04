@@ -25,28 +25,43 @@ signal hunger_changed(current: float, max: float)
 signal energy_changed(current: float, max: float)
 signal died
 
-@export_category("Physics")
+@export_category("Movement")
 @export var SPEED := 4.0
 @export var RUN_SPEED := 6.0
 @export var SWIM_SPEED := 0.5
+## Share of its normal walk / run speed a carrier keeps while in the water (0.5 = half speed). Applies to everyone who extends
+## Carrier, in Carrier.steer_horizontal. (Vertical swimming is controlled by fluid_vertical_damp / SWIM_SPEED.)
+@export_range(0.05, 1.0) var WATER_RESISTANCE := 0.5
 
-@export_category("Mechanics")
-@export var hunger_dmg := 0.01
-## Health lost per second while exhausted (energy below exhausted_below), same pace as starving
-@export var exhaustion_dmg := 0.01
-## Landing (or splashing down) faster than this (m/s) hurts. Damage = excess speed, halved in water.
-@export var fall_dmg_threshold := 14.0
-## Falling below this world height kills the carrier (it fell out of the world).
-@export var kill_height := -100.0
+## Upward swim acceleration (m/s^2) used by _swim_toward_surface() to tread water. Must beat the
+## sink pull (sink_accel * fluid_vertical_damp / fluid_damp) for carriers to be able to float.
+@export var swim_accel := 10.0
+
+## What a log in the arms does to a carrier (see ResourceProp.LOG_MASS): speed is scaled by mass / (mass + carried mass), and
+## gravity by 1 + carried_gravity_scale * carried mass / mass, so a loaded carrier jumps lower, falls faster and is hurt by
+## shorter falls (see _apply_fall_damage). 0 = the load slows you down but does not make you fall faster.
+@export var carried_gravity_scale := 0.5
+
+## Pulled down GRADUALLY rather than dropping like on land: a constant downward pull (sink_accel)
+## fighting drag (fluid_damp), which eases in to a terminal sink speed of sink_accel / fluid_damp
+## m/s
+@export var fluid_damp := 4.0
+
+## Drag on VERTICAL velocity in water. Much lower than fluid_damp so that letting go of swim up/down
+## doesn't stop you dead -- you keep coasting and slow gradually. (Terminal sink speed and terminal
+## swim speed are unchanged: both are rescaled by fluid_vertical_damp / fluid_damp.)
+@export var fluid_vertical_damp := 2.0
+
+## Downward acceleration while in water (m/s^2). Terminal sink speed = sink_accel / fluid_damp
+## (3.0 / 4.0 = 0.75 m/s). Raise for a faster sink, lower for a slower one.
+@export var sink_accel := 6.0
+
+## How far BELOW the visible water surface the body centre must be before it counts as in the
+## water. 0.0 = centre at the surface, i.e. half the body can stay above water. Raise it to make
+## carriers wade deeper before sinking.
+@export var wade_depth := 0.0
 
 @export_category("Physiology")
-@export var max_health: float = 100.0
-@export var max_hunger: float = 100.0
-@export var max_energy: float = 100.0
-@export var heal_rate := 0.1
-## Hunger spent per second while the body heals itself
-@export var heal_hunger := 0.05
-
 ## Assign to health directly -- the setter clamps, emits health_changed and handles death.
 @export_range(0.0, 100.0) var health: float = 100.0:
 	set(value):
@@ -63,10 +78,24 @@ signal died
 			return
 		hunger = clamped
 		hunger_changed.emit(hunger, 100.0)
+@export var hunger_dmg := 0.1
+## Health lost per second while exhausted (energy below exhausted_below), same pace as starving
+@export var exhaustion_dmg := 0.01
+## Landing (or splashing down) faster than this (m/s) hurts. Damage = excess speed, halved in water.
+@export var fall_dmg_threshold := 14.0
+## Falling below this world height kills the carrier (it fell out of the world).
+@export var kill_height := -100.0
 
-@export_category("Energy Usage")
+@export var max_health: float = 100.0
+@export var max_hunger: float = 100.0
+@export var max_energy: float = 100.0
+@export var heal_rate := 0.1
+## Hunger spent per second while the body heals itself
+@export var heal_hunger := 0.2
+
+@export_category("Energy")
 ## Energy: how physically rested the body is (100 = fresh, 0 = worn out). Effort spends it (walking, swimming, jumping,
-## gathering, building) and it comes back slowly while doing nothing (idle_recharge) and much faster while asleep
+## gathering, building) and much faster while asleep
 ## (rest_recharge, see is_resting). Assign to it directly -- the
 ## setter clamps and emits energy_changed.
 @export_range(0.0, 100.0) var energy: float = 100.0:
@@ -78,19 +107,20 @@ signal died
 		energy_changed.emit(energy, 100.0)
 
 ## Energy spent per second walking on land / swimming
-@export var move_energy := 0.03
-@export var swim_energy := 0.15
+@export var idle_energy := 0.05
+@export var move_energy := 0.1
+@export var swim_energy := 0.2
+## Running costs this many times the walking energy (and hunger)
+@export var run_energy_mult := 2.0
 ## Energy spent per jump
 @export var jump_energy := 0.3
 ## Hunger burned per second just by being alive
-@export var metabolism := 0.01
+@export var metabolism := 0.1
 ## Energy regained per second while asleep in a shelter (is_resting)
 @export var rest_recharge := 0.3
-## Energy regained per second while awake but inactive (standing still, not working). Much slower than sleeping, and still
-## outpaces the cost of a slow stroll, so a citizen who pauses between jobs picks a little energy back up
-@export var idle_recharge := 0.05
+@export_range(0.0, 1.0) var indoor_sleep_mult := 5.0
 ## Sleeping out in the open (no shelter nearby) recharges at this fraction of rest_recharge
-@export_range(0.0, 1.0) var outdoor_sleep_mult := 0.5
+@export_range(0.0, 1.0) var outdoor_sleep_mult := 2.0
 ## Energy at or below which a carrier passes out on the spot (innate: citizens in citizen.gd, the Player in player.gd) and
 ## the energy at which it wakes again. Collapsing is sleeping out in the open, so it recharges at rest_recharge * outdoor_sleep_mult
 ## (or the full rate if a shelter happens to be right there).
@@ -106,7 +136,7 @@ signal died
 @export var slow_below_energy := 50.0
 
 ## True while asleep: the Citizen in a shelter at night, the Player after pressing the sleep key (anywhere, though a shelter
-## recharges faster, see sleeping_in_shelter). Asleep recharges energy at rest_recharge instead of idle_recharge.
+## recharges faster, see sleeping_in_shelter). Asleep recharges energy at rest_recharge.
 var is_resting := false
 
 ## Whether the sleeping spot counts as a shelter (full rest_recharge) or the open (rest_recharge * outdoor_sleep_mult).
@@ -118,15 +148,11 @@ var sleeping_in_shelter := true
 var collapsed := false
 
 ## True while the carrier is walking, swimming or working. Set by Player / Citizen each frame before _tick_vitals();
-## while false (and not asleep) energy slowly recharges at idle_recharge.
+## while false (and not asleep) energy.
 var is_active := false
 
 ## True from the moment health hits 0 until (for the player only) the respawn.
 var is_dead := false
-
-## Upward swim acceleration (m/s^2) used by _swim_toward_surface() to tread water. Must beat the
-## sink pull (sink_accel * fluid_vertical_damp / fluid_damp) for carriers to be able to float.
-@export var swim_accel := 10.0
 
 const MAX_IMPACT_SPEED := 15.0 # cap on a single impact's velocity change (m/s)
 # Horizontal steering: how fast velocity moves toward the wanted velocity (m/s^2).
@@ -156,27 +182,6 @@ var builder: Node = null:
 			builder = Globals.builder
 		return builder
 
-## Sinking no buoyancy
-## pulled down GRADUALLY rather than dropping like on land: a constant downward pull (sink_accel)
-## fighting drag (fluid_damp), which eases in to a terminal sink speed of sink_accel / fluid_damp
-## m/s. "In the water" = the water probe (centre of our collision shape) is below
-## FluidArea3D.get_height(), i.e. roughly half submerged. See _apply_gravity().
-@export var fluid_damp := 4.0
-
-## Drag on VERTICAL velocity in water. Much lower than fluid_damp so that letting go of swim up/down
-## doesn't stop you dead -- you keep coasting and slow gradually. (Terminal sink speed and terminal
-## swim speed are unchanged: both are rescaled by fluid_vertical_damp / fluid_damp.)
-@export var fluid_vertical_damp := 2.0
-
-## Downward acceleration while in water (m/s^2). Terminal sink speed = sink_accel / fluid_damp
-## (3.0 / 4.0 = 0.75 m/s). Raise for a faster sink, lower for a slower one.
-@export var sink_accel := 6.0
-
-## How far BELOW the visible water surface the body centre must be before it counts as in the
-## water. 0.0 = centre at the surface, i.e. half the body can stay above water. Raise it to make
-## carriers wade deeper before sinking.
-@export var wade_depth := 0.0
-
 ## The FluidArea3D we're currently inside (null on land). Set by fluid_area_enter/exit.
 var fluid_area: FluidArea3D = null
 var _water_probe: CollisionShape3D = null
@@ -202,21 +207,29 @@ func _on_death() -> void:
 func _tick_vitals(delta: float) -> void:
 	hunger -= metabolism * delta
 	if is_resting:
-		energy += rest_recharge * (1.0 if sleeping_in_shelter else outdoor_sleep_mult) * delta
-	elif not is_active:
-		energy += idle_recharge * delta
+		var change := rest_recharge * (indoor_sleep_mult if sleeping_in_shelter else outdoor_sleep_mult) * delta
+		energy += change
+		health += change
+	else:
+		energy -= idle_energy * delta
 	# The body only mends itself when it is fed and not worn out; mending costs hunger
 	if health < max_health and hunger > starving_below and energy > exhausted_below:
 		health += heal_rate * delta
 		hunger -= heal_hunger * delta
 	if hunger < starving_below:
-		health -= hunger_dmg * delta
+		# Reduce health more as more hungry
+		health -= 0.01 * pow(starving_below - hunger, 2) * (hunger_dmg * delta)
 	if energy < exhausted_below:
-		health -= exhaustion_dmg * delta
+		health -= 0.01 * pow(exhausted_below - energy, 2) * (exhaustion_dmg * delta) * delta
 
-## Energy cost of getting around this frame: more for swimming than for walking
-func _spend_travel_energy(delta: float, in_water: bool) -> void:
-	energy -= (swim_energy if in_water else move_energy) * delta
+## Energy cost of getting around this frame: more for swimming than for walking, and `run_energy_mult` times the walking
+## cost while running (also burns hunger that much faster, see below)
+func _spend_travel_energy(delta: float, in_water: bool, running := false) -> void:
+	var change := (swim_energy if in_water else move_energy) * delta
+	if running:
+		change *= run_energy_mult
+	energy -= change
+	hunger -= change
 
 ## 1.0 when healthy, fed and rested, falling towards 0.2 as health, hunger or energy run low. The three stack, so being
 ## hurt AND hungry AND worn out slows a carrier far more than any one alone.
@@ -226,10 +239,18 @@ func _vitality_mult() -> float:
 	var energy_mult := clampf(smoothstep(0.0, 1.0, energy / maxf(slow_below_energy, 0.001)), 0.2, 1.0)
 	return health_mult * hunger_mult * energy_mult
 
-## Speed multiplier from what is in the carrier's arms: 1.0 by default; Player and Citizen override it so that holding a log
-## slows them down (ResourceProp.LOG_CARRY_SPEED_MULT)
+## Mass of what is in the carrier's arms (kg). Player and Citizen override it: a log is heavy (ResourceProp.LOG_MASS)
+func _carried_mass() -> float:
+	return 0.0
+
+## 1.0 empty-handed; above 1.0 with a load: how much harder gravity pulls on the carrier plus what it carries
+func _weight_factor() -> float:
+	return 1.0 + carried_gravity_scale * _carried_mass() / maxf(mass, 0.001)
+
+## Speed multiplier from what is in the carrier's arms: the carrier's own mass against mass + load (a 50 kg carrier holding a
+## 50 kg log moves at half speed). The same mass makes a loaded carrier fall harder, see _weight_factor().
 func _carry_speed_mult() -> float:
-	return 1.0
+	return mass / (mass + _carried_mass())
 
 # Call once per physics frame. Falling out of the world is death.
 func _check_out_of_world() -> void:
@@ -239,8 +260,11 @@ func _check_out_of_world() -> void:
 # Call right AFTER move_and_slide() with the downward speed captured right BEFORE it (the slide zeroes
 # velocity.y on landing) and whether we were in the water. Landing in water hurts half as much.
 func _apply_fall_damage(fall_speed: float, was_in_fluid: bool) -> void:
-	if (is_on_floor() or was_in_fluid) and fall_speed > fall_dmg_threshold:
-		health -= (fall_speed - fall_dmg_threshold) * (1.0 if was_in_fluid else 2.0)
+	# A heavy load makes the same fall hurt more: the threshold drops and the damage grows with the weight carried
+	var load_factor := 1.0 if was_in_fluid else _weight_factor()
+	var threshold := fall_dmg_threshold / load_factor
+	if (is_on_floor() or was_in_fluid) and fall_speed > threshold:
+		health -= (fall_speed - threshold) * (1.0 if was_in_fluid else 2.0) * load_factor
 
 # Treading water: rises while the body centre is below the surface, easing off near it, so a carrier
 # with no swim input floats half-submerged instead of sinking to the bottom. Call after _apply_gravity().
@@ -277,6 +301,7 @@ func steer_horizontal(wanted: Vector3, delta: float) -> void:
 	var has_input := wanted.length_squared() > 0.0001
 	var rate: float
 	if is_in_fluid():
+		wanted *= WATER_RESISTANCE # wading and swimming are slower than walking
 		# Fluid drag (fluid_damp) shaves a fraction off velocity every frame, so a fixed accel tops out at
 		# accel / fluid_damp m/s -- which capped swimming speed and made running pointless. Add the drag the
 		# wanted speed will cost, so we can actually reach it (walk and run differ again).
@@ -316,11 +341,9 @@ func _carrier_ready() -> void:
 	set_collision_mask_value(2, true)
 	set_collision_mask_value(3, true) # world: the Base / Structures GridMaps sit on layer 3
 
-	for owner_id in get_shape_owners():
-		var collision = shape_owner_get_owner(owner_id)
-		if collision is CollisionShape3D:
-			_water_probe = collision
-			break
+	var collision := get_node_or_null("CollisionShape3D")
+	if collision is CollisionShape3D:
+		_water_probe = collision
 
 # Call once per physics frame INSTEAD of applying get_gravity() yourself. On land this is plain
 # gravity (skipped while on the floor). In water it is the gradual sink: constant pull down plus
@@ -336,11 +359,11 @@ func _apply_gravity(delta: float) -> void:
 		velocity.z -= velocity.z * fluid_damp * delta
 		return
 	if not is_on_floor():
-		velocity += get_gravity() * delta
+		velocity += get_gravity() * delta * _weight_factor() # a load in the arms pulls harder
 
 # Where we test "am I in the water": the centre of our collision shape (falls back to our origin).
 func water_probe_position() -> Vector3:
-	return _water_probe.global_position if _water_probe != null else global_position
+	return _water_probe.global_position if _water_probe is CollisionShape3D else global_position
 
 func is_in_fluid() -> bool:
 	if fluid_area == null:

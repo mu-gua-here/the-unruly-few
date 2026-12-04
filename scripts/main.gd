@@ -8,6 +8,7 @@ extends Node3D
 # Underwater look = a camera-attached overlay (View/Camera/UnderwaterOverlay, shaders/underwater.gdshader).
 # It is NOT environment fog, so the water surface's own shallow/deep colours are left alone.
 # main.gd only toggles it and tells it how bright the day is.
+@export_category("Underwater")
 @export_range(0.0, 1.0) var underwater_ambient_multiplier: float = 0.0  # darkens ambient relative to the surface's current level, not an absolute value
 @export var underwater_day_luminance: float = 0.75  # surface fog luminance that counts as "full daylight" for the overlay
 @export_range(0.0, 1.0) var underwater_min_light: float = 0.08  # overlay never goes darker than this (night)
@@ -17,7 +18,6 @@ extends Node3D
 
 @onready var _underwater_overlay := get_node_or_null("View/Camera/UnderwaterOverlay") as MeshInstance3D
 
-var _camera_in_fluid := false
 var _camera_water_level := 0.0 # surface height above the camera, set by _query_camera_in_fluid()
 var _baseline_ambient_energy: float
 
@@ -37,7 +37,6 @@ func _ready():
 		_baseline_ambient_energy = env.ambient_light_energy
 
 func _process(_delta: float) -> void:
-	_dbg_fps_tick(_delta)
 	if world_environment_node == null or world_environment_node.environment == null:
 		return
 	var camera := view.get_node_or_null("Camera") if view else null
@@ -53,10 +52,8 @@ func _process(_delta: float) -> void:
 		_baseline_ambient_energy = env.ambient_light_energy
 		if _underwater_overlay:
 			_underwater_overlay.visible = false
-		_camera_in_fluid = false
 		return
 	
-	_camera_in_fluid = true
 	env.ambient_light_energy = _baseline_ambient_energy * underwater_ambient_multiplier
 	if _underwater_overlay:
 		_underwater_overlay.visible = true
@@ -69,44 +66,6 @@ func _process(_delta: float) -> void:
 			# Surface right above the camera, ocean waves or river, whichever FluidArea3D reports,
 			# so only the below-water part of each view ray gets tinted.
 			mat.set_shader_parameter("water_level", _camera_water_level)
-
-# --- Debug perf A/B (debug builds only). Stand where fps drops, press one key at a time:
-#   F9 3D render scale 1.0/0.75/0.5   F10 shadow splits 1/2/4   F11 MSAA on/off
-#   F5 print fps once a second
-var _dbg_scale_i := 0
-var _dbg_fps_log := false
-var _dbg_fps_t := 0.0
-
-func _dbg_fps_tick(delta: float) -> void:
-	if not _dbg_fps_log:
-		return
-	_dbg_fps_t += delta
-	if _dbg_fps_t >= 1.0:
-		_dbg_fps_t = 0.0
-		print("[perf] %d fps (%.1f ms)" % [Engine.get_frames_per_second(), 1000.0 / maxf(Engine.get_frames_per_second(), 1.0)])
-
-func _unhandled_input(event: InputEvent) -> void:
-	if Globals.is_gameplay_input_blocked():
-		return
-	if not OS.is_debug_build() or not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	var vp := get_viewport()
-	match event.keycode:
-		KEY_F9:
-			_dbg_scale_i = (_dbg_scale_i + 1) % 3
-			vp.scaling_3d_scale = [1.0, 0.75, 0.5][_dbg_scale_i]
-			print("[perf] 3D scale = ", vp.scaling_3d_scale)
-		KEY_F10:
-			var sun := get_node_or_null("Sun") as DirectionalLight3D
-			if sun:
-				# ORTHOGONAL(1 split) -> PARALLEL_2_SPLITS -> PARALLEL_4_SPLITS
-				sun.directional_shadow_mode = ((int(sun.directional_shadow_mode) + 1) % 3) as DirectionalLight3D.ShadowMode
-				print("[perf] shadow mode = ", ["1 split", "2 splits", "4 splits"][int(sun.directional_shadow_mode)])
-		KEY_F11:
-			vp.msaa_3d = Viewport.MSAA_2X if vp.msaa_3d == Viewport.MSAA_DISABLED else Viewport.MSAA_DISABLED
-			print("[perf] MSAA = ", "2x" if vp.msaa_3d == Viewport.MSAA_2X else "off")
-		KEY_F5:
-			_dbg_fps_log = not _dbg_fps_log
 
 func _swap_environment_for_renderer() -> void:
 	# Compatibility ("gl_compatibility") and Forward+ ("forward_plus") render

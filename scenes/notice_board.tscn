@@ -54,7 +54,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
 radius = 1.5
 affect_navigation_mesh = true
 carve_navigation_mesh = true
-use_3d_avoidance = true
+avoidance_layers = 2
+use_3d_avoidance = false
 
 [node name="PostLeft" type="MeshInstance3D" parent="." unique_id=1158525290]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 1.3, 0)

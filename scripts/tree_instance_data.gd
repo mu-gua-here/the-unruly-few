@@ -1,11 +1,10 @@
 class_name TreeInstanceData
 extends Resource
 
-## Per-tree gameplay state. Rendering/transform for display lives in the
-## MultiMesh; this resource is the source of truth for interaction logic
-## (chopping, respawn, etc).
+## Per-tree gameplay state (source of truth for chopping and respawn).
+## Visual transforms live in the MultiMesh.
 
 @export var transform: Transform3D
-@export var variant_path: String  # which tree PackedScene/mesh this came from
-@export var wood_amount: int = 5
+@export var variant_path: String
+@export_range(1, 3) var wood_amount: int = 1
 @export var chopped: bool = false

@@ -58,3 +58,39 @@ func permission_actions() -> Array[Action]:
 		if a != null and a.is_permission():
 			list.append(a)
 	return list
+
+## A deep copy. The policy editor edits a copy (a draft) and only writes it back when the player passes the policy.
+func clone() -> Policy:
+	var copy := Policy.new()
+	copy.copy_rule_from(self)
+	copy.priority = priority
+	copy.is_default = is_default
+	return copy
+
+## Overwrites what the player can edit (name, condition, actions, switches) with a deep copy of `other`'s.
+## Priority and is_default stay as they are: they belong to the policy's place in the rule book, not to its wording.
+func copy_rule_from(other: Policy) -> void:
+	policy_name = other.policy_name
+	condition = Policy.clone_condition(other.condition)
+	var copied: Array[Action] = []
+	for a in other.actions:
+		if a != null:
+			copied.append(a.duplicate() as Action)
+	actions = copied
+	enabled = other.enabled
+	survival = other.survival
+	only_when_idle = other.only_when_idle
+
+static func clone_condition(c: Condition) -> Condition:
+	if c == null:
+		return null
+	var copy := Condition.new()
+	copy.kind = c.kind
+	copy.field = c.field
+	copy.op = c.op
+	copy.value = c.value
+	var kids: Array[Condition] = []
+	for child in c.children:
+		kids.append(Policy.clone_condition(child))
+	copy.children = kids
+	return copy

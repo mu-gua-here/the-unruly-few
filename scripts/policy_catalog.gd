@@ -41,7 +41,10 @@ const GROUP_COLORS := [COLOR_LOGIC, COLOR_FIELD, COLOR_ACTION, COLOR_NAME]
 const MAX_GROUP_DEPTH := 3
 
 ## The order the field dropdown lists its categories in; each field names its category in "cat"
-const FIELD_CATEGORIES := ["Body", "Food", "Rest & shelter", "Activity", "Location", "Mood", "Work & home"]
+const FIELD_CATEGORIES := ["Body", "Food", "Rest & shelter", "Sky", "Activity", "Location", "Mood", "Work & home"]
+
+## What PolicyEngine's "sky" field can be (see DayNightCycle.sky_phase): citizens have no clock, they read the sun and moon
+const SKY_PHASES := ["dawn", "day", "dusk", "night"]
 
 ## What PolicyEngine's "zone" field can be: "none" plus every ZoneMap item name (keep in step with ZoneMap.INFO)
 const ZONES := ["none", "log_stockpile", "food_stockpile", "gathering", "build_area", "restricted"]
@@ -55,6 +58,7 @@ const FIELDS := {
 	"food_available": {"label": "Food is available", "cat": "Food", "type": ValueType.BOOL, "tier": TIER_SITUATION, "default": true, "hint": "The stockpile holds food"},
 	"is_night": {"label": "It is night", "cat": "Rest & shelter", "type": ValueType.BOOL, "tier": TIER_SITUATION, "default": true, "hint": "Between dusk and dawn"},
 	"shelter_available": {"label": "Shelter is available", "cat": "Rest & shelter", "type": ValueType.BOOL, "tier": TIER_SITUATION, "default": true, "hint": "The settlement has at least one house"},
+	"sky": {"label": "Sun and moon", "cat": "Sky", "type": ValueType.CHOICE, "tier": TIER_SITUATION, "choices": SKY_PHASES, "default": "dawn", "hint": "Where the sun and moon are: dawn and dusk are the hours around sunrise and sunset"},
 	"task": {"label": "Current task", "cat": "Activity", "type": ValueType.CHOICE, "tier": TIER_SITUATION, "choices": TASKS, "default": "idle", "hint": "What the citizen is doing right now"},
 	"busy": {"label": "Is busy", "cat": "Activity", "type": ValueType.BOOL, "tier": TIER_SITUATION, "default": false, "hint": "Working, eating, resting or walking to a task or zone; idle wandering does not count"},
 	"zone": {"label": "Standing in zone", "cat": "Location", "type": ValueType.CHOICE, "tier": TIER_SITUATION, "choices": ZONES, "default": "none", "hint": "The zone of the tile the citizen is standing on"},
@@ -73,9 +77,12 @@ const BOOL_OPS := [["==", "is"]]
 const ACTION_CATEGORIES := ["Work", "Home & leisure", "Zones"]
 
 const ACTIONS := [
-	{"kind": Action.Kind.ASSIGN_GATHER, "label": "Gather resources", "cat": "Work"},
+	{"kind": Action.Kind.ASSIGN_GATHER_LOGS, "label": "Gather logs", "cat": "Work"},
+	{"kind": Action.Kind.ASSIGN_GATHER_FRUIT, "label": "Gather fruits", "cat": "Work"},
+	{"kind": Action.Kind.ASSIGN_GATHER_HAY, "label": "Gather hay", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_BUILD_TASK, "label": "Help build", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HAUL, "label": "Haul logs to the stockpile", "cat": "Work"},
+	{"kind": Action.Kind.CLEAR_STUMPS, "label": "Clear stumps", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_JOB, "label": "Take a job", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HOUSING, "label": "Move into a house", "cat": "Home & leisure"},
 	# Zone actions: Allow / Forbid are permissions (they never run, see PolicyEngine.is_permitted), Go to walks to a zone
@@ -142,6 +149,8 @@ static func action_label(kind: int) -> String:
 		if entry["kind"] == kind:
 			return entry["label"]
 	match kind:
+		Action.Kind.ASSIGN_GATHER:
+			return "Gather resources"
 		Action.Kind.ALLOW:
 			return "Allow"
 		Action.Kind.FORBID:

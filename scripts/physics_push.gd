@@ -38,6 +38,8 @@ static func mass_of(body: Object) -> float:
 
 # Call once per physics frame from a rigid body.
 static func solve_rigid_contacts(body: RigidBody3D) -> void:
+	if not body.contact_monitor or body.max_contacts_reported <= 0:
+		return
 	# The physics step has already resolved any hit (we're a wall to it), so body.linear_velocity is
 	# post-impact. Use last frame's state for the pre-impact velocity.
 	var prev_lin: Vector3 = body.get_meta("_shove_prev_lin", body.linear_velocity)

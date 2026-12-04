@@ -3,9 +3,10 @@
 extends EditorScenePostImport
 
 const ROW_TOLERANCE := 0.2
-# Blender's top view has +Y at the top, which becomes -Z in Godot, so the top row has the smallest Z.
-# If your rows come out upside down, set this to false.
+
+# Blender top view: top row is negative Z in Godot.
 const TOP_ROW_IS_NEGATIVE_Z := true
+
 
 func _post_import(scene: Node) -> Object:
 	print("\n--- TILE SORTING STARTED ---")
@@ -22,7 +23,7 @@ func _post_import(scene: Node) -> Object:
 
 	print("Sorting children of: ", target.get_path())
 
-	# Collect the meshes.
+	# Collect mesh children.
 	var meshes: Array[Node3D] = []
 
 	for child in target.get_children():
@@ -32,10 +33,10 @@ func _post_import(scene: Node) -> Object:
 
 	print("Found ", meshes.size(), " meshes.")
 
-	# Sort by Z position first (top row to bottom row).
+	# Sort by Z position (top row to bottom row).
 	meshes.sort_custom(func(a: Node3D, b: Node3D):
 		if TOP_ROW_IS_NEGATIVE_Z:
-			return a.position.z > b.position.z
+			return a.position.z < b.position.z
 		return a.position.z > b.position.z
 	)
 
@@ -60,7 +61,7 @@ func _post_import(scene: Node) -> Object:
 	if not current_row.is_empty():
 		rows.append(current_row)
 
-	# Sort each row by X position (left to right).
+	# Sort each row from left to right.
 	var sorted_meshes: Array[Node3D] = []
 
 	for row in rows:
@@ -70,11 +71,31 @@ func _post_import(scene: Node) -> Object:
 
 		sorted_meshes.append_array(row)
 
-	# Reorder the actual scene tree.
+	# Reorder scene children.
 	for i in range(sorted_meshes.size()):
 		target.move_child(sorted_meshes[i], i)
 		print(i, ": ", sorted_meshes[i].name)
 
+	print("Sorting complete. Generating collisions...")
+
+	# Generate Trimesh StaticBody3D collisions.
+	var collision_count := 0
+
+	for mesh in sorted_meshes:
+		if mesh is MeshInstance3D:
+			var mesh_instance := mesh as MeshInstance3D
+
+			if mesh_instance.mesh != null:
+				mesh_instance.create_trimesh_collision()
+				collision_count += 1
+				print("Collision generated: ", mesh_instance.name)
+			else:
+				push_warning("Mesh has no geometry: " + mesh_instance.name)
+
+		else:
+			push_warning("Not a MeshInstance3D: " + mesh.name)
+
+	print("Generated ", collision_count, " Trimesh collisions.")
 	print("--- TILE SORTING COMPLETE ---\n")
 
 	return scene

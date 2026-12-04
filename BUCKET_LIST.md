@@ -13,18 +13,15 @@ Major things that have yet to be added to the game
 
 1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
 2. More tile types with unique attributes (e.g. farmable land)
-3. Make citizens think for themselves when deciding whether to follow a policy or not
 
 ### MID PRIORITY
 
-1. Allow player to use different types of storage: Build editor allows player to define tiles for storage areas
-2. Gather some wind, ocean ambient tracks that play based on proximity to ocean, land etc
+1. Gather some wind, ocean ambient tracks that play based on proximity to ocean, land etc
 
 ### LOW PRIORITY
 
 1. Set up networking server before pushing to itch
-2. Inventory (tab) & Hotbar (showing bottom of screen, fade when inactive)
-3. Craftable items (e.g.: concrete, tools) that naturally leads to new structures being "unlocked"
+2. Hotbar (showing bottom of screen, fade when inactive)
 
 ## BUGS
 
@@ -32,9 +29,7 @@ Major unexpected errors when completing certain tasks
 
 ### HIGH PRIORITY
 
-1. Pathfinding need constant rebaking because structures can be changed
-2. Energy management: if running should use energy twice as fast, also must balance energy use with time/day
-3. Pointerlock can break sometimes on web
+1.
 
 ### MID PRIORITY
 
@@ -58,7 +53,7 @@ Structural problems that prevent dev from adding new features
 
 ### LOW PRIORITY
 
-1. Resources can get stuck in crevices or in huts
+1.
 
 ## IMPROVEMENTS
 
@@ -66,14 +61,12 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### HIGH PRIORITY
 
-1. UI selection panel still looks trash
-2. Stylise the sun/moon, water, sky etc
+1. Stylise the sun/moon, water, sky etc
 
 ### MID PRIORITY
 
-1. Batch trees together for better performance blud
-2. Toggleable visual indicator to find residents and npcs
-3. Add low poly details to sides of base tiles
+1. Batch foliage together for better performance blud
+2. Add low poly details to sides of base tiles
 
 ### LOW PRIORITY
 
@@ -84,8 +77,7 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 ### HIGH PRIORITY
 
 1. Fix up `CREDITS.md` properly
-2. Fix up `README.md` too
-3. Think of a better game name than "First Stone"
+2. Design a proper logo for the game: Circular shape, player w/ citizens in foreground and dramatised sunrise in background
 
 ### MID PRIORITY
 

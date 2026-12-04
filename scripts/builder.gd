@@ -63,9 +63,6 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 ## Layer of the PickBody in each free-standing object's scene (a tree's whole-shape click volume).
 ## Only pick_object_at() sees it, so it never affects the build cursor, movement or the camera.
 @export_flags_3d_physics var object_pick_layer := 16
-## Prints what each mouse click hits and how many trees/structures are registered (turn off when done).
-@export var debug_picking := false
-
 @export_group("Zones")
 ## What the tiles are designated as (stockpiles, gathering areas...) is data on the tiles (ZoneMap), painted in zone mode
 ## (B, then Z). This GridMap ("Zones" in main.tscn) only DRAWS it: its MeshLibrary has one flat item per zone
@@ -89,11 +86,12 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 @export_group("Food")
 ## Fruit piles up on tiles zoned FOOD_STOCKPILE, logs on tiles zoned LOG_STOCKPILE (see ZoneMap). Those tiles can't be built on.
 @export var food_stockpile_sign: StockpileSign # green "FOOD STORE" board at the food area's edge (food_stockpile_sign.tscn); bounces when fruit is stored
-## Heavy resource types that are only pushed around (logs). Anything else (fruit) is small enough to grab with E and carry.
-@export var stacked_resource_types: Array[String] = ["wood"]
+@export var hay_stockpile_sign: StockpileSign # straw-coloured "HAY" board at the hay area's edge (hay_stockpile_sign.tscn); bounces when hay is stored
+## Heavy resource types that are pushed or carried one at a time (logs, hay).
+@export var stacked_resource_types: Array[String] = ["wood", "hay"]
 ## Resource types that tidy themselves onto a pile inside their stockpile (logs: triangular woodpile, fruit: pyramid).
 ## Nothing on a pile is frozen: it is all physics bodies, so taking or shoving one makes the ones above it tumble.
-@export var piled_resource_types: Array[String] = ["wood", "food"]
+@export var piled_resource_types: Array[String] = ["wood", "food", "hay"]
 ## The fruit pyramid in the food stockpile: a square base of food_stack_base x food_stack_base fruit, and every layer above
 ## has one fruit fewer per side, nested in the gaps below (base 4 -> 16 + 9 + 4 + 1 = 30 fruit). Any more just lie there.
 @export var food_stack_base := 4
@@ -105,6 +103,9 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 @export var food_stack_lift := 0.2 # how far above the food stockpile marker the bottom layer's fruit sit
 ## Hunger one unit of food ("food" in the stockpile) restores when eaten.
 @export var food_hunger := 5.0
+## How long a citizen's year lasts, in game seconds (a game day is 1200 s, so the default 60 s is 20 years a day). Citizens age one
+## year at a time; from 55 they may die of old age at each birthday (Citizen._old_age_death_chance).
+@export var seconds_per_year := 60.0
 ## Citizens and the player go and eat from the stockpile once their hunger drops below this...
 @export var hungry_below := 50.0
 ## ...and keep eating until their hunger reaches this.
@@ -165,15 +166,23 @@ const PROGRESS_BAR_VISIBLE_DISTANCE := 16.0
 
 var gather_visuals: Dictionary = {} # id (String) -> ProgressIndicator3D, for trees actively being chopped
 var gather_progress: Dictionary = {} # id (String) -> 0.0-1.0 persisted chop progress
+var _gather_touched: Dictionary = {} # id -> msec of last work, before low-damage progress starts to recover
+var _gather_reward_progress: Dictionary = {} # id -> highest chop progress that has already spawned resources
+var _gather_decay_elapsed := 0.0
 var demolish_progress: Dictionary = {} # id (String) -> 0.0-1.0 how far a structure/site has been taken apart
 var demolish_visuals: Dictionary = {} # id (String) -> DemolishRing3D
 var _demolish_touched: Dictionary = {} # id (String) -> msec when labour last went into it (progress fades once it stops)
+var _demolish_decay_elapsed := 0.0
 var _count_timer := 0.0 # how long until the live stockpile counts are recomputed
+var _progress_visibility_timer := 0.0
 var _rolled_yields := {} # tree id -> {"primary": int, "secondary": int}: what this particular tree drops (rolled once, server/offline only)
 
 # Regrowth (see _regrow_tick)
 const REGROW_CHECK_INTERVAL := 1.0 # real seconds between regrowth checks (it only has to be roughly on time)
 const REGROW_CLEARANCE := 1.5 # a stump waits while the player or a citizen stands this close (they'd end up inside the new trunk)
+const GATHER_RECOVERY_DELAY_MS := 600
+const GATHER_RECOVERY_RATE := 0.1 # progress per second; only damage below 50% recovers
+const RECOVERY_UPDATE_INTERVAL := 0.1
 var _regrow_timer := 0.0
 var _last_regrow_day := -1.0
 var _stumps: Array[Dictionary] = [] # server / offline: one per stump waiting to regrow {name, scene_path, xform, planted, due_day}
@@ -185,7 +194,8 @@ var plane: Plane # Used for raycasting mouse
 # building to take it apart, nothing is placed). B returns from delete/zone mode to building, then leaves build mode.
 var build_mode: bool = false  # true = interact mode (cursor out: building, or deleting when delete_mode is on)
 var delete_mode: bool = false # only while build_mode: clicking a building takes it apart (see Player._try_start_work)
-var zone_mode: bool = false # only while build_mode: click/drag paints tiles with zone_brush (Z in interact mode; B or Z leaves)
+var zone_mode: bool = false # only while build_mode: click/drag paints tiles with zone_brush (Z from play or interact mode; B or Z leaves)
+var _zone_from_play := false # zone mode was opened with Z straight from play (not from interact mode): leaving it goes back to play
 var zone_brush: int = ZoneMap.Type.LOG_STOCKPILE # the zone the paint brush lays down (ZoneMap.Type.NONE rubs zones out)
 var _zone_last_cell: Variant = null # the tile the brush last painted this stroke (null = no stroke going)
 
@@ -210,15 +220,30 @@ var _prop_counter := 0
 var _planted_counter := 0
 
 func _ready():
+	if world_scene == null:
+		world_scene = get_node_or_null("../NavigationRegion3D") as WorldScene
+	if world_scene == null:
+		push_error("Builder: assign a WorldScene or add one at ../NavigationRegion3D.")
+		return
+
+	world = world_scene.get_structures()
+	ground = world_scene.get_base()
+	if world == null or ground == null:
+		push_error("Builder: WorldScene must contain GridMaps named Structures and Base.")
+		return
+
+	if stockpile_sign == null:
+		stockpile_sign = world_scene.get_stockpile_sign()
+	if food_stockpile_sign == null:
+		food_stockpile_sign = world_scene.get_food_stockpile_sign()
+	if hay_stockpile_sign == null:
+		hay_stockpile_sign = world_scene.get_hay_stockpile_sign()
 
 	add_to_group("builder")
 	Globals.register_builder(self)
 
 	map = DataMap.new()
 	plane = Plane(Vector3.UP, pick_plane_y)
-	
-	world = world_scene.get_structures()
-	ground = world_scene.get_base()
 	_setup_zones() # needs `world` (cell size) and `ground`, so it runs after they are assigned
 	
 	_resolve_mesh_items()
@@ -244,6 +269,9 @@ func _ready():
 
 	# (Pile heights are ground probes: they run lazily and are cached, see _zone_floor_y)
 
+func _exit_tree() -> void:
+	Globals.clear_builder(self)
+
 # --- GridMap cells ---------------------------------------------------------
 
 ## Distance on the ground plane (ignores height), used for every click check so a hit on a
@@ -256,6 +284,15 @@ func world_to_cell(pos: Vector3) -> Vector3i:
 	var cell := world.local_to_map(world.to_local(pos))
 	cell.y = build_layer
 	return cell
+
+# Zone cells follow the terrain height instead of being flattened to the build layer.
+func world_to_zone_cell(pos: Vector3) -> Vector3i:
+	var grid := zone_overlay if zone_overlay != null else world
+	var cell_position := pos
+	var ground_y := _ground_height_or_nan(pos)
+	if not is_nan(ground_y):
+		cell_position.y = ground_y
+	return grid.local_to_map(grid.to_local(cell_position))
 
 # World position of a cell's origin (cell centre in X/Z, its floor in Y when cell_center_y is off)
 func cell_to_world(cell: Vector3i) -> Vector3:
@@ -341,9 +378,6 @@ func pick_world_position(screen_pos: Vector2) -> Variant:
 		from, from + dir * PICK_RAY_LENGTH, pick_collision_mask | ground_collision_mask)
 	query.exclude = _pick_excludes()
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if debug_picking and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		var from_player := "%.1f m" % hit.position.distance_to(Globals.player.global_position) if (not hit.is_empty() and Globals.player != null) else "-"
-		print("[pick] hit=%s (%s from player) collider=%s registered=%d" % [hit.get("position", "nothing -> plane"), from_player, hit.get("collider"), placed_structures.size()])
 	if not hit.is_empty():
 		return hit.position
 	return plane.intersects_ray(from, dir)
@@ -386,6 +420,70 @@ func pick_object_at(screen_pos: Vector2) -> String:
 		node = node.get_parent()
 	return NO_ID
 
+## The registered free-standing object (tree / bush) under a screen position that a citizen can be sent to gather, or null.
+## Same ray as pick_object_at, so what is outlined is exactly what a click would assign.
+func pick_gatherable_node_at(screen_pos: Vector2) -> Node3D:
+	if view_camera == null:
+		return null
+	var from := view_camera.project_ray_origin(screen_pos)
+	var dir := view_camera.project_ray_normal(screen_pos)
+	var query := PhysicsRayQueryParameters3D.create(from, from + dir * PICK_RAY_LENGTH, pick_collision_mask | object_pick_layer | ground_collision_mask)
+	query.exclude = _pick_excludes()
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return null
+	var node := hit.collider as Node
+	while node != null:
+		if _object_ids.has(node):
+			var gather_index: int = get_structure_index(_object_ids[node])
+			if gather_index >= 0 and gather_index < structures.size() and structures[gather_index].gatherable:
+				return node as Node3D
+			return null
+		node = node.get_parent()
+	return null
+
+## The stump (or other leftover, see _leave_depleted_model) under a screen position, or null: what a citizen can be sent to clear.
+## Hits any collision layer, then looks up the hit body's parents for the "depleted_object" group.
+func pick_stump_node_at(screen_pos: Vector2) -> Node3D:
+	if view_camera == null:
+		return null
+	var from := view_camera.project_ray_origin(screen_pos)
+	var dir := view_camera.project_ray_normal(screen_pos)
+	# Any layer EXCEPT the trees' tall PickBodies (object_pick_layer): those wrap whole trees, so the trees around a stump would
+	# otherwise catch the ray first. The stump is picked by touching its own collider (or the ground right beside it).
+	var query := PhysicsRayQueryParameters3D.create(from, from + dir * PICK_RAY_LENGTH, 0xFFFFFFFF & ~object_pick_layer)
+	query.exclude = _pick_excludes()
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return null
+	var node := hit.collider as Node
+	while node != null:
+		if node.is_in_group("depleted_object"):
+			return node as Node3D
+		node = node.get_parent()
+	# A stump with no collider of its own: the one just where the ray landed (a click right beside it)
+	var found: Node3D = null
+	var best := 1.2
+	for candidate in get_tree().get_nodes_in_group("depleted_object"):
+		var stump := candidate as Node3D
+		if stump != null and not stump.is_queued_for_deletion() and flat_distance(stump.global_position, hit.position) < best:
+			best = flat_distance(stump.global_position, hit.position)
+			found = stump
+	return found
+
+## Removes a stump for good: it never grows back into a tree, and its spot is free to build on. Server / offline only.
+func clear_stump(stump: Node3D) -> void:
+	if not is_instance_valid(stump) or Globals.online_client:
+		return
+	clear_stump_progress(stump)
+	for tree_name in _stump_nodes.keys():
+		if _stump_nodes[tree_name] == stump:
+			_stump_nodes.erase(tree_name)
+			for i in range(_stumps.size() - 1, -1, -1):
+				if _stumps[i]["name"] == tree_name:
+					_stumps.remove_at(i)
+	stump.queue_free()
+
 ## Ground surface height at (x, z) from a downward physics ray, or NAN if there is no ground
 ## collision there.
 func _ground_height_or_nan(pos: Vector3) -> float:
@@ -394,6 +492,10 @@ func _ground_height_or_nan(pos: Vector3) -> float:
 	query.exclude = _pick_excludes()
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	return hit.position.y if not hit.is_empty() else NAN
+
+## Height of the terrain under a world position, or NAN when there is none (used to stand camps and huts on the ground)
+func ground_height_at(pos: Vector3) -> float:
+	return _ground_height_or_nan(pos)
 
 # --- Zones: what each tile is designated as ---------------------------------------------------------------------
 # Stockpiles, gathering areas and so on are DATA on the tiles (ZoneMap), painted in zone mode (B, then Z). The Zones
@@ -422,7 +524,7 @@ func _on_zone_cell_changed(cell: Vector3i, old_type: int, new_type: int) -> void
 		if new_type != ZoneMap.Type.NONE:
 			item = zone_overlay.mesh_library.find_item_by_name(ZoneMap.item_name(new_type))
 		zone_overlay.set_cell_item(cell, item)
-	if old_type == ZoneMap.Type.LOG_STOCKPILE or old_type == ZoneMap.Type.FOOD_STOCKPILE:
+	if old_type == ZoneMap.Type.LOG_STOCKPILE or old_type == ZoneMap.Type.FOOD_STOCKPILE or old_type == ZoneMap.Type.HAY_STOCKPILE:
 		_release_cell_pile(cell)
 
 func _release_cell_pile(cell: Vector3i) -> void:
@@ -436,18 +538,26 @@ func _release_cell_pile(cell: Vector3i) -> void:
 func _zone_floor_y(cell: Vector3i) -> float:
 	if _zone_floor.has(cell):
 		return _zone_floor[cell]
-	var centre := cell_to_world(cell)
+	var grid := zone_overlay if zone_overlay != null else world
+	var centre := grid.to_global(grid.map_to_local(cell))
 	var ground_y := _ground_height_or_nan(centre)
 	if is_nan(ground_y):
 		return centre.y
 	_zone_floor[cell] = ground_y + 0.05
 	return ground_y + 0.05
 
-# The zone under a world position (height ignored)
+# The zone on the block under a world position.
 func zone_at(pos: Vector3) -> int:
 	if world == null:
 		return ZoneMap.Type.NONE
-	return zones.get_type(world_to_cell(pos))
+	var grid := zone_overlay if zone_overlay != null else world
+	var flat_cell := grid.local_to_map(grid.to_local(pos))
+	var col: Array = zones.get_column_cells(flat_cell.x, flat_cell.z)
+	if col.is_empty():
+		return ZoneMap.Type.NONE
+	if col.size() == 1:
+		return zones.get_type(col[0])
+	return zones.get_type(world_to_zone_cell(pos))
 
 # True if a world position is over a log stockpile tile (wood is counted live from the logs lying on those tiles)
 func is_in_stockpile(pos: Vector3) -> bool:
@@ -457,16 +567,35 @@ func is_in_stockpile(pos: Vector3) -> bool:
 func is_in_food_stockpile(pos: Vector3) -> bool:
 	return zone_at(pos) == ZoneMap.Type.FOOD_STOCKPILE
 
+# True if a world position is over a hay stockpile tile (hay = the bales lying on those tiles)
+func is_in_hay_stockpile(pos: Vector3) -> bool:
+	return zone_at(pos) == ZoneMap.Type.HAY_STOCKPILE
+
 # The zone a resource type is stored in
 func zone_for_resource(resource_type: String) -> int:
-	return ZoneMap.Type.FOOD_STOCKPILE if resource_type == "food" else ZoneMap.Type.LOG_STOCKPILE
+	match resource_type:
+		"food":
+			return ZoneMap.Type.FOOD_STOCKPILE
+		"hay":
+			return ZoneMap.Type.HAY_STOCKPILE
+	return ZoneMap.Type.LOG_STOCKPILE
+
+# The board that stands at the stockpile a resource type is stored in (null if the scene has none)
+func sign_for_resource(resource_type: String) -> StockpileSign:
+	match resource_type:
+		"food":
+			return food_stockpile_sign
+		"hay":
+			return hay_stockpile_sign
+	return stockpile_sign
 
 # Centre of the tile of `zone` nearest to `from` (flat distance); `from` itself while nothing is zoned that way yet
 func nearest_zone_point(zone: int, from: Vector3) -> Vector3:
 	var best := from
 	var best_distance := INF
 	for cell in zones.cells_of(zone):
-		var point := cell_to_world(cell)
+		var grid := zone_overlay if zone_overlay != null else world
+		var point := grid.to_global(grid.map_to_local(cell))
 		var d := flat_distance(point, from)
 		if d < best_distance:
 			best_distance = d
@@ -477,10 +606,11 @@ func nearest_zone_point(zone: int, from: Vector3) -> Vector3:
 func flat_distance_to_zone(zone: int, pos: Vector3) -> float:
 	if world == null:
 		return INF
-	var half := Vector2(world.cell_size.x, world.cell_size.z) * 0.5
+	var grid := zone_overlay if zone_overlay != null else world
+	var half := Vector2(grid.cell_size.x, grid.cell_size.z) * 0.5
 	var best := INF
 	for cell in zones.cells_of(zone):
-		var centre := cell_to_world(cell)
+		var centre := grid.to_global(grid.map_to_local(cell))
 		var off := Vector2(maxf(absf(pos.x - centre.x) - half.x, 0.0), maxf(absf(pos.z - centre.z) - half.y, 0.0))
 		best = minf(best, off.length())
 	return best
@@ -491,7 +621,9 @@ func _zone_block_reason(cell: Vector3i, zone: int) -> String:
 		return ""
 	if not _is_land_cell(cell):
 		return "Zones can only go on land."
-	if ZoneMap.is_blocking(zone) and (_cell_ids.has(cell) or _site_cells.has(cell) or _object_in_cell(cell)):
+	if _object_in_cell(cell, true):
+		return "A tree, stump, or bush is in the way."
+	if ZoneMap.is_blocking(zone) and (_cell_ids.has(cell) or _site_cells.has(cell)):
 		return "Something is built there."
 	return ""
 
@@ -504,7 +636,7 @@ func perform_paint_zones(cells: Array, zone: int) -> void:
 		if not cell is Vector3i:
 			continue
 		var c: Vector3i = cell
-		if c.y != build_layer or _zone_block_reason(c, zone) != "":
+		if _zone_block_reason(c, zone) != "":
 			continue
 		if zones.set_type(c, zone):
 			applied.append(c)
@@ -559,8 +691,9 @@ func _zone_paint_step(delta: float) -> void:
 	var picked = pick_world_position(Globals.aim_position())
 	if picked == null:
 		return
-	var cell := world_to_cell(picked)
-	selector.global_position = selector.global_position.lerp(cell_to_world(cell), minf(delta * 40.0, 1.0))
+	var cell := world_to_zone_cell(picked)
+	var grid := zone_overlay if zone_overlay != null else world
+	selector.global_position = selector.global_position.lerp(grid.to_global(grid.map_to_local(cell)), minf(delta * 40.0, 1.0))
 	var reason := _zone_block_reason(cell, zone_brush)
 	_update_zone_cursor(reason == "")
 	if not Input.is_action_pressed("build"):
@@ -593,7 +726,7 @@ func _cells_between(a: Vector3i, b: Vector3i) -> Array:
 	var steps := maxi(absi(b.x - a.x), absi(b.z - a.z))
 	for i in range(1, steps + 1):
 		var t := float(i) / steps
-		out.append(Vector3i(roundi(lerpf(a.x, b.x, t)), build_layer, roundi(lerpf(a.z, b.z, t))))
+		out.append(Vector3i(roundi(lerpf(a.x, b.x, t)), roundi(lerpf(a.y, b.y, t)), roundi(lerpf(a.z, b.z, t))))
 	if out.is_empty():
 		out.append(b)
 	return out
@@ -618,6 +751,9 @@ func _generate_id() -> String:
 	return "s_%d_%d" % [Time.get_ticks_usec(), _id_counter]
 
 func _process(delta):
+	if map == null:
+		return
+
 	var input_blocked := Globals.is_gameplay_input_blocked()
 	if input_blocked:
 		_zone_last_cell = null
@@ -625,7 +761,7 @@ func _process(delta):
 		# Controls
 		action_rotate() # Rotates selection 90 degrees
 		if zone_mode:
-			_zone_select_brush() # 1-5 pick the zone brush
+			_zone_select_brush() # 1-7 pick the zone brush
 		else:
 			action_structure_toggle() # Toggles between structures
 
@@ -646,7 +782,8 @@ func _process(delta):
 
 	_process_construction(delta)
 	_decay_demolish(delta)
-	_update_progress_bar_visibility()
+	_decay_gather_progress(delta)
+	_update_progress_bar_visibility(delta)
 	_refresh_live_counts(delta)
 	_regrow_tick(delta)
 	_update_hud()
@@ -750,6 +887,24 @@ func _plant_object(structure: Structure, pos: Vector3, node_name: String = "", y
 		placed_structures[_object_ids[node]]["position"] = node.global_position
 	return node
 
+const STUMP_PUSH_RADIUS := 1.1 # a citizen closer than this (flat) to a new stump's centre is moved out to this distance: the stump's collider would otherwise appear around/under them
+
+## Moves any citizen standing inside a new solid thing's footprint out to `radius` (flat), away from its centre. Server / offline only.
+func _push_citizens_off(center: Vector3, radius: float) -> void:
+	if Globals.online_client:
+		return
+	for candidate in get_tree().get_nodes_in_group("citizen"):
+		var citizen := candidate as Node3D
+		if citizen == null:
+			continue
+		var offset := Vector3(citizen.global_position.x - center.x, 0.0, citizen.global_position.z - center.z)
+		if offset.length() >= radius:
+			continue
+		if offset.length() < 0.05:
+			offset = Vector3(1.0, 0.0, 0.0)
+		var pos := center + offset.normalized() * radius
+		citizen.global_position = Vector3(pos.x, citizen.global_position.y, pos.z)
+
 # What an object leaves behind when it is used up (Gatherable.depleted_scene: a tree's stump), in the same spot.
 # A felled tree's stump grows a new tree after tree_regrow_days; a trampled bush stays trampled.
 func _leave_depleted_model(node: Node3D) -> void:
@@ -759,10 +914,12 @@ func _leave_depleted_model(node: Node3D) -> void:
 	var leftover := gatherable.depleted_scene.instantiate() as Node3D
 	if leftover == null:
 		return
+	leftover.add_to_group("depleted_object")
 	var parent := node.get_parent()
 	parent.add_child(leftover)
 	leftover.global_transform = node.global_transform
-	if gatherable.pick_fruit_only or tree_regrow_days <= 0.0 or node.scene_file_path == "":
+	_push_citizens_off(leftover.global_position, STUMP_PUSH_RADIUS)
+	if not gatherable.regrows_after_depletion() or tree_regrow_days <= 0.0 or node.scene_file_path == "":
 		return
 	var tree_name := String(node.name)
 	_stump_nodes[tree_name] = leftover
@@ -779,7 +936,7 @@ func _leave_depleted_model(node: Node3D) -> void:
 
 # Runs once a second on the server / offline. Time is counted in in-game days (Globals.game_days), not seconds.
 #  * a stump whose time is up grows a new tree of the kind that was felled (the same scene, spot, size and name)
-#  * every standing bush gets the days that passed, and grows its fruit back one by one (Gatherable.regrow_fruit)
+#  * every standing gatherable gets the days that passed (Gatherable.regrow: a bush grows its fruit back one by one)
 func _regrow_tick(delta: float) -> void:
 	if Globals.online_client or Globals.day_night == null:
 		return
@@ -804,9 +961,9 @@ func _regrow_tick(delta: float) -> void:
 
 	if days_passed > 0.0:
 		for node in get_tree().get_nodes_in_group("gatherable"):
-			var bush := node as Gatherable
-			if bush != null and bush.pick_fruit_only:
-				bush.regrow_fruit(days_passed)
+			var gatherable := node as Gatherable
+			if gatherable != null:
+				gatherable.regrow(days_passed)
 
 # Nobody (player, online player, citizen) close enough to end up inside a trunk that appears here
 func _stump_is_clear(pos: Vector3) -> bool:
@@ -847,6 +1004,7 @@ func _regrow_tree(tree_name: String, scene_path: String, xform: Transform3D, pla
 		var id: String = _object_ids[tree]
 		placed_structures[id]["position"] = tree.global_position
 		placed_structures[id]["rotation_y"] = tree.global_rotation.y
+
 	felled_objects.erase(tree_name) # a hand-placed tree stands again: a save must not fell it
 
 # Removes a placed structure: its cell reverts to what was there before (or the ground tile,
@@ -898,12 +1056,12 @@ func get_structure_position(id: String) -> Vector3:
 	return placed_structures[id]["position"]
 
 # How close (flat) the player / a citizen must be to gather this object: the same distance its interact_hint
-# marker appears at (Gatherable.hint_distance), so "hint showing" and "can chop" always agree.
+# marker appears at (Interactable.hint_distance), so "hint showing" and "can chop" always agree.
 func get_gather_reach(id: String) -> float:
 	if placed_structures.has(id):
 		var node = placed_structures[id].get("node")
 		if node is Gatherable and is_instance_valid(node):
-			return node.hint_distance
+			return node.get_reach()
 	return PLAYER_WORK_REACH
 
 # The placed structure at world_pos: the one occupying its cell, else the nearest within max_dist
@@ -1057,12 +1215,18 @@ func _finish_demolish(id: String) -> void:
 # Labour that stops lets the building recover
 func _decay_demolish(delta: float) -> void:
 	if Globals.online_client or demolish_progress.is_empty():
+		_demolish_decay_elapsed = 0.0
 		return
+	_demolish_decay_elapsed += delta
+	if _demolish_decay_elapsed < RECOVERY_UPDATE_INTERVAL:
+		return
+	var recovery_delta := _demolish_decay_elapsed
+	_demolish_decay_elapsed = 0.0
 	var now := Time.get_ticks_msec()
 	for id in demolish_progress.keys():
 		if now - int(_demolish_touched.get(id, now)) < 600:
 			continue
-		var progress: float = demolish_progress[id] - delta * DEMOLISH_RECOVERY
+		var progress: float = demolish_progress[id] - recovery_delta * DEMOLISH_RECOVERY
 		if progress <= 0.0:
 			clear_demolish(id)
 			progress = 0.0
@@ -1118,9 +1282,9 @@ func _update_cursor(cell: Vector3i) -> void:
 			and index < _item_ids.size() and _item_ids[index] != GridMap.INVALID_CELL_ITEM
 	cursor_sprite.modulate = Color(0.55, 1.0, 0.55, 0.9) if can_build else Color(1.0, 0.4, 0.35, 0.9)
 
-# --- Stockpile feedback: a log reaching the pile ---
+# --- Stockpile feedback: a resource reaching the pile ---
 
-# Everyone sees it when a log is collected: a floating "+1 Wood", the board bounces, a thunk
+# Everyone sees it when a prop is collected: a floating resource count, the board bounces, a thunk
 func on_prop_collected(prop: ResourceProp) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -1130,8 +1294,9 @@ func on_prop_collected(prop: ResourceProp) -> void:
 		var popup: PickupPopup = popup_scene.instantiate()
 		add_child(popup)
 		popup.pop(prop.global_position + Vector3(0, 1.0, 0), "+%d %s" % [amount, resource_type.capitalize()])
-	if stockpile_sign != null:
-		stockpile_sign.bounce()
+	var sign_node := sign_for_resource(resource_type)
+	if sign_node != null:
+		sign_node.bounce()
 	Audio.play(SFX_PLACE, -12)
 
 # Where the next prop that reaches a pile goes (server / offline). Wood fills one layer at a time on a triangular woodpile:
@@ -1278,8 +1443,8 @@ func is_in_pile_block(resource_type: String, pos: Vector3) -> bool:
 	return zone_at(pos) == zone_for_resource(resource_type)
 
 # --- Live stockpile contents ---------------------------------------------------
-# There is no stored counter. Wood is the logs lying settled in the log stockpile right now, food is the fruit lying
-# settled in the food stockpile. map.stockpile is only a short-lived copy of that, refreshed a few times a second.
+# There is no stored counter: stockpiles are the physical props settled in their zones. map.stockpile is only a short-lived
+# copy of those contents, refreshed a few times a second.
 
 func _stock_props(resource_type: String) -> Array[ResourceProp]:
 	var found: Array[ResourceProp] = []
@@ -1298,23 +1463,36 @@ func _refresh_live_counts(delta: float) -> void:
 	_count_timer -= delta
 	if _count_timer > 0.0:
 		return
-	_count_timer = 0.25
+	_count_timer = 0.5
 	if not Globals.online_client: # a client's copy comes from the server
-		for resource_type in ["wood", "food"]:
-			var total := 0
-			for prop in _stock_props(resource_type):
-				total += int(prop.get_meta("amount", 1))
-			map.stockpile[resource_type] = total
+		var totals := {}
+		for resource_type in map.stockpile:
+			totals[resource_type] = 0
+		for node in get_tree().get_nodes_in_group("resource_prop"):
+			var prop := node as ResourceProp
+			if prop == null or not prop.is_settled():
+				continue
+			var resource_type := String(prop.get_meta("resource_type", ""))
+			if resource_type == "":
+				continue
+			if not totals.has(resource_type):
+				totals[resource_type] = 0
+			if zone_at(prop.global_position) == zone_for_resource(resource_type):
+				totals[resource_type] += int(prop.get_meta("amount", 1))
+		for resource_type in totals:
+			map.stockpile[resource_type] = totals[resource_type]
 	_update_count_signs()
 
-# The boards at the two stockpiles show the counts (on every client, from its copy of map.stockpile)
+# The boards at the two stockpiles show the counts (on every client, from its copy of map.stockpile).
 func _update_count_signs() -> void:
 	if stockpile_sign != null:
 		stockpile_sign.set_counts("Wood: %d" % int(map.stockpile.get("wood", 0)))
+	if hay_stockpile_sign != null:
+		hay_stockpile_sign.set_counts("Hay: %d" % int(map.stockpile.get("hay", 0)))
 	if food_stockpile_sign != null:
 		food_stockpile_sign.set_counts("Food: %d" % int(map.stockpile.get("food", 0)))
 
-# The wood a building draws comes off the log stockpile: real logs, the topmost first, shrink away.
+# Consumes physical units of a stacked resource in its stockpile, taking the topmost props first.
 func _consume_stacked_logs(resource_type: String, amount: int) -> void:
 	var props := _stock_props(resource_type)
 	props.sort_custom(func(a: ResourceProp, b: ResourceProp) -> bool: return a.global_position.y > b.global_position.y)
@@ -1343,8 +1521,9 @@ func is_stacked_type(resource_type: String) -> bool:
 
 # A collected prop that does not go on the woodpile (fruit): it shrinks away into the stockpile, on every client too
 func absorb_prop(prop: ResourceProp) -> void:
-	if food_stockpile_sign != null and DisplayServer.get_name() != "headless":
-		food_stockpile_sign.bounce()
+	var absorbed_sign := sign_for_resource(String(prop.get_meta("resource_type", "")))
+	if absorbed_sign != null and DisplayServer.get_name() != "headless":
+		absorbed_sign.bounce()
 	_net("prop_consume", [String(prop.name)])
 	prop.consume()
 
@@ -1354,12 +1533,104 @@ func eat_held_prop(prop: ResourceProp) -> float:
 	prop.consume()
 	return food_hunger
 
+# True when no tile of the stockpile zone for this resource type has a free slot left (or nothing is zoned for it at all).
+# Citizens then drop what they bring beside the zone instead of trying to push it in forever (see notify_stockpile_full).
+var _full_cache: Dictionary = {} # resource type -> [valid until msec, full?]
+const FULL_CACHE_MS := 750
+
+## Cached for FULL_CACHE_MS: citizens ask this for every prop they weigh up, every tick, and working it out walks every zone tile
+func is_stockpile_full(resource_type: String) -> bool:
+	var now := Time.get_ticks_msec()
+	var cached = _full_cache.get(resource_type)
+	if cached != null and now < int(cached[0]):
+		return bool(cached[1])
+	var full := _compute_stockpile_full(resource_type)
+	_full_cache[resource_type] = [now + FULL_CACHE_MS, full]
+	return full
+
+func _compute_stockpile_full(resource_type: String) -> bool:
+	var cells = zones.cells_of(zone_for_resource(resource_type))
+	if cells.is_empty():
+		return true
+	for cell in cells:
+		if _cell_has_free_slot(cell, resource_type):
+			return false
+	return true
+
+# True if this zone tile still has a free pile slot for the resource type
+func _cell_has_free_slot(cell: Vector3i, resource_type: String) -> bool:
+	var pile: Array = (_cell_piles.get(cell, []) as Array).duplicate()
+	_prune_pile(pile, cell, resource_type)
+	var slot := pile.find(null)
+	if slot == -1:
+		slot = pile.size()
+	return _slot_transform(resource_type, slot, cell) != null
+
+## True when `pos` is over a stockpile tile of the right zone for this resource type AND that tile still has a free slot
+## (citizens may set a load down right there, without walking to the exact centre of the tile)
+func stockpile_tile_has_room(pos: Vector3, resource_type: String) -> bool:
+	if world == null:
+		return false
+	var grid := zone_overlay if zone_overlay != null else world
+	var flat_cell := grid.local_to_map(grid.to_local(pos))
+	var col: Array = zones.get_column_cells(flat_cell.x, flat_cell.z)
+	if col.is_empty():
+		return false
+	var cell: Vector3i = col[0] if col.size() == 1 else world_to_zone_cell(pos)
+	if zones.get_type(cell) != zone_for_resource(resource_type):
+		return false
+	return _cell_has_free_slot(cell, resource_type)
+
+## Centre of the nearest stockpile tile (for this resource type) that still has room, or null when every tile is full
+## (or none is zoned). Citizens deliver there instead of queueing at a tile that cannot take another log / fruit.
+func nearest_free_zone_point(resource_type: String, from: Vector3) -> Variant:
+	var grid := zone_overlay if zone_overlay != null else world
+	if grid == null:
+		return null
+	var best = null
+	var best_distance := INF
+	for cell in zones.cells_of(zone_for_resource(resource_type)):
+		var point := grid.to_global(grid.map_to_local(cell))
+		var d := flat_distance(point, from)
+		if d >= best_distance:
+			continue # (cheapest check first: only tiles closer than the best so far are worth the pile lookup)
+		if _cell_has_free_slot(cell, resource_type):
+			best_distance = d
+			best = point
+	return best
+
+const FULL_STOCKPILE_DROP_DISTANCE := 2.5 # flat metres from a full stockpile's edge within which citizens drop what they carry or push
+const FULL_NOTICE_INTERVAL_MS := 15000 # at most one "stockpile full" notice this often
+var _full_notice_ms := -100000
+
+## A citizen had to drop a log / fruit beside a full stockpile: tell the player they need more stockpile tiles, and how.
+func notify_stockpile_full(pos: Vector3, resource_type: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _full_notice_ms < FULL_NOTICE_INTERVAL_MS or popup_scene == null or DisplayServer.get_name() == "headless":
+		return
+	_full_notice_ms = now
+	var popup: PickupPopup = popup_scene.instantiate()
+	add_child(popup)
+	var stock_name := "Food" if resource_type == "food" else ("Hay" if resource_type == "hay" else "Log")
+	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Z, pick the stockpile brush and paint more tiles" % stock_name)
+
 func has_food() -> bool:
 	return int(map.stockpile.get("food", 0)) > 0
 
-# True if a world position is within eating reach of a food stockpile tile (height ignored)
+# True if a world position is within eating reach of a food stockpile tile: close enough sideways AND at about the tile's height
+# (a citizen swimming beneath the tile, or on a ledge far above it, is not "at" it however close it is on the map)
+const EAT_REACH_HEIGHT := 2.5
 func is_at_food_store(pos: Vector3) -> bool:
-	return flat_distance_to_zone(ZoneMap.Type.FOOD_STOCKPILE, pos) <= eat_reach
+	if world == null:
+		return false
+	var grid := zone_overlay if zone_overlay != null else world
+	var half := Vector2(grid.cell_size.x, grid.cell_size.z) * 0.5
+	for cell in zones.cells_of(ZoneMap.Type.FOOD_STOCKPILE):
+		var centre := grid.to_global(grid.map_to_local(cell))
+		var off := Vector2(maxf(absf(pos.x - centre.x) - half.x, 0.0), maxf(absf(pos.z - centre.z) - half.y, 0.0))
+		if off.length() <= eat_reach and absf(pos.y - centre.y) <= EAT_REACH_HEIGHT:
+			return true
+	return false
 
 # Eats one real fruit lying in the food stockpile and returns the hunger it restores (0.0 = nothing to eat). The
 # server / an offline game only: a client's count is a copy of the server's.
@@ -1392,10 +1663,15 @@ func _within_build_range(world_position: Vector3) -> bool:
 		return true
 	return flat_distance(Globals.player.global_position, world_position) <= BUILD_RANGE_CELLS * world.cell_size.x
 
-# A free-standing tree (any placed scene object) on this tile blocks building there
-func _object_in_cell(cell: Vector3i) -> bool:
+# Free-standing gatherables and their depleted models block building there
+func _object_in_cell(cell: Vector3i, match_height := false) -> bool:
 	for node in _object_ids.keys():
-		if is_instance_valid(node) and node is Node3D and world_to_cell(node.global_position) == cell:
+		if is_instance_valid(node) and node is Node3D \
+				and (world_to_zone_cell(node.global_position) if match_height else world_to_cell(node.global_position)) == cell:
+			return true
+	for node in get_tree().get_nodes_in_group("depleted_object"):
+		if is_instance_valid(node) and node is Node3D \
+				and (world_to_zone_cell(node.global_position) if match_height else world_to_cell(node.global_position)) == cell:
 			return true
 	return false
 
@@ -1463,8 +1739,12 @@ func is_site_resourced(id: String) -> bool:
 func apply_chop_progress(id: String, progress: float) -> void:
 	if not placed_structures.has(id):
 		return
-	gather_progress[id] = progress
-	update_gather_progress(id, progress)
+	if progress <= 0.0:
+		gather_progress.erase(id)
+		clear_gather_progress(id)
+	else:
+		gather_progress[id] = progress
+		update_gather_progress(id, progress)
 
 func mark_prop_collected(prop_name: String, feedback: bool = true) -> void:
 	var prop := get_node_or_null(NodePath(prop_name)) as ResourceProp
@@ -1488,6 +1768,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if delete_mode or zone_mode:
 			_set_delete_mode(false)
 			_set_zone_mode(false)
+			if _zone_from_play:
+				build_mode = false # zone mode was opened straight from play: B returns to play, not to the build cursor
+				_zone_from_play = false
 		else:
 			build_mode = not build_mode
 			_set_delete_mode(false)
@@ -1497,7 +1780,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Audio.play("sounds/toggle.ogg", -30)
 		get_viewport().set_input_as_handled()
 	if event.is_action_pressed("zone_toggle", false, true):
-		_set_zone_mode(not zone_mode)
+		if zone_mode:
+			_set_zone_mode(false)
+			if _zone_from_play:
+				build_mode = false
+				_zone_from_play = false
+				if selector != null:
+					selector.visible = false
+		else:
+			# Z works from the normal play mode: no need to enter build mode (B) first
+			_zone_from_play = not build_mode
+			build_mode = true
+			_set_delete_mode(false)
+			_set_zone_mode(true)
 		if Audio:
 			Audio.play("sounds/toggle.ogg", -30)
 		get_viewport().set_input_as_handled()
@@ -1576,7 +1871,7 @@ func update_structure():
 # The labels are scene nodes (BuilderHUD in main.tscn); style and position them in the 2D editor.
 
 # Cheap per-frame refresh: strings are only rebuilt into the labels when they actually change.
-# Resources construction sites have already drawn from the stockpile (resource type -> amount)
+# Resources construction sites have already received from workers (resource type -> amount)
 func _reserved_resources() -> Dictionary:
 	var total := {}
 	for site in construction_sites.values():
@@ -1623,6 +1918,9 @@ func is_unlocked(structure_index: int) -> bool:
 	for key in requirements.keys():
 		if map.lifetime_gathered.get(key, 0) < requirements[key]:
 			return false
+	for discovery_id in structures[structure_index].required_discoveries:
+		if Globals.innovation == null or not Globals.innovation.has(discovery_id):
+			return false
 	return true
 
 func _unlock_text(structure: Structure) -> String:
@@ -1630,6 +1928,10 @@ func _unlock_text(structure: Structure) -> String:
 	for key in structure.unlock_requirements.keys():
 		var have: int = map.lifetime_gathered.get(key, 0)
 		needs.append("%s %d/%d" % [String(key), have, structure.unlock_requirements[key]])
+	for discovery_id in structure.required_discoveries:
+		if Globals.innovation == null or not Globals.innovation.has(discovery_id):
+			var d: Discovery = Globals.innovation.find(discovery_id) if Globals.innovation != null else null
+			needs.append("discover " + (d.get_display_name() if d != null else discovery_id))
 	return ", ".join(needs)
 
 # --- Jobs & housing (called by PolicyEngine) -----------------------------------
@@ -1766,9 +2068,7 @@ func try_birth(parent: Node3D) -> bool:
 	var baby = citizen_scene.instantiate()
 	_citizen_counter += 1
 	baby.name = "Citizen_%d" % _citizen_counter # the MultiplayerSpawner replicates this exact name to clients
-	var d := CitizenData.new()
-	d.age = 0
-	baby.data = d # before add_child: Citizen._ready only makes its own data when there is none
+	baby.data = null # before add_child: Citizen._ready only makes its own data when there is none
 	add_child(baby)
 	var offset := Vector2.from_angle(randf() * TAU) * 1.2
 	baby.global_position = parent.global_position + Vector3(offset.x, 0.3, offset.y)
@@ -1839,12 +2139,15 @@ func _citizen_spawn_position() -> Vector3:
 			if ground.get_cell_item(under) == GridMap.INVALID_CELL_ITEM:
 				continue
 		return Vector3(pos.x, ground_y + 1.1, pos.z)
-	return origin
+	# No free land found (ground not ready yet?): fan out around the spawn point instead of stacking everyone on one spot,
+	# stacked capsules shove each other (and used to send citizens flying across the map)
+	var angle := float(citizens.size()) * 2.4
+	return origin + Vector3(cos(angle), 0.0, sin(angle)) * (1.5 + 0.4 * citizens.size())
 
 # --- Resource gathering ----------------------------------
 
 # Finds the nearest gatherable structure (e.g. a tree) to a world position. `resource_type`
-# (e.g. "wood") limits the search to that resource; empty = anything gatherable.
+# (e.g. "wood") limits the search to that resource; "logs" selects wood without hay; empty = anything gatherable.
 # `exclude` maps tree id -> time (s, Time.get_ticks_msec()/1000) until which to skip it (trees a citizen couldn't path to)
 # `citizen` (optional): skips whatever the policies forbid that citizen to chop / pick where it stands (zones, see PolicyEngine.is_permitted)
 func get_nearest_gatherable(pos: Vector3, resource_type: String = "", exclude: Dictionary = {}, citizen: Node = null) -> String:
@@ -1861,8 +2164,14 @@ func get_nearest_gatherable(pos: Vector3, resource_type: String = "", exclude: D
 			continue
 		if not structures[structure_index].gatherable:
 			continue
-		if resource_type != "" and structures[structure_index].resource_type != resource_type:
-			continue
+		var candidate_type: String = structures[structure_index].resource_type
+		var matches_filter := resource_type == "" or candidate_type == resource_type
+		if resource_type == "logs" and candidate_type == "wood":
+			matches_filter = true
+		elif resource_type == "wood" and candidate_type == "hay":
+			matches_filter = true
+		if not matches_filter:
+			continue # (gatherer jobs filter on "wood" but cut hay too)
 		var candidate = entry.get("node")
 		if candidate is Gatherable and is_instance_valid(candidate) and candidate.is_depleted():
 			continue # a bare bush has nothing left
@@ -1938,7 +2247,7 @@ func _get_prop_visual(resource_type: String) -> Dictionary:
 
 # Picks one fruit off a bush: it lets go from where it hung and is returned as a loose prop (null if the bush is bare),
 # ready for the picker to grab -- the player with E, a citizen's fruit run.
-func pick_bush_fruit(bush: Gatherable) -> ResourceProp:
+func pick_bush_fruit(bush: FruitBush) -> ResourceProp:
 	if bush == null or not is_instance_valid(bush) or bush.structure == null:
 		return null
 	var spot := bush.take_fruit()
@@ -1949,30 +2258,31 @@ func pick_bush_fruit(bush: Gatherable) -> ResourceProp:
 
 # The nearest bush with fruit on it within `max_dist` (a 3D sphere, height counts) of a position, or null.
 # `citizen` (optional): bushes the policies forbid that citizen to pick from are skipped
-func nearest_pickable_bush(pos: Vector3, max_dist: float, citizen: Node = null) -> Gatherable:
-	var best: Gatherable = null
+func nearest_pickable_bush(pos: Vector3, max_dist: float, citizen: Node = null) -> FruitBush:
+	var best: FruitBush = null
 	var best_d := max_dist * max_dist
-	for node in get_tree().get_nodes_in_group("gatherable"):
-		var bush := node as Gatherable
-		if bush == null or not bush.pick_fruit_only or bush.is_depleted():
-			continue
-		if citizen != null and not PolicyEngine.is_permitted(citizen, Action.Activity.PICK_FRUIT, bush.global_position):
+	for node in get_tree().get_nodes_in_group("fruit_bush"):
+		var bush := node as FruitBush
+		if bush == null or bush.is_depleted():
 			continue
 		var d := pos.distance_squared_to(bush.global_position)
-		if d < best_d:
-			best_d = d
-			best = bush
+		if d >= best_d:
+			continue # (the distance first: the permission check below walks every policy)
+		if citizen != null and not PolicyEngine.is_permitted(citizen, Action.Activity.PICK_FRUIT, bush.global_position):
+			continue
+		best_d = d
+		best = bush
 	return best
 
 # The bush with fruit under the mouse and within `max_dist` of a position (same 3D reach test as nearest_pickable_bush), or null.
 # Resolved through the same physics pick as trees (pick_object_at), so a nearer object hides a bush behind it.
-func pick_bush_at(screen_pos: Vector2, pos: Vector3, max_dist: float) -> Gatherable:
+func pick_bush_at(screen_pos: Vector2, pos: Vector3, max_dist: float) -> FruitBush:
 	var picked_id := pick_object_at(screen_pos)
 	if picked_id == NO_ID:
 		return null
-	for node in get_tree().get_nodes_in_group("gatherable"):
-		var bush := node as Gatherable
-		if bush == null or not bush.pick_fruit_only or bush.is_depleted():
+	for node in get_tree().get_nodes_in_group("fruit_bush"):
+		var bush := node as FruitBush
+		if bush == null or bush.is_depleted():
 			continue
 		if pos.distance_to(bush.global_position) > max_dist:
 			continue
@@ -2013,14 +2323,13 @@ func _create_prop(prop_name: String, resource_type: String, amount: int, pos: Ve
 		push_warning("Builder: resource_prop_scenes[%s] is not a RigidBody3D with resource_prop.gd -- using the fallback." % resource_type)
 	var prop := ResourceProp.new() # a RigidBody3D that already carries resource_prop.gd
 	prop.mass = RESOURCE_PROP_MASS
+	prop.collision_layer = SMALL_PROP_LAYER
 	if not stacked_resource_types.has(resource_type):
-		# Fallback for a small type with no scene: collides with the ground / logs and other small props, never with people
-		prop.collision_layer = SMALL_PROP_LAYER
+		# Small props (fruit) collide with the ground and other props, never with players or citizens.
 		prop.collision_mask = 1 | SMALL_PROP_LAYER
 	else:
-		# Logs also collide with trees and stumps (layer 2, their trunks), so they stop against them instead of sliding
-		# through -- and can't get wedged inside a cluster of trunks.
-		prop.collision_mask = 1 | 2
+		# Logs collide with ground (1), trees/stumps (2), and other props (32), never with players or citizens.
+		prop.collision_mask = 1 | 2 | SMALL_PROP_LAYER
 
 	var mesh_instance := MeshInstance3D.new()
 	var collider := CollisionShape3D.new()
@@ -2107,8 +2416,6 @@ func _process_construction(delta: float) -> void:
 		var site: ConstructionSite = construction_sites[id]
 		var structure := structures[site.structure_index]
 
-		_commit_resources(site, structure)
-
 		var fully_committed := _resources_fully_committed(site, structure)
 		if construction_visuals.has(id):
 			var bar: ProgressIndicator3D = construction_visuals[id]["bar"]
@@ -2119,7 +2426,7 @@ func _process_construction(delta: float) -> void:
 			bar.set_status_text(_site_status_text(site))
 
 		if not fully_committed:
-			continue # waiting on the stockpile -- builders stand by, no progress yet
+			continue # waiting for material deliveries -- builders stand by, no progress yet
 
 		if site.assigned_builders.is_empty():
 			continue # no labor assigned yet -- nothing progresses on its own
@@ -2161,25 +2468,60 @@ func _count_builders_in_range(site: ConstructionSite) -> int:
 		if node == null or not is_instance_valid(node):
 			continue
 		var reach := PLAYER_WORK_REACH if builder_id.begins_with("player_") else BUILD_LABOR_REACH
-		if flat_distance(node.global_position, site.position) <= reach:
+		var offset := Vector2(node.global_position.x - site.position.x, node.global_position.z - site.position.z)
+		if offset.length_squared() <= reach * reach:
 			count += 1
 	return count
 
-func _commit_resources(site: ConstructionSite, structure: Structure) -> void:
-	for resource_type in structure.build_cost.keys():
-		var needed: int = structure.build_cost[resource_type]
-		var already: int = site.resources_committed.get(resource_type, 0)
-		if already >= needed:
-			continue
+func get_site_missing_resource(site_id: String) -> String:
+	if not construction_sites.has(site_id):
+		return ""
+	var site: ConstructionSite = construction_sites[site_id]
+	if site.structure_index < 0 or site.structure_index >= structures.size():
+		return ""
+	var structure: Structure = structures[site.structure_index]
+	for resource_type in structure.build_cost:
+		if int(site.resources_committed.get(resource_type, 0)) < int(structure.build_cost[resource_type]):
+			return String(resource_type)
+	return ""
 
-		var available: int = map.stockpile.get(resource_type, 0)
-		var to_draw: int = min(needed - already, available)
-		if to_draw <= 0:
-			continue
+func get_stockpile_resource_prop(resource_type: String, from: Vector3) -> ResourceProp:
+	var props := _stock_props(resource_type)
+	props.sort_custom(func(a: ResourceProp, b: ResourceProp) -> bool:
+		return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from)
+	)
+	for prop in props:
+		if prop.can_be_grabbed():
+			return prop
+	return null
 
-		map.stockpile[resource_type] = available - to_draw
-		site.resources_committed[resource_type] = already + to_draw
-		_consume_stacked_logs(resource_type, to_draw)
+func deliver_site_resource(site_id: String, resource_type: String, prop: ResourceProp) -> bool:
+	if Globals.online_client or prop == null or not is_instance_valid(prop) or not prop.held:
+		return false
+	if String(prop.get_meta("resource_type", "")) != resource_type:
+		return false
+	if not construction_sites.has(site_id):
+		return false
+	var site: ConstructionSite = construction_sites[site_id]
+	if site.structure_index < 0 or site.structure_index >= structures.size():
+		return false
+	var structure: Structure = structures[site.structure_index]
+	if not structure.build_cost.has(resource_type):
+		return false
+	var amount := int(prop.get_meta("amount", 1))
+	var needed := int(structure.build_cost[resource_type]) - int(site.resources_committed.get(resource_type, 0))
+	if amount <= 0 or amount > needed:
+		return false
+	site.resources_committed[resource_type] = int(site.resources_committed.get(resource_type, 0)) + amount
+	_net("prop_consume", [String(prop.name)])
+	prop.consume()
+	var resourced := _resources_fully_committed(site, structure)
+	if construction_visuals.has(site_id):
+		var bar: ProgressIndicator3D = construction_visuals[site_id]["bar"]
+		bar.set_bar_color(Color(0.6, 0.6, 0.65) if resourced else Color(0.85, 0.35, 0.25))
+		bar.set_status_text(_site_status_text(site))
+	_net("site_state", [site_id, site.progress, resourced, site.resources_committed.duplicate()])
+	return true
 
 # Text over a site's bar while it still lacks materials, e.g. "2/5 logs" (committed / needed); "" once fully supplied
 func _site_status_text(site: ConstructionSite) -> String:
@@ -2355,16 +2697,33 @@ func update_gather_progress(id: String, progress01: float) -> void:
 		bar.bar_color = Color(1.0, 0.8, 0.3, 1.0)
 		gather_visuals[id] = bar
 	gather_visuals[id].set_progress(progress01)
-	# A tree with fruit hanging on it lets go of one per share of progress (see Gatherable.fruit_container)
-	var fruit_tree = placed_structures[id].get("node") if placed_structures.has(id) else null
-	if fruit_tree is Gatherable and is_instance_valid(fruit_tree):
-		fruit_tree.update_fruit_visibility(progress01)
+	# Whatever is being worked on reacts to the progress (a bush lets go of one fruit per share, see FruitBush.on_gather_progress)
+	var worked = placed_structures[id].get("node") if placed_structures.has(id) else null
+	if worked is Gatherable and is_instance_valid(worked):
+		worked.on_gather_progress(progress01)
 
 func clear_gather_progress(id: String) -> void:
 	if not gather_visuals.has(id):
 		return
 	gather_visuals[id].queue_free()
 	gather_visuals.erase(id)
+
+## The progress bar over a stump being cleared (Citizen._update_clearing_stump); keyed by the stump's instance id
+func update_stump_progress(stump: Node3D, progress01: float) -> void:
+	if not is_instance_valid(stump):
+		return
+	var key := "stump_%d" % stump.get_instance_id()
+	if not gather_visuals.has(key):
+		var bar: ProgressIndicator3D = progress_indicator_scene.instantiate()
+		add_child(bar)
+		bar.global_position = stump.global_position + Vector3(0.0, GATHER_BAR_HEIGHT * 0.5, 0.0)
+		bar.bar_color = Color(1.0, 0.8, 0.3, 1.0)
+		gather_visuals[key] = bar
+	gather_visuals[key].set_progress(progress01)
+
+func clear_stump_progress(stump: Node3D) -> void:
+	if is_instance_valid(stump):
+		clear_gather_progress("stump_%d" % stump.get_instance_id())
 
 # --- Chop progress (persisted) ---------------------------------------------
 
@@ -2386,23 +2745,29 @@ func add_chop_progress(id: String, amount: float, picking := false) -> Dictionar
 	# A bush isn't chopped by citizens: each full gather_time of work (picking = true) picks ONE fruit, no progress bar, and the
 	# bush stays. The player (picking = false) chops it down like a tree.
 	var bush = placed_structures[id].get("node")
-	if picking and bush is Gatherable and is_instance_valid(bush) and bush.pick_fruit_only:
+	if picking and bush is Gatherable and is_instance_valid(bush) and bush.is_pick_only():
 		var picked: float = gather_progress.get(id, 0.0) + amount
 		if picked < 1.0:
 			gather_progress[id] = picked
+			_gather_touched[id] = Time.get_ticks_msec()
 			return {"completed": false, "hunger_bonus": 0.0}
 		gather_progress.erase(id)
+		_gather_touched.erase(id)
 		pick_bush_fruit(bush)
 		return {"completed": true, "hunger_bonus": 0.0}
 
 	var previous_progress: float = gather_progress.get(id, 0.0)
 	var progress = clamp(previous_progress + amount, 0.0, 1.0)
 	gather_progress[id] = progress
+	_gather_touched[id] = Time.get_ticks_msec()
 	update_gather_progress(id, progress)
 	if Globals.hosting_world and Globals.world_sync != null:
 		Globals.world_sync.server_chop_progress(id, progress)
 
-	_spawn_incremental_resource_props(id, structure, previous_progress, progress)
+	var reward_progress: float = maxf(_gather_reward_progress.get(id, previous_progress), previous_progress)
+	var reward_end := maxf(reward_progress, progress)
+	_spawn_incremental_resource_props(id, structure, reward_progress, reward_end)
+	_gather_reward_progress[id] = reward_end
 
 	if progress >= 1.0:
 		var hunger_bonus := 0.0
@@ -2421,15 +2786,10 @@ func _get_rolled_yields(id: String, structure: Structure) -> Dictionary:
 func _spawn_incremental_resource_props(id: String, structure: Structure, prev_progress: float, new_progress: float) -> void:
 	var world_pos = get_structure_position(id)
 	# Fruit hanging on the tree drops from where it hung instead of new fruit appearing below it
-	var tree = placed_structures[id].get("node") if placed_structures.has(id) else null
-	var hanging := 0
-	if tree is Gatherable and is_instance_valid(tree):
-		hanging = tree.get_fruit_count()
-	if hanging > 0 and structure.secondary_resource_type != "":
-		for i in range(floori(prev_progress * hanging), floori(new_progress * hanging)):
-			if tree.is_fruit_picked(i):
-				continue # already picked by hand
-			spawn_resource_prop(tree.get_fruit_position(i), structure.secondary_resource_type, 1, true)
+	var worked = placed_structures[id].get("node") if placed_structures.has(id) else null
+	if worked is Gatherable and is_instance_valid(worked) and worked.has_hanging_drops() and structure.secondary_resource_type != "":
+		for spot in worked.take_hanging_drops(prev_progress, new_progress):
+			spawn_resource_prop(spot, structure.secondary_resource_type, 1, true)
 		_spawn_units_between(world_pos, structure.resource_type, _get_rolled_yields(id, structure)["primary"], prev_progress, new_progress)
 		return
 	var yields := _get_rolled_yields(id, structure)
@@ -2447,20 +2807,52 @@ func _spawn_units_between(world_pos: Vector3, resource_type: String, total: int,
 
 func clear_chop_progress(id: String) -> void:
 	gather_progress.erase(id)
+	_gather_touched.erase(id)
+	_gather_reward_progress.erase(id)
 	_rolled_yields.erase(id)
 	clear_gather_progress(id)
 
+func _decay_gather_progress(delta: float) -> void:
+	if Globals.online_client or gather_progress.is_empty():
+		_gather_decay_elapsed = 0.0
+		return
+	_gather_decay_elapsed += delta
+	if _gather_decay_elapsed < RECOVERY_UPDATE_INTERVAL:
+		return
+	var recovery_delta := _gather_decay_elapsed
+	_gather_decay_elapsed = 0.0
+	var now := Time.get_ticks_msec()
+	for id in gather_progress.keys():
+		var progress: float = gather_progress[id]
+		if progress >= 0.5 or now - int(_gather_touched.get(id, now)) < GATHER_RECOVERY_DELAY_MS:
+			continue
+		progress = maxf(progress - recovery_delta * GATHER_RECOVERY_RATE, 0.0)
+		if progress <= 0.0:
+			gather_progress.erase(id)
+			_gather_touched.erase(id)
+			clear_gather_progress(id)
+		else:
+			gather_progress[id] = progress
+			update_gather_progress(id, progress)
+		if Globals.hosting_world and Globals.world_sync != null:
+			Globals.world_sync.server_chop_progress(id, progress)
+
 # Distance-gates every active progress bar against the player each frame
-func _update_progress_bar_visibility() -> void:
+func _update_progress_bar_visibility(delta: float) -> void:
+	_progress_visibility_timer -= delta
+	if _progress_visibility_timer > 0.0:
+		return
+	_progress_visibility_timer = 0.1
 	if not Globals.player:
 		return
 	var player_pos = Globals.player.global_position
+	var visible_distance_squared := PROGRESS_BAR_VISIBLE_DISTANCE * PROGRESS_BAR_VISIBLE_DISTANCE
 
 	for visual in construction_visuals.values():
 		var bar: ProgressIndicator3D = visual["bar"]
-		var in_range = bar.global_position.distance_to(player_pos) < PROGRESS_BAR_VISIBLE_DISTANCE
+		var in_range = bar.global_position.distance_squared_to(player_pos) < visible_distance_squared
 		bar.set_visible_in_range(in_range)
 
 	for bar in gather_visuals.values():
-		var in_range = bar.global_position.distance_to(player_pos) < PROGRESS_BAR_VISIBLE_DISTANCE
+		var in_range = bar.global_position.distance_squared_to(player_pos) < visible_distance_squared
 		bar.set_visible_in_range(in_range)
