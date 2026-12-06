@@ -51,11 +51,12 @@ anchor_left = 0.4752604
 anchor_top = 0.9259259
 anchor_right = 0.52473956
 anchor_bottom = 0.9552469
+offset_top = -50.0
+offset_bottom = -50.0
 grow_horizontal = 2
 grow_vertical = 0
 size_flags_horizontal = 4
 size_flags_vertical = 4
-metadata/_edit_use_anchors_ = true
 
 [node name="GrabHint" type="PanelContainer" parent="GrabHUD/CenterContainer" unique_id=1025286653]
 layout_mode = 2

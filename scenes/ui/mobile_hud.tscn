@@ -1,0 +1,165 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/mobile_hud.gd" id="1_mobile_hud"]
+[ext_resource type="Script" path="res://scripts/mobile_joystick.gd" id="2_joystick"]
+[ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="3_theme"]
+
+[node name="MobileHUD" type="CanvasLayer"]
+layer = 8
+script = ExtResource("1_mobile_hud")
+
+[node name="SafeArea" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 12.0
+offset_right = -12.0
+offset_bottom = -12.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("3_theme")
+
+[node name="Joystick" type="Control" parent="SafeArea"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -184.0
+offset_top = -184.0
+offset_right = -24.0
+offset_bottom = -24.0
+grow_horizontal = 0
+grow_vertical = 0
+script = ExtResource("2_joystick")
+
+[node name="ContextButtons" type="VBoxContainer" parent="SafeArea"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -272.0
+offset_top = -300.0
+offset_right = -196.0
+offset_bottom = -72.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+alignment = 2
+
+[node name="AttackButton" type="Button" parent="SafeArea/ContextButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Hit"
+
+[node name="BuryButton" type="Button" parent="SafeArea/ContextButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Bury"
+
+[node name="EatButton" type="Button" parent="SafeArea/ContextButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Eat"
+
+[node name="SleepButton" type="Button" parent="SafeArea/ContextButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Sleep"
+
+[node name="DropButton" type="Button" parent="SafeArea/ContextButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Drop"
+
+[node name="MoveButtons" type="HBoxContainer" parent="SafeArea"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -112.0
+offset_right = 196.0
+offset_bottom = -40.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="SprintButton" type="Button" parent="SafeArea/MoveButtons"]
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+toggle_mode = true
+mouse_filter = 2
+text = "Sprint"
+
+[node name="JumpButton" type="Button" parent="SafeArea/MoveButtons"]
+custom_minimum_size = Vector2(88, 72)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Jump"
+
+[node name="TopButtons" type="HBoxContainer" parent="SafeArea"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -430.0
+offset_top = 100.0
+offset_right = -10.0
+offset_bottom = 148.0
+grow_horizontal = 0
+theme_override_constants/separation = 8
+alignment = 2
+
+[node name="RotateButton" type="Button" parent="SafeArea/TopButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 44)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Rotate"
+
+[node name="BuildButton" type="Button" parent="SafeArea/TopButtons"]
+custom_minimum_size = Vector2(72, 44)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Build"
+
+[node name="PolicyButton" type="Button" parent="SafeArea/TopButtons"]
+custom_minimum_size = Vector2(76, 44)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Policy"
+
+[node name="MenuButton" type="Button" parent="SafeArea/TopButtons"]
+custom_minimum_size = Vector2(72, 44)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Menu"
