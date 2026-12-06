@@ -15,6 +15,11 @@ const REACH_SLACK := 3.0
 const MAX_PROP_IMPULSE := 40.0
 const PROP_PUSH_RANGE := 4.0
 const GRAB_RANGE := 15.0
+const MAX_COORD := 10000.0
+const MAX_CELL_COORD := 1000
+const MAX_ZONE_REQUEST_CELLS := 256
+const MAX_LOG_ENTRIES := 10000
+const MAX_REL_POS := 10.0
 
 signal assign_result(ok: bool, reason: String)
 signal grab_result(prop_name: String, ok: bool)
@@ -34,6 +39,7 @@ var _props_sent := {}
 var _carry_facing := {}
 var _carry_last_pos := {}
 var _held_by := {}
+var _rate_buckets := {}
 
 # Client state
 var _chop_pending := {}
@@ -83,8 +89,37 @@ func _avatar(peer_id: int) -> NetPlayer:
 
 func broadcast(event: String, args: Array) -> void:
 	_log.append([event, args])
+	if _log.size() > MAX_LOG_ENTRIES:
+		_compact_log()
 	if not multiplayer.get_peers().is_empty():
 		evt.rpc(event, args)
+
+
+func _compact_log() -> void:
+	var latest_zone_by_cell := {}
+	var compacted: Array = []
+	for entry in _log:
+		if entry[0] == "zones":
+			var z_args: Array = entry[1]
+			if z_args.size() >= 2 and z_args[0] is Array:
+				var z_type := int(z_args[1])
+				for c in z_args[0]:
+					latest_zone_by_cell[c] = z_type
+		else:
+			compacted.append(entry)
+	var by_zone := {}
+	for c in latest_zone_by_cell:
+		var z_type: int = latest_zone_by_cell[c]
+		if z_type == ZoneMap.Type.NONE:
+			continue
+		if not by_zone.has(z_type):
+			by_zone[z_type] = []
+		by_zone[z_type].append(c)
+	for z_type in by_zone:
+		compacted.append(["zones", [by_zone[z_type], z_type]])
+	if compacted.size() > MAX_LOG_ENTRIES:
+		compacted = compacted.slice(compacted.size() - MAX_LOG_ENTRIES)
+	_log = compacted
 
 
 func server_chop_progress(id: String, progress: float) -> void:
@@ -154,14 +189,15 @@ func answer_prop_grab(prop_name: String, ok: bool) -> void:
 func _apply(event: String, a: Array, replay: bool = false) -> void:
 	match event:
 		"place":
-			if not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]):
 				builder._place_structure(a[0], a[1], a[2])
 		"plant":
-			var root: Node = builder.objects_root if builder.objects_root != null else builder
-			if root.get_node_or_null(NodePath(a[3])) == null:
-				builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
+			if a.size() >= 4 and a[0] >= 0 and a[0] < builder.structures.size():
+				var root: Node = builder.objects_root if builder.objects_root != null else builder
+				if root.get_node_or_null(NodePath(a[3])) == null:
+					builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
 		"site_start":
-			if not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]):
 				builder._start_construction(a[1], a[2], a[0])
 		"site_cancel":
 			if builder.construction_sites.has(a[0]):
@@ -194,6 +230,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if multiplayer.is_server():
 		builder.release_builder("player_%d" % peer_id)
 		_drop_held(peer_id)
+		_rate_buckets.erase(peer_id)
 
 
 func _send_snapshot(peer_id: int) -> void:
@@ -349,23 +386,75 @@ func req_prop_grab(prop_name: String, want: bool) -> void:
 
 # --- Server Handlers ---
 
+func _allow_rpc(peer_id: int, category: String, capacity: float, refill_per_sec: float) -> bool:
+	var now := Time.get_ticks_msec()
+	var buckets: Dictionary = _rate_buckets.get_or_add(peer_id, {})
+	var bucket: Dictionary = buckets.get_or_add(category, {"tokens": capacity, "last": now})
+	var elapsed := maxf(0.0, float(now - int(bucket["last"])) / 1000.0)
+	var tokens := minf(capacity, float(bucket["tokens"]) + elapsed * refill_per_sec)
+	bucket["last"] = now
+	if tokens < 1.0:
+		bucket["tokens"] = tokens
+		return false
+	bucket["tokens"] = tokens - 1.0
+	return true
+
+
+static func _pos_in_bounds(p: Vector3) -> bool:
+	return p.is_finite() and absf(p.x) <= MAX_COORD and absf(p.y) <= 1000.0 and absf(p.z) <= MAX_COORD
+
+
+static func _cell_in_bounds(c: Vector3i) -> bool:
+	return absi(c.x) <= MAX_CELL_COORD and absi(c.y) <= 200 and absi(c.z) <= MAX_CELL_COORD
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _req_build(structure_index: int, cell: Vector3i, rotation_y: float, world_position: Vector3) -> void:
-	if multiplayer.is_server():
-		builder.perform_build(structure_index, cell, rotation_y, world_position)
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if not _pos_in_bounds(world_position) or not is_finite(rotation_y) or not _cell_in_bounds(cell):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null or avatar.net_position == Vector3.ZERO:
+		return
+	var max_reach := (Builder.BUILD_RANGE_CELLS * builder.world.cell_size.x if builder.world != null else 20.0) + REACH_SLACK
+	if Builder.flat_distance(avatar.net_position, world_position) > max_reach:
+		return
+	if structure_index >= 0 and structure_index < builder.structures.size() and builder.structures[structure_index].scene == null and builder.grid != null:
+		var cell_pos: Vector3 = builder.grid.to_global(builder.grid.map_to_local(cell))
+		if Builder.flat_distance(avatar.net_position, cell_pos) > max_reach:
+			return
+	builder.perform_build(structure_index, cell, rotation_y, world_position)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _req_zones(cells: Array, zone: int) -> void:
-	if multiplayer.is_server():
-		builder.perform_paint_zones(cells, zone)
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if cells.is_empty() or cells.size() > MAX_ZONE_REQUEST_CELLS or not ZoneMap.is_valid(zone):
+		return
+	var valid_cells: Array = []
+	for cell in cells:
+		if cell is Vector3i and _cell_in_bounds(cell):
+			valid_cells.append(cell)
+	if not valid_cells.is_empty():
+		builder.perform_paint_zones(valid_cells, zone)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_demolish_progress(id: String, amount: float) -> void:
-	if not multiplayer.is_server() or not builder.can_demolish(id):
+	if not multiplayer.is_server() or not is_finite(amount) or not builder.can_demolish(id):
 		return
-	var avatar := _avatar(multiplayer.get_remote_sender_id())
+	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "tick", 40.0, 30.0):
+		return
+	var avatar := _avatar(sender)
 	if avatar == null or Builder.flat_distance(avatar.net_position, builder.get_demolish_position(id)) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
 	builder.add_demolish_progress(id, clampf(amount, 0.0, MAX_CHOP_STEP))
@@ -373,9 +462,11 @@ func req_demolish_progress(id: String, amount: float) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func req_chop(id: String, amount: float) -> void:
-	if not multiplayer.is_server() or not builder.placed_structures.has(id):
+	if not multiplayer.is_server() or not is_finite(amount) or not builder.placed_structures.has(id):
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "tick", 40.0, 30.0):
+		return
 	var avatar := _avatar(sender)
 	if avatar == null:
 		return
@@ -390,14 +481,22 @@ func req_chop(id: String, amount: float) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _req_assign_builder(site_id: String) -> void:
-	if multiplayer.is_server():
-		builder.assign_builder_to_site("player_%d" % multiplayer.get_remote_sender_id(), site_id)
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	builder.assign_builder_to_site("player_%d" % sender, site_id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _req_release_builder() -> void:
-	if multiplayer.is_server():
-		builder.release_builder("player_%d" % multiplayer.get_remote_sender_id())
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	builder.release_builder("player_%d" % sender)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -405,6 +504,8 @@ func _req_assign(kind: int, citizen_id: String, target_id: String) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
 	var citizen = _find_citizen(citizen_id)
 	var ok := false
 	if citizen != null:
@@ -429,8 +530,10 @@ func _req_go_to(citizen_id: String, world_position: Vector3) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
 	var ok := false
-	if world_position.is_finite():
+	if _pos_in_bounds(world_position):
 		var citizen = _find_citizen(citizen_id)
 		if citizen != null:
 			ok = PolicyEngine.execute(Action.new_go_to_position(), citizen, world_position)
@@ -442,6 +545,8 @@ func _req_prop_grab(prop_name: String, want: bool) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
 	if not want:
 		_drop_held(sender, prop_name)
 		return
@@ -459,10 +564,15 @@ func _req_prop_grab(prop_name: String, want: bool) -> void:
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func req_prop_impulse(prop_name: String, impulse: Vector3, rel_position: Vector3) -> void:
-	if not multiplayer.is_server() or impulse.length() > MAX_PROP_IMPULSE:
+	if not multiplayer.is_server() or not impulse.is_finite() or not rel_position.is_finite():
+		return
+	if impulse.length() > MAX_PROP_IMPULSE or rel_position.length() > MAX_REL_POS:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if not _allow_rpc(sender, "tick", 40.0, 30.0):
 		return
 	var prop := builder.get_node_or_null(NodePath(prop_name)) as ResourceProp
-	var avatar := _avatar(multiplayer.get_remote_sender_id())
+	var avatar := _avatar(sender)
 	if prop == null or prop.is_puppet or avatar == null:
 		return
 	if avatar.net_position.distance_to(prop.global_position) <= PROP_PUSH_RANGE:

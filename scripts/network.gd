@@ -52,6 +52,7 @@ var _retry_left := -1.0
 var _last_status := ""
 var _names := {} # server only: peer id -> name
 var _colors := {} # server only: peer id -> colour
+var _register_times := {} # server only: peer id -> last register_player msec
 
 
 func _ready() -> void:
@@ -220,11 +221,18 @@ func register_player(requested_name: String, requested_color: Color) -> void:
 	if not multiplayer.is_server():
 		return
 	var id := multiplayer.get_remote_sender_id()
+	var now := Time.get_ticks_msec()
+	if now - int(_register_times.get(id, 0)) < 1000:
+		return
+	_register_times[id] = now
 	var clean := sanitize_name(requested_name)
 	if clean.is_empty():
 		clean = "Player"
 	_names[id] = clean
-	var color := Color(clampf(requested_color.r, 0.0, 1.0), clampf(requested_color.g, 0.0, 1.0), clampf(requested_color.b, 0.0, 1.0))
+	var r := clampf(requested_color.r, 0.0, 1.0) if is_finite(requested_color.r) else 1.0
+	var g := clampf(requested_color.g, 0.0, 1.0) if is_finite(requested_color.g) else 0.55
+	var b := clampf(requested_color.b, 0.0, 1.0) if is_finite(requested_color.b) else 0.2
+	var color := Color(r, g, b)
 	_colors[id] = color
 	var avatar := net_players.get_node_or_null(str(id)) as NetPlayer
 	if avatar != null:
@@ -240,7 +248,15 @@ func _start_server() -> void:
 	var peer := WebSocketMultiplayerPeer.new()
 	peer.inbound_buffer_size = BUFFER_SIZE # a late joiner is sent the world's history in big chunks
 	peer.outbound_buffer_size = BUFFER_SIZE
-	var err := peer.create_server(port, "*", _tls_options())
+	var tls: TLSOptions = null
+	if _tls_requested():
+		tls = _tls_options()
+		if tls == null:
+			# Fail closed: never quietly fall back to plain ws:// when the operator asked for TLS.
+			push_error("Network: TLS was requested (--tls-key/--tls-cert) but could not be set up; refusing to start without it.")
+			_set_status("Server failed to start (TLS)")
+			return
+	var err := peer.create_server(port, "*", tls)
 	if err != OK:
 		if err == ERR_ALREADY_IN_USE:
 			push_error("Network: port %d is already in use -- is another server (or a second copy of the game started as a server) running?" % port)
@@ -304,15 +320,25 @@ func _go_standalone() -> void:
 	_set_status("Offline (no server reachable)")
 
 
+# True if the operator passed either TLS argument (so a half-given or unloadable pair is an error, not "no TLS").
+func _tls_requested() -> bool:
+	return not _user_arg("--tls-key=", "").is_empty() or not _user_arg("--tls-cert=", "").is_empty()
+
+
+# Returns null on any problem; the caller refuses to start. Only call when _tls_requested().
+# Note: which key-exchange groups are offered (e.g. post-quantum X25519MLKEM768) is decided by the engine's mbedTLS
+# build and cannot be configured from GDScript. For that, terminate TLS in a proxy (Caddy, nginx, Cloudflare Tunnel)
+# and run this server on plain ws:// bound to localhost/a private network.
 func _tls_options() -> TLSOptions:
 	var key_path := _user_arg("--tls-key=", "")
 	var cert_path := _user_arg("--tls-cert=", "")
 	if key_path.is_empty() or cert_path.is_empty():
+		push_error("Network: --tls-key and --tls-cert must both be given.")
 		return null
 	var key := CryptoKey.new()
 	var cert := X509Certificate.new()
 	if key.load(key_path) != OK or cert.load(cert_path) != OK:
-		push_error("Network: could not load the TLS key/certificate, starting without TLS.")
+		push_error("Network: could not load the TLS key/certificate.")
 		return null
 	return TLSOptions.server(key, cert)
 
@@ -349,6 +375,7 @@ func _remove_avatar(peer_id: int) -> void:
 		avatar.queue_free()
 	_names.erase(peer_id)
 	_colors.erase(peer_id)
+	_register_times.erase(peer_id)
 
 
 # --- Connection signals ---

@@ -36,6 +36,7 @@ var player_color := Color(1.0, 0.55, 0.2) # this player's colour, chosen on thei
 const MAX_PUSH_SPEED := 15.0 # same cap as Carrier.MAX_IMPACT_SPEED
 const SERVER_PUSH_RANGE := 4.0 # server rejects pushes between avatars further apart than this (allows for lag)
 const SOLID_LAYER := 4 # collision layer 3, the one citizens are on
+const MAX_POS_COORD := 10000.0
 
 var owner_id := 0
 var _snapped := false
@@ -73,6 +74,8 @@ func submit_state(pos: Vector3, health: int, hunger: int, energy: int) -> void:
 		return
 	if multiplayer.get_remote_sender_id() != owner_id:
 		return # only the owner may change their avatar
+	if not pos.is_finite() or absf(pos.x) > MAX_POS_COORD or absf(pos.y) > MAX_POS_COORD or absf(pos.z) > MAX_POS_COORD:
+		return
 	net_position = pos
 	net_health = clampi(health, 0, 100)
 	net_hunger = clampi(hunger, 0, 100)
@@ -108,7 +111,7 @@ func request_push(dv: Vector3) -> void:
 	if not multiplayer.is_server():
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	if sender == owner_id or dv.length() > MAX_PUSH_SPEED + 0.5:
+	if sender == owner_id or not dv.is_finite() or dv.length() > MAX_PUSH_SPEED + 0.5:
 		return
 	var pusher := get_parent().get_node_or_null(str(sender)) as NetPlayer
 	if pusher == null or pusher.net_position.distance_to(net_position) > SERVER_PUSH_RANGE:
