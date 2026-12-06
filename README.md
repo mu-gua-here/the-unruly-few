@@ -1,4 +1,4 @@
-# First Stone
+# The Unruly Few
 
 A low-poly society simulator built in Godot 4. Begin with five fellow tribespeople and guide them as they gather, build, and organise themselves into a civilisation.
 

@@ -45,8 +45,8 @@ const PRESETS := {
 		"fog_scale": 1.0, "fog_density": 0.0, "msaa": Viewport.MSAA_DISABLED, "atlas": 0, "soft": -1, "fancy": false, "glow": false, "clouds": false,
 	},
 	Quality.HIGH: {
-		"shadows": true, "scale": 1.0, "shadow_mode": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "lod": 1.0,
-		"fog_scale": 1.0, "fog_density": 0.0, "msaa": Viewport.MSAA_2X, "atlas": 0, "soft": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "fancy": false, "glow": true, "clouds": true,
+		"shadows": true, "scale": 1.0, "shadow_mode": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "lod": 1.0,
+		"fog_scale": 1.0, "fog_density": 0.0, "msaa": Viewport.MSAA_2X, "atlas": 2048, "soft": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "fancy": false, "glow": true, "clouds": true,
 	},
 	Quality.ULTRA: {
 		"shadows": true, "scale": 1.0, "shadow_mode": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "lod": 1.0,
@@ -58,8 +58,8 @@ const PRESETS := {
 const QUALITY_INFO := {
 	Quality.LOW: "No shadows, 0.5x resolution, low model detail and a short view distance hidden by fog.",
 	Quality.MEDIUM: "Shadows with 2 splits, 0.75x resolution, default model detail and view distance.",
-	Quality.HIGH: "Shadows with 4 splits, full resolution, anti-aliasing on scene geometry, and clouds in the sky and on the water.",
-	Quality.ULTRA: "Everything in High, plus sharper high-resolution shadows, water reflections, ambient occlusion and volumetric fog with light shafts instead of depth fog. Native builds only.",
+	Quality.HIGH: "Shadows with 2 splits, full resolution, anti-aliasing on scene geometry, and clouds in the sky and on the water.",
+	Quality.ULTRA: "Everything in High, plus 4-split high-resolution shadows, water reflections, ambient occlusion and volumetric fog with light shafts instead of depth fog. Native builds only.",
 }
 const AUTO_INFO := "Starts at the best preset this device supports and steps down whenever the frame rate stays below %d%% of the FPS cap. Right now: %s."
 
@@ -135,7 +135,7 @@ const TUTORIAL_CARDS := [
 
 # Settings (defaults here; overwritten by user://settings.cfg)
 var _quality: int = DEFAULT_QUALITY # with Auto on, the preset Auto is currently running
-var _auto := false
+var _auto := true
 var _fps: int = DEFAULT_FPS
 var _vsync := true
 var _fullscreen := false
@@ -584,6 +584,8 @@ func _key_texts(action: StringName, first_only: bool) -> String:
 func _load_settings() -> void:
 	var config := ConfigFile.new()
 	if config.load(SETTINGS_PATH) != OK:
+		if _auto:
+			_quality = _max_quality()
 		return
 	for bus in _volume:
 		_volume[bus] = clampf(config.get_value("audio", String(bus).to_lower(), _volume[bus]), 0.0, 1.0)

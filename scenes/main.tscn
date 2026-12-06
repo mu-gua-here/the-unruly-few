@@ -1,4 +1,4 @@
-[gd_scene format=4 uid="uid://vgwrcfy1qawf"]
+[gd_scene format=3 uid="uid://vgwrcfy1qawf"]
 
 [ext_resource type="Script" uid="uid://ce6sixkgkcpti" path="res://scripts/main.gd" id="1_2f3dj"]
 [ext_resource type="Script" uid="uid://76g8ejmdibal" path="res://scripts/builder.gd" id="1_jybm7"]
@@ -58,6 +58,8 @@
 [ext_resource type="PackedScene" uid="uid://c8ceej04md1lw" path="res://models/primitive/hay_prop.tscn" id="112_hay_prop"]
 [ext_resource type="PackedScene" path="res://scenes/ui/research_window.tscn" id="112_research_window"]
 [ext_resource type="Texture2D" uid="uid://b7xcu4jhpjpmd" path="res://scenes/ui/research_icon.svg" id="113_research_icon"]
+[ext_resource type="PackedScene" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
 
 [sub_resource type="Resource" id="Resource_nvyfr"]
 script = ExtResource("2_54v6r")
@@ -107,16 +109,6 @@ food_chance = 0.0
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_020yl"]
 render_priority = 0
 shader = ExtResource("9_pm3ni")
-shader_parameter/cloud_height = 320.0
-shader_parameter/cloud_offset = Vector2(0, 0)
-shader_parameter/cloud_scale = 0.0016
-shader_parameter/cloud_coverage = 0.5
-shader_parameter/cloud_softness = 0.18
-shader_parameter/cloud_color = Color(1, 1, 1, 1)
-shader_parameter/cloud_shade_color = Color(0.62, 0.68, 0.78, 1)
-shader_parameter/cloud_sun_dir = Vector2(0.6, 0.8)
-shader_parameter/cloud_fade_start = 1200.0
-shader_parameter/cloud_fade_end = 3000.0
 shader_parameter/env_fog_color = Color(0.86, 0.87, 0.9, 1)
 shader_parameter/env_fog_begin = 20.0
 shader_parameter/env_fog_end = 200.0
@@ -126,24 +118,26 @@ shader_parameter/deep_water_color = Color(0, 0.6, 0.69803923, 1)
 shader_parameter/shallow_water_color = Color(0, 0.7771184, 0.9066504, 1)
 shader_parameter/foam_color = Color(0.9, 0.95, 1, 1)
 shader_parameter/roughness = 0.0
-shader_parameter/water_alpha = 0.50000002375
+shader_parameter/water_alpha = 1.0
 shader_parameter/underwater_alpha = 0.8
-shader_parameter/wave_a = PackedVector4Array(1, 0, 0.19634955, 0.5, 0.76604444, 0.64278764, 0.15707964, 0.3, 0.81915206, -0.57357645, 0.17453292, 0.16, 0.17364818, 0.9848077, 0.1308997, 0.08)
-shader_parameter/wave_phase = Vector4(2.5782428, 2.986857, 1.4848492, 6.122966)
 shader_parameter/foam_distance = 0.05
 shader_parameter/foam_stepping = 100.0
 shader_parameter/depth_distance = 4.0
+shader_parameter/wave_speed = 0.8
+shader_parameter/ripple_strength = 0.08
+shader_parameter/ripple_scale = 0.25
+shader_parameter/foam_pulse = 0.025
+shader_parameter/aa_phase_start = 0.35
+shader_parameter/aa_phase_end = 1.2
+shader_parameter/aa_dist_start = 25.0
+shader_parameter/aa_dist_end = 120.0
 shader_parameter/edge_fog_color = Color(0.65, 0.78, 0.92, 1)
-shader_parameter/fade_start = 187.2
-shader_parameter/fade_end = 312.0
-shader_parameter/edge_fog_max_strength = 0.0
-shader_parameter/quad_size = 4.0
-shader_parameter/facet_softness = 0.35
-shader_parameter/reflection_boost = 0.0
-shader_parameter/cloud_reflection = 0.0
+shader_parameter/fade_start = 2995.2075073242186
+shader_parameter/fade_end = 4992.012512207031
+shader_parameter/edge_fog_max_strength = 1.0
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_ocean"]
-size = Vector3(500, 250, 500)
+size = Vector3(1000, 500, 1000)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_clouds"]
 render_priority = -10
@@ -1458,10 +1452,11 @@ environment = ExtResource("3_gqmmt")
 
 [node name="DayNightCycle" type="Node3D" parent="." unique_id=1613808279 node_paths=PackedStringArray("sun", "world_environment", "cloud_layer")]
 script = ExtResource("29_fv21b")
+start_time = 0.35
 sun = NodePath("../Sun")
 world_environment = NodePath("../WorldEnvironment")
 moon_light_color = Color(0.10747395, 0.15688983, 0.42612538, 1)
-moon_light_energy = 1.0
+moon_light_energy = 2.0
 horizon_ambient_energy_bonus = 1.0
 compat_ambient_boost = 3.0
 night_sky_top_color = Color(0.1599277, 0.16012424, 0.29830307, 1)
@@ -1502,15 +1497,10 @@ transform = Transform3D(-0.96594673, -0.039941363, 0.25563964, 0, 0.9880134, 0.1
 collision_mask = 1
 mass = 10.0
 
-[node name="WaterSurface" type="Node3D" parent="." unique_id=801661843]
+[node name="WaterSurface" type="Node3D" parent="." unique_id=801661843 node_paths=PackedStringArray("follow_target")]
 process_priority = 100
 script = ExtResource("32_water_surface")
-grid_cells = 160
-cell_size = 4.0
-directions_deg = PackedFloat32Array(0, 40, -35, 80)
-wavelengths = PackedFloat32Array(32, 40, 36, 48)
-amplitudes = PackedFloat32Array(0.5, 0.3, 0.16, 0.08)
-animate_in_editor = true
+follow_target = NodePath("../Player")
 material = SubResource("ShaderMaterial_020yl")
 
 [node name="WaterDebug" type="Node3D" parent="." unique_id=2024905295]
@@ -2457,6 +2447,10 @@ save_dialog = NodePath("../SaveManager/SaveDialog")
 
 [node name="PolicyEditor" parent="." unique_id=1485036312 instance=ExtResource("104_policy_editor")]
 
+[node name="MobileHUD" parent="." unique_id=912345699 instance=ExtResource("114_mobile_hud")]
+
+[node name="InventoryBar" parent="." unique_id=912345700 instance=ExtResource("115_inventory_bar")]
+
 [node name="Innovation" type="Node" parent="." unique_id=493407524]
 script = ExtResource("105_innovation")
 discoveries = Array[ExtResource("111_discovery_script")]([ExtResource("107_disc_oral"), ExtResource("108_disc_farming"), ExtResource("109_disc_storage"), ExtResource("110_disc_writing")])
@@ -2479,8 +2473,21 @@ tooltip_text = "Tribal Wisdom (research, R)"
 focus_mode = 0
 theme = ExtResource("34_dgi5k")
 icon = ExtResource("113_research_icon")
+alignment = 0
 icon_alignment = 1
 expand_icon = true
+
+[node name="Label" type="Label" parent="ResearchHUD/IconButton" unique_id=1683320519]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = -22.0
+offset_right = 46.0
+offset_bottom = -3.0
+grow_vertical = 0
+text = "R"
 
 [node name="Toast" type="PanelContainer" parent="ResearchHUD" unique_id=54483541]
 visible = false
@@ -2619,3 +2626,5 @@ bus = &"Underwater"
 parameters/looping = true
 script = ExtResource("24_og1vs")
 camera = NodePath("../View/Camera")
+sea_near_db = 6.0
+sea_far_db = -6.0

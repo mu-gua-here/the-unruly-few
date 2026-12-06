@@ -13,6 +13,7 @@ Major things that have yet to be added to the game
 
 1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
 2. More tile types with unique attributes (e.g. farmable land)
+3. Policy-defined zones: a zone is itself a policy (named; tiles chosen by hand or by conditions on per-tile stats), used by other policies. Replaces the removed Z paint mode. Needs per-tile stats.
 
 ### MID PRIORITY
 
@@ -21,7 +22,7 @@ Major things that have yet to be added to the game
 ### LOW PRIORITY
 
 1. Set up networking server before pushing to itch
-2. Hotbar (showing bottom of screen, fade when inactive)
+2. Hotbar fade when inactive (the bar itself is done: 10 rounded slots, scenes/ui/inventory_bar.tscn)
 
 ## BUGS
 
@@ -65,12 +66,11 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### MID PRIORITY
 
-1. Batch foliage together for better performance blud
-2. Add low poly details to sides of base tiles
+1.
 
 ### LOW PRIORITY
 
-1. Allow player to set custom keybinds
+1.
 
 ## OTHERS
 

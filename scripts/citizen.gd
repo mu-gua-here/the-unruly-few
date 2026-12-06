@@ -79,8 +79,10 @@ var is_building: bool = false
 var build_target_id: String = NO_ID
 var _building_courier := false
 var _building_courier_timer := 0.0
+var _build_fetch_target: ResourceProp = null
+var _build_fetch_time := 0.0
 const BUILD_MATERIAL_CHECK_INTERVAL := 1.0
-const BUILD_MATERIAL_DELIVERY_REACH := 1.5
+const BUILD_MATERIAL_DELIVERY_REACH := Builder.SITE_DELIVERY_REACH
 
 # Carrying a gathered resource prop (log, fruit) to its stockpile after a gather completes. The state keeps the old name
 # (is_pushing, task name "pushing") because policies and saves refer to it, but the shoving itself is gone: it is always a carry run.
@@ -325,6 +327,7 @@ func _physics_process(delta):
 		is_chasing_player = false
 	
 	if is_chasing_player:
+		_drop_tasks_for_fight()
 		chase_repath_timer -= delta
 		if chase_repath_timer <= 0.0:
 			chase_repath_timer = CHASE_REPATH_INTERVAL
@@ -344,13 +347,14 @@ func _physics_process(delta):
 	# Wander timer (skipped while actively gathering, building, pushing, eating or resting)
 	_stand_still_timer = maxf(_stand_still_timer - delta, 0.0)
 	if not is_gathering and not is_building and not is_pushing and not is_eating and not is_foraging and not is_burying and not is_clearing_stump and not is_heading_to_rest and not is_resting and not is_going_to_position and not is_going_to_zone:
+		if not is_wandering:
+			idle_timer -= delta # counts down every frame they stand idle; at 0 wander_ready() lets the innate stroll start (see _update_policies)
 		wander_timer -= delta
 		if is_on_floor() and wander_timer > 0:
 			if hunger > 0.0:
 				velocity.y = BOUNCE_HEIGHT
 		else:
 			wander_timer = randf_range(0, 2) * (100 - data.happiness)
-			idle_timer -= delta # when it runs out, the innate idle behavior starts a stroll
 	else:
 		# Working: the walk to the tree / site / prop used to have NO hop at all (only wandering did), which
 		# looked like the citizen had frozen. Hop while travelling, stand still once at the work spot.
@@ -1129,6 +1133,8 @@ func _start_building(site_id: String) -> void:
 	is_going_to_position = false
 	_building_courier = false
 	_building_courier_timer = 0.0
+	_build_fetch_target = null
+	_build_fetch_time = 0.0
 	build_target_id = site_id
 	is_building = true
 	set_new_destination(builder.construction_sites[site_id].position)
@@ -1138,12 +1144,14 @@ func _update_building(delta: float) -> void:
 		return
 	if builder == null:
 		is_building = false
+		_build_fetch_target = null
 		return
 	
 	# Site finished, got demolished, or was unassigned -- stop walking toward it
 	if not builder.construction_sites.has(build_target_id):
 		is_building = false
 		_building_courier = false
+		_build_fetch_target = null
 		build_target_id = NO_ID
 		return
 	
@@ -1151,11 +1159,14 @@ func _update_building(delta: float) -> void:
 	if not data.id in site.assigned_builders:
 		is_building = false
 		_building_courier = false
+		_build_fetch_target = null
 		build_target_id = NO_ID
 		return
 
 	var missing_resource: String = builder.get_site_missing_resource(build_target_id)
 	if missing_resource == "":
+		_build_fetch_target = null
+		_build_fetch_time = 0.0
 		if _building_courier:
 			_building_courier = false
 			_drop_carried()
@@ -1174,15 +1185,38 @@ func _update_building(delta: float) -> void:
 			cargo = null
 
 		if cargo == null:
-			_building_courier_timer -= delta
-			if _building_courier_timer <= 0.0:
-				_building_courier_timer = BUILD_MATERIAL_CHECK_INTERVAL
-				var prop: ResourceProp = builder.get_stockpile_resource_prop(missing_resource, global_position)
-				if prop != null:
-					prop.grab()
-					_carried.append(prop)
-					cargo = prop
-					set_new_destination(site.position)
+			if _build_fetch_target != null and (not is_instance_valid(_build_fetch_target) or not _build_fetch_target.can_be_grabbed() or String(_build_fetch_target.get_meta("resource_type", "")) != missing_resource):
+				_build_fetch_target = null
+				_build_fetch_time = 0.0
+			if _build_fetch_target == null:
+				_building_courier_timer -= delta
+				if _building_courier_timer <= 0.0:
+					_building_courier_timer = BUILD_MATERIAL_CHECK_INTERVAL
+					var prop: ResourceProp = builder.get_available_resource_prop(missing_resource, global_position, _ignored_props)
+					if prop != null:
+						_build_fetch_target = prop
+						_build_fetch_time = 0.0
+						set_new_destination(prop.global_position)
+					else:
+						set_new_destination(site.position)
+			if _build_fetch_target != null:
+				_build_fetch_time += delta
+				_building_courier_timer -= delta
+				if _building_courier_timer <= 0.0:
+					_building_courier_timer = PUSH_REPATH_INTERVAL
+					set_new_destination(_build_fetch_target.global_position)
+				if Builder.flat_distance(global_position, _build_fetch_target.global_position) <= FRUIT_GRAB_REACH:
+					if _build_fetch_target.can_be_grabbed():
+						_build_fetch_target.grab()
+						_carried.append(_build_fetch_target)
+						cargo = _build_fetch_target
+						_build_fetch_target = null
+						_build_fetch_time = 0.0
+						set_new_destination(site.position)
+				elif _build_fetch_time >= FRUIT_LEG_TIMEOUT:
+					_ignored_props[_build_fetch_target.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + PUSH_IGNORE_TIME
+					_build_fetch_target = null
+					_build_fetch_time = 0.0
 
 		if cargo != null and is_instance_valid(cargo):
 			cargo.carry_to(global_position + ResourceProp.carry_offset(0, _carry_forward), _carry_forward, self)
@@ -1797,6 +1831,8 @@ func _update_policies(delta: float) -> void:
 		if energy <= collapse_below:
 			_collapse()
 		return
+	if _is_working_for_player() and strike_reason() != "":
+		_stop_working() # worn out / miserable / lost faith: they down tools mid-task
 	if _update_needs():
 		return # the body comes first: no policy gets to overrule hunger, exhaustion or bedtime
 	if PolicyEngine.think(self):
@@ -2303,6 +2339,8 @@ func _update_job(delta: float) -> void:
 	if _job_timer > 0.0:
 		return
 	_job_timer = JOB_CHECK_INTERVAL
+	if strike_reason() != "":
+		return # on strike
 	match data.job_task:
 		Structure.JobTask.GATHER:
 			_start_gathering()
@@ -2494,6 +2532,63 @@ func _chase_target() -> Variant:
 		return Globals.player.global_position
 	return null
 
+# --- On strike ----------------------------------------------------------------------------------------------------------------
+# A citizen is on strike while its energy, happiness or approval is too low to take orders. PolicyEngine._will_obey (orders and
+# rules) and the job loop read this, and _update_policies makes a striker down tools mid-task. (Whether a citizen obeys on a
+# whim is PolicyEngine._will_obey's.) Hysteresis: once on strike the stat must climb STRIKE_HYSTERESIS above the line before
+# they go back, so a citizen hovering at the line does not down tools and pick them up again every few seconds.
+const STRIKE_ENERGY := 20.0
+const STRIKE_HAPPINESS := 25.0
+const STRIKE_APPROVAL := 25.0
+const STRIKE_HYSTERESIS := 10.0
+var _strike := ""
+
+## "" when they are fit to take orders, otherwise why not (shown to the player when an order is refused)
+func strike_reason() -> String:
+	if data == null or is_puppet:
+		return ""
+	var margin := STRIKE_HYSTERESIS if _strike != "" else 0.0
+	if energy < STRIKE_ENERGY + margin:
+		_strike = "Too exhausted to obey."
+	elif data.happiness < STRIKE_HAPPINESS + margin:
+		_strike = "Too unhappy to obey."
+	elif data.approval < STRIKE_APPROVAL + margin:
+		_strike = "Doesn't trust your leadership."
+	else:
+		_strike = ""
+	return _strike
+
+## Working for the player / the rules (a job, a build, a shove, a haul, a walk somebody ordered); not their own needs
+func _is_working_for_player() -> bool:
+	return is_gathering or is_building or is_pushing or is_hauling or is_going_to_position or is_going_to_zone
+
+## Downs tools: the work flags are cleared (what they carry stays in their arms) and they stand about until something else takes them
+func _stop_working() -> void:
+	is_gathering = false
+	is_building = false
+	is_pushing = false
+	push_target = null
+	is_hauling = false
+	is_going_to_position = false
+	is_going_to_zone = false
+	_fruit_run = false
+	_log_run = false
+	_fruit_delivering = false
+	manual_task = false
+	_has_nav_target = false
+
+## An angry citizen drops everything (work, a walk, even a meal): nothing else steers them while they go for the player. Without this,
+## a citizen who turned hostile from low happiness (not from being hit, see hit_by_player) kept re-pathing to its tree and never came.
+func _drop_tasks_for_fight() -> void:
+	if not (_is_working_for_player() or is_wandering or is_foraging or is_burying or is_clearing_stump or is_eating):
+		return
+	_stop_working()
+	is_wandering = false
+	if is_eating:
+		_stop_eating(0.0)
+	cancel_innate_tasks()
+	chase_repath_timer = 0.0
+
 const ASSAULT_HAPPINESS_DROP := 60.0 # happiness lost the instant the player strikes them
 const ASSAULT_GRIEF := 20.0 # ...and a lingering shock on top, so the mood does not just bounce back
 const ASSAULT_APPROVAL_HIT := 8.0 # immediate approval hit (it then recovers slowly, see _update_mood)
@@ -2619,7 +2714,7 @@ func receive_push(dv: Vector3) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func request_push(dv: Vector3) -> void:
-	if not multiplayer.is_server() or Globals.network == null or dv.length() > MAX_IMPACT_SPEED + 0.5:
+	if not multiplayer.is_server() or Globals.network == null or not dv.is_finite() or dv.length() > MAX_IMPACT_SPEED + 0.5:
 		return
 	var avatar := Globals.network.net_players.get_node_or_null(str(multiplayer.get_remote_sender_id())) as NetPlayer
 	if avatar == null or avatar.net_position.distance_to(global_position) > 4.0:
