@@ -1,15 +1,22 @@
 class_name ZoneOutlines
 extends Node3D
-## Draws every zone as an outline around its tiles instead of painted tiles: the zone's colour with a black edge on both sides,
-## laid on the terrain along the zone's bounds. A zone that is being edited (set_editing) gets marching dashes instead of a
-## solid line. Rebuilds only the zones whose tiles or looks changed, once per frame at most; nothing is evaluated per tile per frame.
+## Draws every zone as an inset outline around its tiles plus translucent diagonal stripes inside each tile:
+## the zone's colour with a black edge on both sides, laid on the terrain along the zone's bounds.
+## Inset outlines never overlap adjacent zones, preventing z-fighting.
+## A zone that is being edited (set_editing) gets marching dashes and sliding stripes.
+## Rebuilds only the zones whose tiles or looks changed, once per frame at most; nothing is evaluated per tile per frame.
 
 const OUTLINE_SHADER := preload("res://shaders/zone_outline.gdshader")
+const FILL_SHADER := preload("res://shaders/zone_fill.gdshader")
 
-## Full width of the line in world units (the coloured part plus the two black edges)
+## Full width of the outline in world units (the coloured part plus the two black edges)
 @export var line_width := 0.24
-## How far above the ground the line floats, so it never sinks into the terrain
+## How far inside the tile boundary the outer edge of the outline sits, so adjacent zones never z-fight
+@export var edge_inset := 0.01
+## How far above the ground the outline floats, so it never sinks into the terrain
 @export var lift := 0.08
+## How far above the ground the striped tile fill floats (kept below `lift` so the outline sits cleanly on top)
+@export var fill_lift := 0.05
 
 const GROUND_RETRIES := 6 # the ground collision may not answer yet at start: look again this many times
 const GROUND_RETRY_INTERVAL := 1.0
@@ -17,8 +24,10 @@ const GROUND_RETRY_INTERVAL := 1.0
 var _builder: Builder
 var _zones: ZoneMap
 var _grid: GridMap # the grid the zone cells are in (the Zones overlay, which no longer draws anything itself)
-var _meshes: Dictionary = {} # zone type -> MeshInstance3D
-var _materials: Dictionary = {} # zone type -> ShaderMaterial
+var _meshes: Dictionary = {} # zone type -> MeshInstance3D (outline)
+var _materials: Dictionary = {} # zone type -> ShaderMaterial (outline)
+var _fill_meshes: Dictionary = {} # zone type -> MeshInstance3D (striped fill)
+var _fill_materials: Dictionary = {} # zone type -> ShaderMaterial (striped fill)
 var _editing: Dictionary = {} # zone type -> true while it is being edited
 var _dirty: Dictionary = {} # zone types to rebuild next frame
 var _ground_missing := false # a rebuild could not read the ground height somewhere
@@ -38,14 +47,17 @@ func setup(builder: Builder, zones: ZoneMap, grid: GridMap) -> void:
 		_dirty[type] = true
 
 
-## While true the zone's outline is drawn as marching dashes (it is being edited); false = solid again
+## While true the zone's outline and stripes animate (it is being edited); false = static again
 func set_editing(type: int, on: bool) -> void:
 	if on:
 		_editing[type] = true
 	else:
 		_editing.erase(type)
+	var anim := 1.0 if on else 0.0
 	if _materials.has(type):
-		_materials[type].set_shader_parameter("animate", 1.0 if on else 0.0)
+		_materials[type].set_shader_parameter("animate", anim)
+	if _fill_materials.has(type):
+		_fill_materials[type].set_shader_parameter("animate", anim)
 
 
 func _on_cell_changed(_cell: Vector3i, old_type: int, new_type: int) -> void:
@@ -103,17 +115,65 @@ func _rebuild(type: int) -> void:
 		if not columns.has(Vector2i(x - 1, z)):
 			_add_edge(next, Vector2i(x, z + 1), Vector2i(x, z))
 
+	var corner_cache := {}
 	var verts := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	while not next.is_empty():
 		var loop := _take_loop(next)
 		if loop.size() >= 3:
-			_append_ribbon(loop, ref_y, verts, uvs, indices)
+			_append_ribbon(loop, ref_y, corner_cache, verts, uvs, indices)
 
 	if verts.is_empty():
 		_remove(type)
 		return
+
+	var color := ZoneMap.color(type)
+	var anim := 1.0 if _editing.has(type) else 0.0
+
+	var instance: MeshInstance3D = _meshes.get(type)
+	if instance == null:
+		instance = MeshInstance3D.new()
+		instance.name = "Outline_%d" % type
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.material_override = _material_for(type)
+		add_child(instance)
+		_meshes[type] = instance
+	instance.mesh = _build_array_mesh(verts, uvs, indices)
+	var material := _material_for(type)
+	material.set_shader_parameter("line_color", color)
+	material.set_shader_parameter("animate", anim)
+
+	# Translucent diagonal stripes inside each tile of the zone
+	var fill_verts := PackedVector3Array()
+	var fill_uvs := PackedVector2Array()
+	var fill_indices := PackedInt32Array()
+	var y_delta := fill_lift - lift
+	for key in columns:
+		var x: int = key.x
+		var z: int = key.y
+		var base := fill_verts.size()
+		for corner in [Vector2i(x, z), Vector2i(x + 1, z), Vector2i(x + 1, z + 1), Vector2i(x, z + 1)]:
+			var p := _cached_corner(corner, ref_y, corner_cache) + Vector3(0.0, y_delta, 0.0)
+			fill_verts.append(p)
+			fill_uvs.append(Vector2(p.x, p.z))
+		fill_indices.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+
+	var fill_instance: MeshInstance3D = _fill_meshes.get(type)
+	if fill_instance == null:
+		fill_instance = MeshInstance3D.new()
+		fill_instance.name = "Fill_%d" % type
+		fill_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fill_instance.material_override = _fill_material_for(type)
+		add_child(fill_instance)
+		_fill_meshes[type] = fill_instance
+	fill_instance.mesh = _build_array_mesh(fill_verts, fill_uvs, fill_indices)
+	var fill_material := _fill_material_for(type)
+	fill_material.set_shader_parameter("fill_color", color)
+	fill_material.set_shader_parameter("animate", anim)
+
+
+func _build_array_mesh(verts: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -125,19 +185,7 @@ func _rebuild(type: int) -> void:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-
-	var instance: MeshInstance3D = _meshes.get(type)
-	if instance == null:
-		instance = MeshInstance3D.new()
-		instance.name = "Outline_%d" % type
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.material_override = _material_for(type)
-		add_child(instance)
-		_meshes[type] = instance
-	instance.mesh = mesh
-	var material: ShaderMaterial = _material_for(type)
-	material.set_shader_parameter("line_color", ZoneMap.color(type))
-	material.set_shader_parameter("animate", 1.0 if _editing.has(type) else 0.0)
+	return mesh
 
 
 func _remove(type: int) -> void:
@@ -145,6 +193,10 @@ func _remove(type: int) -> void:
 		_meshes[type].queue_free()
 		_meshes.erase(type)
 	_materials.erase(type)
+	if _fill_meshes.has(type):
+		_fill_meshes[type].queue_free()
+		_fill_meshes.erase(type)
+	_fill_materials.erase(type)
 
 
 func _material_for(type: int) -> ShaderMaterial:
@@ -153,6 +205,14 @@ func _material_for(type: int) -> ShaderMaterial:
 		material.shader = OUTLINE_SHADER
 		_materials[type] = material
 	return _materials[type]
+
+
+func _fill_material_for(type: int) -> ShaderMaterial:
+	if not _fill_materials.has(type):
+		var material := ShaderMaterial.new()
+		material.shader = FILL_SHADER
+		_fill_materials[type] = material
+	return _fill_materials[type]
 
 
 func _add_edge(next: Dictionary, from: Vector2i, to: Vector2i) -> void:
@@ -180,6 +240,12 @@ func _take_loop(next: Dictionary) -> Array[Vector2i]:
 	return loop
 
 
+func _cached_corner(corner: Vector2i, ref_y: int, cache: Dictionary) -> Vector3:
+	if not cache.has(corner):
+		cache[corner] = _corner_to_world(corner, ref_y)
+	return cache[corner]
+
+
 # World position of a grid corner, lying on the ground
 func _corner_to_world(corner: Vector2i, ref_y: int) -> Vector3:
 	var cs := _grid.cell_size
@@ -194,13 +260,15 @@ func _corner_to_world(corner: Vector2i, ref_y: int) -> Vector3:
 	return world_pos
 
 
-# A closed strip along the loop, mitred at the corners. UV.x = distance along it, UV.y = across it.
-func _append_ribbon(loop: Array[Vector2i], ref_y: int, verts: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array) -> void:
+# A closed strip along the loop, inset inside the zone's tiles and mitred at the corners.
+# UV.x = distance along it, UV.y = across it (0 = outer edge near tile boundary, 1 = inner edge).
+func _append_ribbon(loop: Array[Vector2i], ref_y: int, cache: Dictionary, verts: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array) -> void:
 	var points: Array[Vector3] = []
 	for corner in loop:
-		points.append(_corner_to_world(corner, ref_y))
+		points.append(_cached_corner(corner, ref_y, cache))
 	var count := points.size()
-	var half := line_width * 0.5
+	var outer_inset := edge_inset
+	var inner_inset := edge_inset + line_width
 	var base := verts.size()
 	var along := 0.0
 	for i in count + 1:
@@ -213,13 +281,13 @@ func _append_ribbon(loop: Array[Vector2i], ref_y: int, verts: PackedVector3Array
 		var n1 := Vector3(d1.z, 0.0, -d1.x)
 		var n2 := Vector3(d2.z, 0.0, -d2.x)
 		var mitre := (n1 + n2).normalized()
-		var offset := mitre * (half / maxf(mitre.dot(n1), 0.5))
+		var _scale := 1.0 / maxf(mitre.dot(n1), 0.5)
 		if i > 0:
 			var before := points[(idx - 1 + count) % count]
 			along += Vector2(here.x - before.x, here.z - before.z).length()
-		verts.append(here + offset)
+		verts.append(here - mitre * (outer_inset * _scale))
 		uvs.append(Vector2(along, 0.0))
-		verts.append(here - offset)
+		verts.append(here - mitre * (inner_inset * _scale))
 		uvs.append(Vector2(along, 1.0))
 	for i in count:
 		var a := base + i * 2

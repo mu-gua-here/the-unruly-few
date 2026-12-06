@@ -25,6 +25,8 @@ var _group_scene: PackedScene
 var _clause_scene: PackedScene
 var _depth := 0
 var _loading := false
+var _default_leaf := Callable()
+var _empty_text := ""
 
 
 func _ready() -> void:
@@ -44,11 +46,15 @@ func _ready() -> void:
 
 
 ## Fills the group from a Condition (null = an empty group). Call after the row is in the tree.
-func setup(condition: Condition, depth: int, group_scene: PackedScene, clause_scene: PackedScene, removable: bool) -> void:
+func setup(condition: Condition, depth: int, group_scene: PackedScene, clause_scene: PackedScene, removable: bool, default_leaf: Callable = Callable(), empty_text: String = "") -> void:
 	_loading = true
 	_depth = depth
 	_group_scene = group_scene
 	_clause_scene = clause_scene
+	_default_leaf = default_leaf
+	_empty_text = empty_text
+	if empty_text != "":
+		_empty_note.text = empty_text
 	_bar.color = PolicyCatalog.GROUP_COLORS[depth % PolicyCatalog.GROUP_COLORS.size()]
 	_remove_button.visible = removable
 	_add_group_button.visible = depth < PolicyCatalog.MAX_GROUP_DEPTH
@@ -107,6 +113,11 @@ static func _simplify(condition: Condition) -> Condition:
 static func _is_clause(c: Condition) -> bool:
 	return c.kind == Condition.Kind.LEAF or (c.kind == Condition.Kind.NOT and c.children[0].kind == Condition.Kind.LEAF)
 
+func _make_default_leaf() -> Condition:
+	if _default_leaf.is_valid():
+		return _default_leaf.call()
+	return Condition.leaf("age", ">=", 16)
+
 func _add_item(condition: Condition) -> void:
 	var c := _simplify(condition)
 	if c == null:
@@ -119,7 +130,7 @@ func _add_item(condition: Condition) -> void:
 	else:
 		row = _group_scene.instantiate()
 		_items.add_child(row)
-		row.setup(c, _depth + 1, _group_scene, _clause_scene, true)
+		row.setup(c, _depth + 1, _group_scene, _clause_scene, true, _default_leaf, _empty_text)
 	row.changed.connect(_emit_changed)
 	row.removed.connect(_on_item_removed.bind(row))
 
@@ -130,13 +141,13 @@ func _on_item_removed(row: Control) -> void:
 	_emit_changed()
 
 func _on_add_condition_pressed() -> void:
-	_add_item(Condition.leaf("age", ">=", 16))
+	_add_item(_make_default_leaf())
 	_update_empty_note()
 	_emit_changed()
 
 func _on_add_group_pressed() -> void:
 	# A new group starts with one condition so it isn't an empty bracket that would vanish from the rule
-	var starter: Array[Condition] = [Condition.leaf("age", ">=", 16)]
+	var starter: Array[Condition] = [_make_default_leaf()]
 	_add_item(Condition.op_and(starter))
 	_update_empty_note()
 	_emit_changed()

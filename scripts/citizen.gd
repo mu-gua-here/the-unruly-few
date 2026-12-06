@@ -1005,14 +1005,17 @@ func _hold_carried() -> void:
 		(_carried[i] as ResourceProp).carry_to(global_position + ResourceProp.carry_offset(i, _carry_forward), _carry_forward, self)
 
 func _drop_carried(into_stockpile: bool = false) -> void:
+	var to_drop: Array[ResourceProp] = []
 	for node in _carried:
 		var prop := node as ResourceProp
 		if is_instance_valid(prop) and prop.is_inside_tree() and not prop.collected:
-			if into_stockpile:
-				prop.drop_into_stockpile()
-			else:
-				prop.release()
+			to_drop.append(prop)
 	_carried.clear()
+	if into_stockpile and builder != null:
+		builder.drop_props_into_stockpile(to_drop)
+	else:
+		for prop in to_drop:
+			prop.release()
 
 func _update_pushing(delta: float) -> void:
 	_hold_carried()
@@ -1299,7 +1302,6 @@ func _abandon_unreachable_path() -> void:
 	var now := Time.get_ticks_msec()
 	if not is_wandering and now - _nav_warn_ms > 10000: # (a wander target across the water is normal and not worth a warning)
 		_nav_warn_ms = now
-		push_warning("Citizen %s (%s): no path from %s to %s -- one end is on a piece of navmesh that is not connected to the other (across water? inside a structure?). Standing still." % [name, task_name(), global_position, nav_agent.target_position])
 	_has_nav_target = false
 	nav_agent.target_position = global_position
 	_nav_cooldown_until_ms = now + NAV_FAIL_COOLDOWN_MS

@@ -28,6 +28,13 @@ const STAT_WARN_BELOW := 60.0
 const STAT_BAD_BELOW := 30.0
 ## The whole editor window is drawn at this fraction of its authored size (on top of the game's UI scale)
 const EDITOR_SCALE := 0.75
+## How fast the word of a passed rule spreads (PolicyEngine.Urgency, in the same order): what the picker beside PASS POLICY offers
+const URGENCY_LABELS := ["Routine: at the next gathering", "Urgent: idle citizens come now", "Emergency: all drop everything"]
+const URGENCY_TIPS := [
+	"Free. Citizens only learn of the rule when they gather at the notice board (dawn and dusk).",
+	"Idle citizens walk to the notice board now and hear it. Anyone busy carries on and hears it at a later gathering.",
+	"Everyone not asleep or eating drops what they are doing and runs to the board. The rule spreads at once, but work is lost.",
+]
 
 ## One condition of a rule's WHEN sentence (policy_clause_row.tscn)
 @export var clause_row_scene: PackedScene
@@ -71,6 +78,7 @@ const EDITOR_SCALE := 0.75
 @onready var _preview: RichTextLabel = %PreviewLabel
 @onready var _pass_button: Button = %PassPolicyButton
 @onready var _pass_status: Label = %PassPolicyStatus
+@onready var _urgency_picker: OptionButton = %UrgencyPicker
 
 @onready var _hub_summary: RichTextLabel = %HubSummary
 @onready var _hub_tree: Tree = %HubTree
@@ -85,6 +93,7 @@ var _loading := false # true while the form is filled from the draft, so that do
 var _prev_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _was_shift_locked := false # the camera's pointer lock when the editor opened, put back when it closes
 var _refresh_timer := 0.0
+var _urgency: int = PolicyEngine.Urgency.ROUTINE # how fast the draft will spread when passed; chosen fresh for every pass
 var _rules_subtitle := "" # the Subtitle text as authored in the scene: it belongs to the Rules category
 
 ## What the subtitle says for each category (tab). Rules keeps the scene's own text.
@@ -141,6 +150,11 @@ func _ready() -> void:
 	_survival_check.toggled.connect(func(on: bool) -> void: _set_flag("survival", on))
 	_add_action_button.pressed.connect(_on_add_action_pressed)
 	_pass_button.pressed.connect(_on_pass_pressed)
+	for i in URGENCY_LABELS.size():
+		_urgency_picker.add_item(URGENCY_LABELS[i], i)
+		_urgency_picker.set_item_tooltip(i, URGENCY_TIPS[i])
+	_urgency_picker.tooltip_text = "How fast the word of this rule spreads once it is passed."
+	_urgency_picker.item_selected.connect(_on_urgency_selected)
 
 
 # --- Opening and closing -----------------------------------------------------------------------------------------
@@ -264,6 +278,7 @@ func _process(delta: float) -> void:
 	_refresh_preview()
 	_refresh_hub()
 	_zone_tab.refresh_counts()
+	_update_pass_state() # keeps "N of M citizens have heard" current while the editor is open
 
 
 # --- Unpassed changes --------------------------------------------------------------------------------------------
@@ -402,6 +417,7 @@ func _on_reset_confirmed() -> void:
 # --- The rule form -----------------------------------------------------------------------------------------------
 
 func _load_form() -> void:
+	_set_urgency(PolicyEngine.Urgency.ROUTINE)
 	_update_buttons()
 	_form.visible = _policy != null
 	_empty_note.visible = _policy == null
@@ -524,6 +540,7 @@ func _update_pass_state() -> void:
 	var valid := _can_pass()
 	var pending := _dirty or _new_draft
 	_pass_button.disabled = not (valid and pending)
+	_urgency_picker.disabled = not (valid and pending)
 	if not valid:
 		_pass_status.text = "Add a name and an action to pass this."
 		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_WARN if _dirty else PolicyCatalog.COLOR_MUTED)
@@ -531,8 +548,23 @@ func _update_pass_state() -> void:
 		_pass_status.text = "Unpassed changes."
 		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_KEYWORD)
 	else:
-		_pass_status.text = "Passed: citizens follow this."
-		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_YES)
+		var heard := PolicyEngine.awareness()
+		var total := int(heard["total"])
+		var informed := int(heard["informed"])
+		if informed < total:
+			_pass_status.text = "Passed: %d of %d citizens have read the notices." % [informed, total]
+			PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_KEYWORD)
+		else:
+			_pass_status.text = "Passed: citizens follow this."
+			PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_YES)
+
+## The urgency picker only ever holds the choice for the pass in hand: it goes back to Routine whenever a rule is opened or passed
+func _set_urgency(urgency: int) -> void:
+	_urgency = urgency
+	_urgency_picker.select(urgency)
+
+func _on_urgency_selected(index: int) -> void:
+	_urgency = _urgency_picker.get_item_id(index)
 
 ## Makes the draft official: a new policy joins the rule book, an existing one is overwritten with the draft
 func _on_pass_pressed() -> void:
@@ -541,6 +573,7 @@ func _on_pass_pressed() -> void:
 	if _new_draft:
 		var rule := _policy
 		PolicyEngine.add_policy(rule)
+		PolicyEngine.announce(rule, null, _urgency)
 		_source = rule
 		_new_draft = false
 		_policy = rule.clone() # the draft stays a separate copy from here on
@@ -548,8 +581,11 @@ func _on_pass_pressed() -> void:
 		_rebuild_list()
 		_load_form()
 	else:
+		var before := _source.clone() # what the rule said until now: citizens who have not heard of the change keep following it
 		_source.copy_rule_from(_policy)
+		PolicyEngine.announce(_source, before, _urgency)
 		_dirty = false
+		_set_urgency(PolicyEngine.Urgency.ROUTINE)
 		PolicyEngine.policies_changed.emit()
 		_rebuild_list()
 		_update_pass_state()

@@ -107,7 +107,7 @@ gather_time = 2.0
 food_chance = 0.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_020yl"]
-render_priority = 0
+render_priority = -5
 shader = ExtResource("9_pm3ni")
 shader_parameter/env_fog_color = Color(0.86, 0.87, 0.9, 1)
 shader_parameter/env_fog_begin = 20.0
@@ -1452,11 +1452,13 @@ environment = ExtResource("3_gqmmt")
 
 [node name="DayNightCycle" type="Node3D" parent="." unique_id=1613808279 node_paths=PackedStringArray("sun", "world_environment", "cloud_layer")]
 script = ExtResource("29_fv21b")
+enabled = false
 start_time = 0.35
 sun = NodePath("../Sun")
 world_environment = NodePath("../WorldEnvironment")
+night_light_energy = 0.5
 moon_light_color = Color(0.10747395, 0.15688983, 0.42612538, 1)
-moon_light_energy = 2.0
+moon_light_energy = 3.0
 horizon_ambient_energy_bonus = 1.0
 compat_ambient_boost = 3.0
 night_sky_top_color = Color(0.1599277, 0.16012424, 0.29830307, 1)

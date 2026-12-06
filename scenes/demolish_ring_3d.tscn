@@ -2,9 +2,6 @@
 
 [ext_resource type="Script" uid="uid://dlgkgc0lb73kg" path="res://scripts/demolish_ring_3d.gd" id="1_ring"]
 
-[sub_resource type="ViewportTexture" id="ViewportTexture_ring"]
-viewport_path = NodePath("Sprite3D/SubViewport")
-
 [sub_resource type="Gradient" id="Gradient_ring"]
 offsets = PackedFloat32Array(0, 0.6, 0.66, 0.96, 1)
 colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0)
@@ -25,7 +22,6 @@ pixel_size = 0.012
 billboard = 1
 no_depth_test = true
 render_priority = 127
-texture = SubResource("ViewportTexture_ring")
 
 [node name="SubViewport" type="SubViewport" parent="Sprite3D" unique_id=63891137]
 transparent_bg = true

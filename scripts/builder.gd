@@ -479,7 +479,15 @@ func clear_stump(stump: Node3D) -> void:
 			for i in range(_stumps.size() - 1, -1, -1):
 				if _stumps[i]["name"] == tree_name:
 					_stumps.remove_at(i)
+			if felled_objects.has(tree_name) and not cleared_stumps.has(tree_name):
+				cleared_stumps.append(tree_name)
 	stump.queue_free()
+
+## Clears a felled tree's stump by tree node name (used when restoring cleared stumps from a save).
+func clear_stump_by_name(tree_name: String) -> void:
+	var stump := _stump_nodes.get(tree_name) as Node3D
+	if stump != null and is_instance_valid(stump):
+		clear_stump(stump)
 
 ## Ground surface height at (x, z) from a downward physics ray, or NAN if there is no ground
 ## collision there.
@@ -686,9 +694,10 @@ var zone_edit_type: int = ZoneMap.Type.NONE # the zone whose tiles are being pic
 var zone_edit_erase := false # the brush takes tiles away from that zone instead of adding them
 var _zone_last_cell: Variant = null # the tile the brush last touched this stroke (null = no stroke going)
 var _zone_edit_prev_build_mode := false
+var _zone_edit_snapshot: Dictionary = {} # Vector3i -> old zone type before this edit session (for Cancel)
 
-# Hand picking: click or drag tiles in the world to add them to the zone. The inventory bar offers Add / Erase / Done (B and
-# Enter finish too). There is deliberately no text panel on screen while doing it.
+# Hand picking: click or drag tiles in the world to add them to the zone. The inventory bar offers Add / Erase, and
+# Confirm / Cancel buttons sit at the bottom (B and Enter confirm, Esc cancels).
 func begin_zone_edit(type: int) -> void:
 	if type == ZoneMap.Type.NONE or not ZoneMap.is_valid(type):
 		return
@@ -697,6 +706,7 @@ func begin_zone_edit(type: int) -> void:
 	zone_edit_type = type
 	zone_edit_erase = false
 	_zone_last_cell = null
+	_zone_edit_snapshot.clear()
 	_set_delete_mode(false)
 	build_mode = true
 	if preview != null:
@@ -711,9 +721,27 @@ func end_zone_edit() -> void:
 	set_zone_editing(zone_edit_type, false)
 	zone_edit_type = ZoneMap.Type.NONE
 	_zone_last_cell = null
+	_zone_edit_snapshot.clear()
 	build_mode = _zone_edit_prev_build_mode
 	if selector != null:
 		selector.visible = build_mode and not delete_mode
+
+func cancel_zone_edit() -> void:
+	if zone_edit_type == ZoneMap.Type.NONE:
+		return
+	var by_type: Dictionary = {}
+	for cell in _zone_edit_snapshot:
+		var old_type: int = _zone_edit_snapshot[cell]
+		if not by_type.has(old_type):
+			by_type[old_type] = []
+		by_type[old_type].append(cell)
+	for old_type in by_type:
+		var cells: Array = by_type[old_type]
+		if Globals.online_client:
+			Globals.world_sync.req_zones(cells, old_type)
+		else:
+			perform_paint_zones(cells, old_type)
+	end_zone_edit()
 
 # The cursor follows the tile under the mouse; while the build button is held it adds (or erases) that tile and every tile the
 # mouse crossed since the last frame
@@ -750,6 +778,9 @@ func _zone_paint_step(delta: float) -> void:
 			fresh.append(c)
 	if fresh.is_empty():
 		return
+	for c in fresh:
+		if not _zone_edit_snapshot.has(c):
+			_zone_edit_snapshot[c] = zones.get_type(c)
 	if Globals.online_client:
 		Globals.world_sync.req_zones(fresh, brush)
 	else:
@@ -777,14 +808,17 @@ func _update_zone_cursor(can_paint: bool) -> void:
 	else:
 		cursor_sprite.modulate = Color(tint.r, tint.g, tint.b, 0.95)
 
-# Zone tiles by condition: every land tile whose BASE tile type passes `matches` (Callable(tile_type: String) -> bool) goes to
-# the zone, and whatever the zone covered before is let go. Checked once, when this is called; nothing re-checks tiles later.
-# Returns how many tiles the zone covers afterwards. Trees, water and (for blocking zones) buildings still keep their tiles out.
-func apply_zone_by_tiles(zone: int, matches: Callable) -> int:
+# Zone tiles by condition: land tiles whose BASE tile type passes `matches` (Callable(tile_type: String) -> bool) go to
+# the zone. By default only empty (unzoned) tiles are added; when `override_existing` is true, this zone's previous tiles
+# are cleared first and matching tiles overwrite any existing zone. Checked once when called. Returns how many tiles the zone covers.
+func apply_zone_by_tiles(zone: int, matches: Callable, override_existing: bool = false) -> int:
 	if zone == ZoneMap.Type.NONE or not ZoneMap.is_valid(zone):
 		return 0
 	var cells := _zone_cells_matching(matches)
-	perform_paint_zones(zones.cells_of(zone).duplicate(), ZoneMap.Type.NONE)
+	if override_existing:
+		perform_paint_zones(zones.cells_of(zone).duplicate(), ZoneMap.Type.NONE)
+	else:
+		cells = cells.filter(func(c: Vector3i) -> bool: return zones.get_type(c) == ZoneMap.Type.NONE)
 	perform_paint_zones(cells, zone)
 	return zones.cells_of(zone).size()
 
@@ -1068,6 +1102,7 @@ func _regrow_tree(tree_name: String, scene_path: String, xform: Transform3D, pla
 		placed_structures[id]["rotation_y"] = tree.global_rotation.y
 
 	felled_objects.erase(tree_name) # a hand-placed tree stands again: a save must not fell it
+	cleared_stumps.erase(tree_name)
 
 # Removes a placed structure: its cell reverts to what was there before (or the ground tile,
 # or Structure.depleted_item_name), and any BuildingInstance tracking it is dropped.
@@ -1336,11 +1371,11 @@ func _update_cursor(cell: Vector3i) -> void:
 # --- Stockpile feedback: a resource reaching the pile ---
 
 # Everyone sees it when a prop is collected: a floating resource count, the board bounces, a thunk
-func on_prop_collected(prop: ResourceProp) -> void:
+func on_prop_collected(prop: ResourceProp, override_amount: int = -1) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var resource_type: String = prop.get_meta("resource_type", "")
-	var amount: int = prop.get_meta("amount", 1)
+	var amount: int = override_amount if override_amount > 0 else int(prop.get_meta("amount", 1))
 	if popup_scene != null:
 		var popup: PickupPopup = popup_scene.instantiate()
 		add_child(popup)
@@ -1349,6 +1384,27 @@ func on_prop_collected(prop: ResourceProp) -> void:
 	if sign_node != null:
 		sign_node.bounce()
 	Audio.play(SFX_PLACE, -12)
+
+# Unloads an entity's carried props into the stockpile together so each resource type spawns one summed popup instead of one per item.
+func drop_props_into_stockpile(props: Array) -> void:
+	var by_type := {}
+	for node in props:
+		var prop := node as ResourceProp
+		if not is_instance_valid(prop) or not prop.is_inside_tree() or prop.collected:
+			continue
+		prop.drop_into_stockpile()
+		if prop.in_pile:
+			var rtype := String(prop.get_meta("resource_type", ""))
+			if not by_type.has(rtype):
+				by_type[rtype] = []
+			by_type[rtype].append(prop)
+	for rtype in by_type:
+		var group: Array = by_type[rtype]
+		var total := 0
+		for prop in group:
+			total += int((prop as ResourceProp).get_meta("amount", 1))
+			(prop as ResourceProp).set_meta("pile_popup_amount", 0)
+		(group[group.size() - 1] as ResourceProp).set_meta("pile_popup_amount", total)
 
 # Where the next prop that reaches a pile goes (server / offline). Wood fills one layer at a time on a triangular woodpile:
 # the bottom layer has stack_rows rows and each layer above has one row fewer (never fewer than 1), so with 2 rows the
@@ -1795,9 +1851,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if zone_edit_type != ZoneMap.Type.NONE:
-		# Picking zone tiles: B or Enter finish; nothing else here (no demolishing, no leaving build mode) applies
+		# Picking zone tiles: B or Enter confirm, Esc cancels; nothing else here applies
 		if event.is_action_pressed("build_toggle", false, true) or event.is_action_pressed("ui_accept"):
 			end_zone_edit()
+			if Audio:
+				Audio.play("sounds/toggle.ogg", -30)
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("ui_cancel"):
+			cancel_zone_edit()
 			if Audio:
 				Audio.play("sounds/toggle.ogg", -30)
 			get_viewport().set_input_as_handled()
@@ -1995,6 +2056,7 @@ func _flash_build_hint(text: String) -> void:
 # Builder-side pieces it needs. Everything is saved by NAME (item_name, node name), never by index.
 
 var felled_objects: Array[String] = [] # names of hand-placed trees chopped down this game, so a load can fell them again
+var cleared_stumps: Array[String] = [] # names of felled hand-placed trees whose stumps were cleared, so a load clears them too
 
 func clear_placed_structures() -> void:
 	_clear_all_placed_structures()

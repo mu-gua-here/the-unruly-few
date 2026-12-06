@@ -433,6 +433,144 @@ var unlocked_tiers: Array[String] = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.
 
 func _ready() -> void:
 	_install_default_traditions()
+	policies_changed.connect(_sync_board_version)
+
+# --- Who has heard of which rule ------------------------------------------------------------------------------------
+# A rule only binds the citizens who have heard of it. Passing a rule (see announce) bumps board_version and stamps the rule with it.
+# A citizen learns the current version by standing near the NoticeBoard: the dawn / dusk gathering brings them there, or the
+# assembly the player calls when passing the rule. Until then they follow the rule as it read before (Policy.previous), or ignore it
+# if it is brand new. The starting traditions are version 0, which everyone knows from the start.
+
+## How fast the word of a newly passed rule spreads (the player picks one when passing it)
+enum Urgency {
+	ROUTINE, ## citizens hear it at the next gathering at the notice board (dawn or dusk): costs nothing
+	URGENT, ## every idle citizen walks to the board now; those busy carry on and hear it later
+	EMERGENCY, ## everyone but the sleeping and the eating drops what they are doing and runs to the board: work is lost
+}
+
+## Emitted when somebody learns the rules, or a rule is passed (the notice board and the editor refresh from it)
+signal awareness_changed
+## Emitted when passing a rule calls an assembly
+signal assembly_called(urgency: int)
+
+const ASSEMBLY_SECONDS := 90.0 # how long an assembly keeps calling citizens to the board
+const SUMMON_RETRY := 8.0 # seconds before a citizen who got distracted on the way is called again
+
+var board_version := 0
+var assembly_urgency: int = Urgency.ROUTINE
+var assembly_left := 0.0
+var _summoned: Dictionary = {} # citizen instance id -> when (seconds) they were last called to the board
+
+func _process(delta: float) -> void:
+	if assembly_left > 0.0:
+		assembly_left = maxf(assembly_left - delta, 0.0)
+		if assembly_left == 0.0:
+			assembly_urgency = Urgency.ROUTINE
+			_summoned.clear()
+			awareness_changed.emit()
+
+## Keeps board_version at least as new as every rule in the book (matters after loading a save)
+func _sync_board_version() -> void:
+	for policy in policies:
+		var rule: Policy = policy
+		while rule != null:
+			board_version = maxi(board_version, rule.revision)
+			rule = rule.previous
+
+## The player passed `policy` (a new rule, or an existing one whose wording was just replaced). `before` is a copy of the rule as it read
+## until now (null for a new rule): citizens who have not heard keep following that. `urgency` is how fast the word should spread.
+func announce(policy: Policy, before: Policy = null, urgency: int = Urgency.ROUTINE) -> void:
+	board_version += 1
+	policy.revision = board_version
+	policy.previous = before
+	if urgency != Urgency.ROUTINE:
+		assembly_urgency = maxi(urgency, assembly_urgency if assembly_left > 0.0 else Urgency.ROUTINE)
+		assembly_left = ASSEMBLY_SECONDS
+		_summoned.clear()
+		assembly_called.emit(assembly_urgency)
+	awareness_changed.emit()
+
+## The newest rule-book version this citizen has heard of (anything that is not a citizen, the player included, knows everything)
+func known_version(citizen) -> int:
+	var d = citizen.get("data") if citizen != null else null
+	if d is CitizenData:
+		return d.known_policy_version
+	return board_version
+
+## The wording of `policy` that this citizen has heard of, or null if they have not heard of the rule at all
+func policy_for(policy: Policy, citizen) -> Policy:
+	var known := known_version(citizen)
+	var rule: Policy = policy
+	while rule != null and rule.revision > known:
+		rule = rule.previous
+	if rule == null and policy.is_default:
+		return policy # a starting tradition never vanishes for a newcomer once its older wordings have been forgotten
+	return rule
+
+## How many citizens have heard of the newest version of the rule book: {"informed": n, "total": n}
+func awareness() -> Dictionary:
+	var informed := 0
+	var total := 0
+	var b = _builder()
+	if b != null:
+		for citizen in b.citizens:
+			if not is_instance_valid(citizen) or citizen.data == null:
+				continue
+			total += 1
+			if citizen.data.known_policy_version >= board_version:
+				informed += 1
+	return {"informed": informed, "total": total}
+
+## A citizen standing at the notice board reads it and learns every rule passed so far
+func _hear_the_notices(citizen) -> void:
+	if citizen.data == null or citizen.data.known_policy_version >= board_version:
+		return
+	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
+	if board != null and board.is_within_hearing(citizen.global_position):
+		_learn(citizen)
+
+func _learn(citizen) -> void:
+	citizen.data.known_policy_version = board_version
+	_summoned.erase(citizen.get_instance_id())
+	var counts := awareness()
+	if int(counts["informed"]) >= int(counts["total"]):
+		for policy in policies:
+			policy.previous = null # everyone has caught up: the older wordings are not needed any more
+	awareness_changed.emit()
+
+## While an assembly is on, a citizen who has not heard the latest rules is called to the board. Returns true if they are on their way
+## (so no policy interrupts the walk). URGENT calls only citizens with nothing to do; EMERGENCY drops whatever they were doing.
+## The sleeping, the eating, the collapsed, the furious and those on strike do not answer.
+func _answer_assembly(citizen) -> bool:
+	if assembly_left <= 0.0 or assembly_urgency == Urgency.ROUTINE or citizen.data == null:
+		return false
+	if citizen.data.known_policy_version >= board_version:
+		return false
+	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
+	if board == null:
+		return false
+	var id: int = citizen.get_instance_id()
+	var now := Time.get_ticks_msec() / 1000.0
+	if _summoned.has(id):
+		if citizen.is_going_to_position:
+			return true
+		if now - float(_summoned[id]) < SUMMON_RETRY:
+			return false
+	if citizen.is_chasing_player or citizen.get("collapsed") == true or citizen.strike_reason() != "":
+		return false
+	if citizen.is_resting or citizen.is_heading_to_rest or citizen.is_eating:
+		return false
+	if assembly_urgency == Urgency.URGENT and citizen.is_busy():
+		return false
+	var saved_failure := last_failure # a refused walk must not leave its reason for the HUD to show
+	_summoned[id] = now
+	if assembly_urgency == Urgency.EMERGENCY:
+		citizen.manual_task = false
+		citizen.cancel_innate_tasks()
+		citizen._drop_tasks_for_food()
+	var on_their_way: bool = citizen.start_go_to_position(board.reading_spot())
+	last_failure = saved_failure
+	return on_their_way
 
 func _exit_tree() -> void:
 	policies.clear()
@@ -527,14 +665,18 @@ func _install_default_traditions() -> void:
 func think(citizen, survival_only: bool = false) -> bool:
 	if not _is_citizen(citizen):
 		return false
+	_hear_the_notices(citizen)
+	if _answer_assembly(citizen):
+		return true
 	var saved_failure := last_failure # a policy that does not apply must not wipe the reason the HUD is about to show
 	var ran := false
 	for policy in policies:
-		if not policy.enabled or ((citizen.manual_task or survival_only) and not policy.survival):
+		var rule := policy_for(policy, citizen) # the wording this citizen has heard of (null: they have not heard of the rule at all)
+		if rule == null or not rule.enabled or ((citizen.manual_task or survival_only) and not rule.survival):
 			continue
-		if policy.only_when_idle and citizen.is_busy():
+		if rule.only_when_idle and citizen.is_busy():
 			continue
-		if evaluate(policy.condition, citizen) and _run_behaviour(policy, citizen):
+		if evaluate(rule.condition, citizen) and _run_behaviour(rule, citizen):
 			ran = true
 			break
 	last_failure = saved_failure
@@ -590,11 +732,12 @@ func is_permitted(citizen, activity: int, pos: Vector3) -> bool:
 	if zone == ZoneMap.Type.NONE:
 		return true
 	for policy in policies:
-		if not policy.enabled:
+		var rule := policy_for(policy, citizen)
+		if rule == null or not rule.enabled:
 			continue
 		var allowed := false
 		var forbidden := false
-		for a in policy.actions:
+		for a in rule.actions:
 			if a == null or not a.is_permission() or a.activity != activity or a.zone != zone:
 				continue
 			if a.kind == Action.Kind.FORBID:
@@ -603,7 +746,7 @@ func is_permitted(citizen, activity: int, pos: Vector3) -> bool:
 				allowed = true
 		if not forbidden and not allowed:
 			continue # this policy says nothing about it: don't even evaluate its condition
-		if not evaluate(policy.condition, citizen):
+		if not evaluate(rule.condition, citizen):
 			continue
 		return not forbidden
 	return true

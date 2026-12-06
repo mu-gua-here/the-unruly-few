@@ -6,6 +6,7 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 
 uniform vec4 line_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
 uniform vec4 edge_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float alpha : hint_range(0.0, 1.0) = 0.5;
 // Share of the half width taken by the black edge on each side
 uniform float edge_fraction : hint_range(0.0, 0.9) = 0.4;
 // 1 = the zone is being edited: the line turns into dashes that march along the outline. 0 = a plain solid line
@@ -22,4 +23,5 @@ void fragment() {
 		col = mix(line_color.rgb * 0.3, min(line_color.rgb * 1.2, vec3(1.0)), lit);
 	}
 	ALBEDO = mix(col, edge_color.rgb, step(1.0 - edge_fraction, across));
+	ALPHA = alpha;
 }

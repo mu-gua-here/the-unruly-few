@@ -1,10 +1,48 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/zone_policy_tab.gd" id="1_tab"]
+[ext_resource type="Texture2D" path="res://sprites/pick_tiles_icon.svg" id="2_pick_icon"]
+[ext_resource type="PackedScene" path="res://scenes/ui/policy_group_row.tscn" id="3_group"]
+[ext_resource type="PackedScene" path="res://scenes/ui/zone_clause_row.tscn" id="4_clause"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick"]
+bg_color = Color(0.91, 0.69, 0.294, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick_hover"]
+bg_color = Color(0.96, 0.78, 0.42, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick_pressed"]
+bg_color = Color(0.8, 0.58, 0.22, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
 
 [node name="ZonePolicyTab" type="HBoxContainer"]
 theme_override_constants/separation = 14
 script = ExtResource("1_tab")
+group_row_scene = ExtResource("3_group")
+clause_row_scene = ExtResource("4_clause")
 
 [node name="Left" type="VBoxContainer" parent="."]
 custom_minimum_size = Vector2(260, 0)
@@ -86,14 +124,26 @@ theme_override_font_sizes/font_size = 20
 
 [node name="TileButtons" type="HBoxContainer" parent="RightScroll/Form"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 12
 
 [node name="PickButton" type="Button" parent="RightScroll/Form/TileButtons"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 tooltip_text = "Closes this window: click or drag tiles in the world to add them. Erase and Done are on the bar at the bottom."
-theme_override_font_sizes/font_size = 20
+theme_override_colors/font_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_colors/font_pressed_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_colors/font_hover_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_colors/font_focus_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_colors/font_hover_pressed_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_constants/icon_max_width = 26
+theme_override_font_sizes/font_size = 22
+theme_override_styles/normal = SubResource("StyleBoxFlat_pick")
+theme_override_styles/hover = SubResource("StyleBoxFlat_pick_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_pick_pressed")
 text = "Pick tiles in the world"
+icon = ExtResource("2_pick_icon")
+expand_icon = true
 
 [node name="ClearButton" type="Button" parent="RightScroll/Form/TileButtons"]
 unique_name_in_owner = true
@@ -110,20 +160,6 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "OR CHOOSE TILES BY CONDITION"
 
-[node name="MatchRow" type="HBoxContainer" parent="RightScroll/Form"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="MatchLabel" type="Label" parent="RightScroll/Form/MatchRow"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "A tile joins when it meets"
-
-[node name="MatchMode" type="OptionButton" parent="RightScroll/Form/MatchRow"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-
 [node name="ConditionHolder" type="VBoxContainer" parent="RightScroll/Form"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -131,20 +167,21 @@ theme_override_constants/separation = 6
 
 [node name="ConditionButtons" type="HBoxContainer" parent="RightScroll/Form"]
 layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="AddConditionButton" type="Button" parent="RightScroll/Form/ConditionButtons"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "+ Add condition"
+theme_override_constants/separation = 14
 
 [node name="ApplyButton" type="Button" parent="RightScroll/Form/ConditionButtons"]
 unique_name_in_owner = true
 layout_mode = 2
-tooltip_text = "Checks every tile once now. The zone's current tiles are replaced; nothing is re-checked afterwards."
+tooltip_text = "Checks every tile once now. By default only empty tiles are added; tick Override existing? to replace this zone's tiles and overwrite other zones."
 theme_override_font_sizes/font_size = 20
 text = "Apply to the map"
+
+[node name="OverrideExistingCheck" type="CheckBox" parent="RightScroll/Form/ConditionButtons"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "When off, only empty (unzoned) tiles are added. When on, replaces this zone's current tiles and overwrites other zones on matching tiles."
+theme_override_font_sizes/font_size = 18
+text = "Override existing?"
 
 [node name="ApplyNote" type="Label" parent="RightScroll/Form"]
 unique_name_in_owner = true

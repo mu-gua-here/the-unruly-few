@@ -3,27 +3,36 @@ extends Node
 # Used for random name generation of citizens
 
 const FIRST_NAMES = [
-	"Bartholomew", "Pickle", "Gertrude", "Wobbles", "Doug",
-	"Mildred", "Chunk", "Sparkle", "Reginald", "Noodle",
-	"Beatrice", "Gus", "Fizzy", "Cornelius", "Tater",
-	"Velma", "Biscuit", "Engelbert", "Mochi", "Agnes",
-	"Spud", "Wanda", "Pumpernickel", "Otis", "Bubbles",
-	"Gravy", "Clementine", "Waffles", "Dewey", "Petunia",
-	"Snorkel", "Hazel", "Boomer", "Dingo", "Florence",
-	"Lumpy", "Marge", "Pickles", "Stanley", "Tofu",
-	"Gizmo", "Bertha", "Chompers", "Doris", "Yeti",
-	"Gumbo", "Sprinkles", "Hubert", "Nugget", "Walnut"
+	"Aristotle", "Chanakya", "Cicero", "Confucius", "Mencius", "Plato", "Socrates",
+	"al-", "Dante", "Averroes", "Thomas","Ibn", "John of", "Maimonides", "Muhammad",
+	"William of", "Jeremy", "Edmund", "Benjamin", "Hugo", "Johann Gottfried von",
+	"Thomas", "Immanuel", "John", "Niccolo", "James", "John", "Thomas", "Montesquieu",
+	"Samuel von", "Adam", "Jean-Jacques", "Muhammad", "Hayk", "Mikhail", "Frederic",
+	"Samuel", "Juan", "Emile", "Friedrich", "Julius", "Rene", "William", "Emma",
+	"Georg", "Theodor", "Peter", "Muhammad", "Rose Wilder", "Gustave", "Vladimir",
+	"Gyorgy","Rosa", "Joseph de", "Herbert", "Charles", "Karl", "Adam",
+	"Thomas", "Pierre-Joseph", "Vinayak Damodar", "Joseph", "Oswald", "Lysander",
+	"Max", "Leo", "Leon", "Alexis de", "Mary Wollstonecraft", "Theodor Adorno",
+	"Tariq", "Louis", "Gabriel Almond", "Hannah Arendt", "Raymond Aron",
+	"Isaiah", "Muammar", "Che", "Ho Chi", "Hans-Hermann", "C. L. R.", "Ruhollah",
+	"Russell", "Antonio"
 ]
 
 const LAST_NAMES = [
-	"McSnortington", "Bumblefoot", "Von Waffle", "Garglebottom", "Crumplehorn",
-	"O'Noodle", "Pickleworth", "Splatfield", "Quacksworth", "Bonkington",
-	"Snugglesworth", "Fizzwhistle", "Dunkerton", "Wobblestein", "Crinklebine",
-	"Sploosh", "Gargleblast", "Munchington", "Doodlesworth", "Flapjackson",
-	"Stinkleberry", "Bumperton", "Snazzlebee", "Crumbcatcher", "Wigglesworth",
-	"Honkington", "Toodleson", "Blobsworth", "Noodlebottom", "Squishington",
-	"Farnsworth", "Yodelman", "Clumpington", "Sizzlewick", "Plopperson",
-	"Gigglesworth", "Mumbleton", "Frizzlebee", "Knucklehead", "Sploshington"
+	"Farabi", "Alighieri", "Aquinas", "Khaldun", "Salisbury",
+	"Ockham", "Bentham", "Burke", "Franklin", "Grotius",
+	"Herder", "Hobbes", "Kant", "Locke", "Machiavelli",
+	"Madison", "Milton", "More", "Pufendorf", "Smith",
+	"Rousseau", "Asad", "Asatryan", "Bakunin", "Bastiat",
+	"Coleridge", "Cortes", "Durkheim", "Taylor", "Donoso",
+	"Engels", "Evola", "Hayek", "Guenon", "Godwin",
+	"Goldman", "Friedrich Hegel", "Wilhelm", "Herzl", "Kropotkin", "Iqbal",
+	"Lane", "Le Bon", "Lenin", "Lukacs", "Luxemburg", "Maistre",
+	"Marcuse", "Maurras", "Marx", "Stuart Mill", "Paine", "Proudhon",
+	"Savarkar", "Muller", "Schumpeter", "Spengler", "Spooner", "Stirner",
+	"Strauss", "Trotsky", "Tocqueville", "Weber", "Ali", "Althusser",
+	"Berlin", "Minh", "Gaddafi", "Guevara", "Hoppe", "James",
+	"Khomeini", "Kirk", "Negri"
 ]
 
 func generate_name() -> String:

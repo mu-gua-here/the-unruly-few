@@ -134,7 +134,8 @@ func _physics_process(delta: float) -> void:
 	if energy > 0.0 and not collapsed and not is_resting:
 		if Input.is_action_just_pressed("player_jump") and not in_fluid and (is_on_floor() or bounce_active):
 			velocity.y = JUMP_HEIGHT * vitality_mult * 0.5 * (2 - int(_holding_log()))
-			energy -= jump_energy
+			if not Globals.dev_mode:
+				energy -= jump_energy
 			bounce_active = false
 			just_jumped = true
 			_jumping = true
@@ -190,7 +191,15 @@ func _physics_process(delta: float) -> void:
 	if is_resting:
 		sleeping_in_shelter = builder != null and builder.is_near_shelter(global_position)
 	is_active = input_dir != Vector2.ZERO or in_fluid or is_working() # awake and doing nothing recharges energy slowly (Carrier.idle_recharge)
-	_tick_vitals(delta) # hunger burns, healing costs hunger, starving / exhaustion hurt, resting recharges energy (carrier.gd)
+	if Globals.dev_mode:
+		if health < max_health:
+			health = max_health
+		if hunger < max_hunger:
+			hunger = max_hunger
+		if energy < max_energy:
+			energy = max_energy
+	else:
+		_tick_vitals(delta) # hunger burns, healing costs hunger, starving / exhaustion hurt, resting recharges energy (carrier.gd)
 	
 	if in_fluid:
 		# Scaled by vertical/horizontal drag so top swim speed is unchanged now that vertical drag is weaker.
@@ -214,7 +223,8 @@ func _physics_process(delta: float) -> void:
 	if invuln_timer > 0.0:
 		invuln_timer -= delta
 	
-	_check_out_of_world() # falling out of the world kills, see carrier.gd
+	if not Globals.dev_mode:
+		_check_out_of_world() # falling out of the world kills, see carrier.gd
 	
 	_update_gathering(delta)
 	_update_building_task(delta)
@@ -292,7 +302,7 @@ func _nearest_attackable() -> Node3D:
 
 # Called by attackers (e.g. angry citizens). Ignored while invulnerable.
 func take_damage(amount: float, source_position: Vector3 = global_position, knockback_force: float = 4.0) -> void:
-	if invuln_timer > 0.0:
+	if Globals.dev_mode or invuln_timer > 0.0:
 		return
 	invuln_timer = invuln_time
 	if not collapsed:
@@ -661,6 +671,7 @@ func _auto_drop_in_stockpile() -> void:
 	_last_zone = zone
 	if not entered or collapsed or is_resting:
 		return
+	var dropped: Array[ResourceProp] = []
 	for i in range(_held_props.size() - 1, -1, -1):
 		var held_prop := _held_props[i] as ResourceProp
 		if not is_instance_valid(held_prop):
@@ -669,7 +680,9 @@ func _auto_drop_in_stockpile() -> void:
 		if resource_type == "" or builder.zone_for_resource(resource_type) != zone or builder.is_stockpile_full(resource_type):
 			continue
 		_held_props.remove_at(i)
-		held_prop.drop_into_stockpile()
+		dropped.append(held_prop)
+	if not dropped.is_empty():
+		builder.drop_props_into_stockpile(dropped)
 
 func _auto_deliver_to_site() -> void:
 	if collapsed or is_resting or _held_props.is_empty() or builder == null:
@@ -1040,7 +1053,8 @@ func _update_gathering(delta: float) -> void:
 		return
 	
 	var structure: Structure = builder.structures[structure_index]
-	energy -= structure.energy_required * delta
+	if not Globals.dev_mode:
+		energy -= structure.energy_required * delta
 	
 	var result: Dictionary = builder.add_chop_progress(gather_target_id, delta / structure.gather_time)
 	if result.get("completed", false):
@@ -1058,7 +1072,8 @@ func _update_demolishing(delta: float) -> void:
 	if _flat_distance_to(builder.get_demolish_position(demolish_target_id)) > Builder.PLAYER_WORK_REACH:
 		demolish_target_id = NO_ID # wandered off
 		return
-	energy -= delta # same energy cost as any other labour
+	if not Globals.dev_mode:
+		energy -= delta # same energy cost as any other labour
 	if builder.add_demolish_progress(demolish_target_id, delta / builder.get_demolish_time(demolish_target_id)):
 		demolish_target_id = NO_ID
 
@@ -1090,7 +1105,8 @@ func _update_building_task(delta: float) -> void:
 		return # no labour, so no energy cost either
 	if _flat_distance_to(site.position) <= BUILD_MATERIAL_DELIVERY_REACH:
 		_try_deliver_build_material(build_target_id)
-	energy -= builder.structures[site.structure_index].build_energy_required * delta
+	if not Globals.dev_mode:
+		energy -= builder.structures[site.structure_index].build_energy_required * delta
 
 const BUILD_MATERIAL_DELIVERY_REACH := Builder.SITE_DELIVERY_REACH
 

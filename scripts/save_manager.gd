@@ -25,6 +25,7 @@ const MAX_ZONE_CELLS := 500000
 const MAX_COORD := 10000.0 # nothing real sits further than this from the origin
 const MAX_PROP_AMOUNT := 1000
 const MAX_TYPE_NAME_LENGTH := 32
+const CHECKSUM_SALT := "unruly-few-save-v1-9f3a7c2e"
 
 ## Survives reload_current_scene(): tells the fresh scene to apply the save once the Builder has started up
 static var _load_pending := false
@@ -92,6 +93,7 @@ func save_on_exit() -> void:
 			data.prop_positions.append(prop.global_position)
 			data.prop_rotations.append(prop.global_rotation)
 			data.prop_amounts.append(int(prop.get_meta("amount", 1)))
+	data.checksum = _compute_checksum(data)
 	var err := ResourceSaver.save(data, TEMP_PATH)
 	if err != OK or not _file_has_content(TEMP_PATH):
 		DirAccess.remove_absolute(TEMP_PATH)
@@ -172,6 +174,7 @@ func save_game() -> void:
 	if await _step(0.9, "Writing file..."):
 		_end()
 		return
+	data.checksum = _compute_checksum(data)
 	# The write itself is one blocking call: the label above is already on screen when it starts
 	var err := ResourceSaver.save(data, TEMP_PATH)
 	if err == OK and not _file_has_content(TEMP_PATH):
@@ -231,6 +234,8 @@ func _capture_buildings(b: Builder, data: SaveData) -> void:
 func _capture_gatherables(b: Builder, data: SaveData) -> void:
 	for object_name in b.felled_objects:
 		data.felled_object_names.append(object_name)
+	for object_name in b.cleared_stumps:
+		data.cleared_stump_names.append(object_name)
 	for node in get_tree().get_nodes_in_group("fruit_bush"):
 		var bush := node as FruitBush
 		if bush == null or bush.is_queued_for_deletion():
@@ -303,7 +308,7 @@ func _read_save() -> SaveData:
 			push_warning("SaveManager: %s failed safety check, skipping it." % path)
 			continue
 		var data := ResourceLoader.load(path, "Resource", ResourceLoader.CACHE_MODE_IGNORE) as SaveData
-		if data != null and _is_sane(data):
+		if data != null and _is_sane(data) and _verify_checksum(data):
 			return _migrate(data)
 		push_warning("SaveManager: %s is damaged, trying the next save." % path)
 	return null
@@ -343,10 +348,69 @@ func _is_sane(d: SaveData) -> bool:
 	if p > MAX_PROPS or d.prop_positions.size() != p or d.prop_rotations.size() != p or d.prop_amounts.size() != p:
 		return false
 	var f := d.fruit_bush_names.size()
-	if d.felled_object_names.size() > MAX_GATHERABLES or f > MAX_GATHERABLES or d.fruit_bush_fruits_left.size() != f:
+	if d.felled_object_names.size() > MAX_GATHERABLES or d.cleared_stump_names.size() > MAX_GATHERABLES or f > MAX_GATHERABLES or d.fruit_bush_fruits_left.size() != f:
 		return false
 	var z := d.zone_cells.size()
 	return z <= MAX_ZONE_CELLS and d.zone_names.size() == z
+
+static func _qs(s: String) -> String:
+	return "%d:%s" % [s.length(), s]
+
+static func _qf(v: float) -> String:
+	if not is_finite(v):
+		return "nan"
+	return str(roundi(clampf(v, -100000.0, 100000.0) * 10000.0))
+
+static func _qv(v: Vector3) -> String:
+	return "%s,%s,%s" % [_qf(v.x), _qf(v.y), _qf(v.z)]
+
+static func _compute_checksum(d: SaveData) -> String:
+	var parts: PackedStringArray = [
+		str(d.save_version),
+		str(d.saved_unix_time),
+		_qs(d.build_version),
+		_qf(d.time_of_day),
+		"1" if d.zones_saved else "0",
+		"1" if d.innovation_saved else "0",
+		_qf(d.insight),
+		_qs(d.researching_id),
+	]
+	parts.append(str(d.structure_names.size()))
+	for i in d.structure_names.size():
+		parts.append(_qs(d.structure_names[i]))
+		parts.append(_qv(d.structure_positions[i]))
+		parts.append(_qf(d.structure_yaws[i]))
+	parts.append(str(d.zone_cells.size()))
+	for i in d.zone_cells.size():
+		parts.append(_qv(d.zone_cells[i]))
+		parts.append(_qs(d.zone_names[i]))
+	parts.append(str(d.known_discoveries.size()))
+	for id in d.known_discoveries:
+		parts.append(_qs(id))
+	parts.append(str(d.prop_types.size()))
+	for i in d.prop_types.size():
+		parts.append(_qs(d.prop_types[i]))
+		parts.append(_qv(d.prop_positions[i]))
+		parts.append(_qv(d.prop_rotations[i]))
+		parts.append(str(d.prop_amounts[i]))
+	parts.append(str(d.felled_object_names.size()))
+	for _name in d.felled_object_names:
+		parts.append(_qs(_name))
+	parts.append(str(d.cleared_stump_names.size()))
+	for _name in d.cleared_stump_names:
+		parts.append(_qs(_name))
+	parts.append(str(d.fruit_bush_names.size()))
+	for i in d.fruit_bush_names.size():
+		parts.append(_qs(d.fruit_bush_names[i]))
+		parts.append(str(d.fruit_bush_fruits_left[i]))
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(CHECKSUM_SALT.to_utf8_buffer())
+	ctx.update("|".join(parts).to_utf8_buffer())
+	return ctx.finish().hex_encode()
+
+static func _verify_checksum(d: SaveData) -> bool:
+	return not d.checksum.is_empty() and d.checksum == _compute_checksum(d)
 
 ## True for a finite vector that is not absurdly far from the origin (NaN/inf/huge values corrupt physics and the grid)
 static func _vec_ok(v: Vector3) -> bool:
@@ -441,6 +505,8 @@ func _apply_gatherables(b: Builder, data: SaveData) -> void:
 	for object_name in felled:
 		if ids_by_name.has(object_name):
 			b.remove_structure_instance(ids_by_name[object_name])
+	for stump_name in data.cleared_stump_names:
+		b.clear_stump_by_name(stump_name)
 
 	var fruits_by_name := {}
 	for i in data.fruit_bush_names.size():

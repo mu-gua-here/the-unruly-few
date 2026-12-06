@@ -5,20 +5,70 @@ class_name NoticeBoard
 ## (see Policy_System_Design: the editor is reached through an era-appropriate centrepiece in the settlement).
 ## Stand close and press E to read the notices (opens the PolicyEditor, which finds itself via the
 ## "policy_editor" group). `opened` fires whenever the editor is opened from here.
+##
+## The board is also where the rules REACH the citizens: a passed rule only binds a citizen once they have stood within
+## `hearing_radius` of the board (see PolicyEngine.announce), which is why the dawn / dusk gathering matters.
+## It shows what it needs with a beam of light: a steady glow when all is well, a bright call to action before the player's
+## first law, a warmer pulse while some citizens have not heard the latest rules, and a fierce one while an assembly is on.
 
 signal opened
 
 ## How close the player must stand (flat distance from the board's centre) to read the notices
 @export var reach := 3.5
+## How close a citizen must stand (flat distance) to read the notices and so learn the rules that were passed
+@export var hearing_radius := 7.0
+## Within this flat distance of the player the "N citizens haven't heard" line is shown over the board
+@export var status_range := 16.0
+
+const PROMPT_Y := 3.6
+const FADE_SPEED := 6.0
+const AWARENESS_INTERVAL := 0.5
+const COLOR_IDLE := Color(1.0, 0.82, 0.38)
+const COLOR_FIRST_RUN := Color(1.0, 0.88, 0.45)
+const COLOR_WAITING := Color(1.0, 0.62, 0.25)
+const COLOR_ASSEMBLY := Color(1.0, 0.38, 0.2)
 
 @onready var _hint: Label3D = $Hint
+@onready var _prompt_back: MeshInstance3D = get_node_or_null("PromptBack")
+@onready var _prompt_frame: MeshInstance3D = get_node_or_null("PromptFrame")
+@onready var _status: Label3D = get_node_or_null("Status")
+@onready var _beam: MeshInstance3D = get_node_or_null("Beam")
+@onready var _light: OmniLight3D = get_node_or_null("BeamLight")
+
+var _beam_material: ShaderMaterial = null
+var _beam_color := COLOR_IDLE
+var _beam_intensity := 0.5
+var _beam_pulse := 0.8
+var _light_energy := 0.5
+var _prompt_alpha := 0.0
+var _awareness_timer := 0.0
+var _uninformed := 0
+var _total := 0
 
 func _ready() -> void:
 	add_to_group("policy_board")
+	if _beam != null and _beam.mesh is PrimitiveMesh:
+		_beam_material = (_beam.mesh as PrimitiveMesh).material as ShaderMaterial
+	_hint.visible = false
+	if _prompt_back != null:
+		_prompt_back.visible = false
+	if _prompt_frame != null:
+		_prompt_frame.visible = false
+	if _status != null:
+		_status.visible = false
+	PolicyEngine.awareness_changed.connect(_refresh_awareness)
+	_refresh_awareness()
 
-## The "[E] Read the notices" hint floats over the board while the player is close enough to use it
-func _process(_delta: float) -> void:
-	_hint.visible = _player_in_reach() and not _editor_open()
+func _process(delta: float) -> void:
+	var near := _player_in_reach() and not _editor_open()
+	_prompt_alpha = move_toward(_prompt_alpha, 1.0 if near else 0.0, delta * FADE_SPEED)
+	_update_prompt()
+	_awareness_timer -= delta
+	if _awareness_timer <= 0.0:
+		_awareness_timer = AWARENESS_INTERVAL
+		_refresh_awareness()
+	_update_status()
+	_update_beam(delta)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked():
@@ -40,6 +90,17 @@ func open_policy_editor() -> void:
 	editor.open()
 	opened.emit()
 
+## Close enough to read the notices (what a citizen needs to learn the latest rules)
+func is_within_hearing(pos: Vector3) -> bool:
+	var offset: Vector3 = pos - global_position
+	return Vector2(offset.x, offset.z).length() <= hearing_radius
+
+## Where a citizen called to the board walks to: just in front of it (the board faces its local +Z)
+func reading_spot() -> Vector3:
+	var front := global_transform.basis.z
+	front.y = 0.0
+	return global_position + front.normalized() * 2.6
+
 func _editor_open() -> bool:
 	var editor = get_tree().get_first_node_in_group("policy_editor")
 	return editor != null and editor.is_open()
@@ -50,3 +111,91 @@ func _player_in_reach() -> bool:
 		return false
 	var offset: Vector3 = player.global_position - global_position
 	return Vector2(offset.x, offset.z).length() <= reach
+
+
+# --- The prompt, the status line and the beam --------------------------------------------------------------------
+
+func _place(node: Node3D, y: float) -> void:
+	if node != null:
+		node.position.y = y
+
+## "[E] Read the notices" on a little gold-framed plaque: fades in as the player walks up and bobs gently
+func _update_prompt() -> void:
+	var shown := _prompt_alpha > 0.01
+	_hint.visible = shown
+	if _prompt_back != null:
+		_prompt_back.visible = shown
+	if _prompt_frame != null:
+		_prompt_frame.visible = shown
+	if not shown:
+		return
+	var y := PROMPT_Y + sin(Time.get_ticks_msec() * 0.003) * 0.06
+	_place(_hint, y)
+	_place(_prompt_back, y)
+	_place(_prompt_frame, y)
+	_hint.modulate.a = _prompt_alpha
+	_hint.outline_modulate.a = _prompt_alpha
+	if _prompt_back != null:
+		_prompt_back.transparency = 1.0 - _prompt_alpha
+	if _prompt_frame != null:
+		_prompt_frame.transparency = 1.0 - _prompt_alpha
+
+func _refresh_awareness() -> void:
+	var counts := PolicyEngine.awareness()
+	_total = int(counts["total"])
+	_uninformed = _total - int(counts["informed"])
+
+func _assembly_on() -> bool:
+	return PolicyEngine.assembly_left > 0.0 and PolicyEngine.assembly_urgency != PolicyEngine.Urgency.ROUTINE
+
+## Over the board, while some citizens have not yet heard the latest rules
+func _update_status() -> void:
+	if _status == null:
+		return
+	var player = Globals.player
+	var near := false
+	if player != null:
+		var offset: Vector3 = player.global_position - global_position
+		near = Vector2(offset.x, offset.z).length() <= status_range
+	_status.visible = near and _uninformed > 0 and not _editor_open()
+	if not _status.visible:
+		return
+	if _assembly_on():
+		_status.text = "Assembly called: %d of %d still to arrive" % [_uninformed, _total]
+	else:
+		_status.text = "%d of %d citizens haven't read the notices" % [_uninformed, _total]
+
+## The beam eases towards what the board needs right now
+func _update_beam(delta: float) -> void:
+	if _beam_material == null:
+		return
+	var color := COLOR_IDLE
+	var intensity := 0.5
+	var pulse := 0.8
+	var light := 0.5
+	if _assembly_on():
+		color = COLOR_ASSEMBLY
+		intensity = 1.8
+		pulse = 4.0
+		light = 1.8
+	elif PolicyEngine.board_version == 0:
+		color = COLOR_FIRST_RUN # nothing passed yet: this is where the game starts
+		intensity = 1.3
+		pulse = 2.0
+		light = 1.3
+	elif _uninformed > 0:
+		color = COLOR_WAITING
+		intensity = 1.2
+		pulse = 2.5
+		light = 1.2
+	var k := 1.0 - exp(-delta * 4.0)
+	_beam_color = _beam_color.lerp(color, k)
+	_beam_intensity = lerpf(_beam_intensity, intensity, k)
+	_beam_pulse = lerpf(_beam_pulse, pulse, k)
+	_light_energy = lerpf(_light_energy, light, k)
+	_beam_material.set_shader_parameter("beam_color", _beam_color)
+	_beam_material.set_shader_parameter("intensity", _beam_intensity)
+	_beam_material.set_shader_parameter("pulse_speed", _beam_pulse)
+	if _light != null:
+		_light.light_energy = _light_energy
+		_light.light_color = _beam_color

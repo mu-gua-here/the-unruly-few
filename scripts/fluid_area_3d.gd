@@ -16,7 +16,7 @@ class_name FluidArea3D
 ## How far below sea level the trigger volume extends.
 @export var depth := 80.0
 ## Horizontal size of the trigger volume (square). Match the playable world.
-@export var extent := 500.0
+@export var extent := 1000.0
 ## Extra room above the highest possible wave so a body riding a crest never leaves the volume.
 @export var headroom := 2.0
 

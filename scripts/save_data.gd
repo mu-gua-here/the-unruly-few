@@ -40,5 +40,9 @@ const CURRENT_VERSION := 1
 
 # --- Gatherables in the authored world ---
 @export var felled_object_names := PackedStringArray() # static tree/bush node names
+@export var cleared_stump_names := PackedStringArray() # felled hand-placed trees whose stumps were cleared
 @export var fruit_bush_names := PackedStringArray() # bushes with fewer fruits than their full count
 @export var fruit_bush_fruits_left := PackedInt32Array() # parallel to fruit_bush_names
+
+# --- Integrity check ---
+@export var checksum := ""

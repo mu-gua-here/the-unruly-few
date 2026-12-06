@@ -14,3 +14,4 @@ extends Node
 @export_range(0.0, 0.4) var stubbornness: float = randf_range(0.0, 0.35) # how likely they are to refuse orders on their own
 @export var housing_satisfaction: float = 50.0 # 50 = neutral (no home assigned yet); a home raises it towards 100
 @export var approval: float = 50.0 # what they think of whoever runs the settlement (0-100); follows happiness slowly
+@export var known_policy_version: int = 0 # the newest version of the rule book they have heard of (see PolicyEngine.announce); learned at the notice board

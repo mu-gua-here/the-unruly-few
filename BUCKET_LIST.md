@@ -12,8 +12,6 @@ Major things that have yet to be added to the game
 ### HIGH PRIORITY
 
 1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
-2. More tile types with unique attributes (e.g. farmable land)
-3. Policy-defined zones: a zone is itself a policy (named; tiles chosen by hand or by conditions on per-tile stats), used by other policies. Replaces the removed Z paint mode. Needs per-tile stats.
 
 ### MID PRIORITY
 
@@ -21,7 +19,7 @@ Major things that have yet to be added to the game
 
 ### LOW PRIORITY
 
-1. Set up networking server before pushing to itch
+1. Set up networking server before pushing to itch (might need to rent server)
 2. Hotbar fade when inactive (the bar itself is done: 10 rounded slots, scenes/ui/inventory_bar.tscn)
 
 ## BUGS
@@ -56,6 +54,22 @@ Structural problems that prevent dev from adding new features
 
 1.
 
+## PERFORMANCE
+
+Performance issues that hinder players from enjoying the game smoothly
+
+### HIGH PRIORITY
+
+1. Current build still is performance-wise not viable, root cause(s) still unknown
+
+### MID PRIORITY
+
+1.
+
+### LOW PRIORITY
+
+1.
+
 ## IMPROVEMENTS
 
 Quality-of-life additions, gameplay, minor issues and aesthetic improvements
@@ -66,7 +80,8 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### MID PRIORITY
 
-1.
+1. Policy awareness polish: marker over citizens who haven't heard the latest rules, an "Informed" column in the Data Hub, citizens visibly read the board when they arrive
+2. Tune the assembly: EMERGENCY only costs lost work for now (consider a happiness/approval cost), plus `NoticeBoard.hearing_radius` and the 90 s assembly length
 
 ### LOW PRIORITY
 
@@ -76,8 +91,7 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### HIGH PRIORITY
 
-1. Fix up `CREDITS.md` properly
-2. Design a proper logo for the game: Circular shape, player w/ citizens in foreground and dramatised sunrise in background
+1. Design a proper logo for the game: Circular shape, player w/ citizens in foreground and dramatised sunrise in background
 
 ### MID PRIORITY
 

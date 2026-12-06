@@ -14,7 +14,7 @@ config/name="The Unruly Few"
 config/description="Manage your people well, and be careful not to anger them too much. Learn the dynamics of power as you balance the needs of your citizens with political support. At the same time, advance through different stages of civilisation, from tribal, to medieval and finally the modern stage.
 
 How you lead your people is up to you."
-config/version="0.3.0"
+config/version="0.4.0"
 run/main_scene="uid://vgwrcfy1qawf"
 config/features=PackedStringArray("4.7", "Forward Plus")
 boot_splash/bg_color=Color(0, 0, 0, 1)

@@ -3,17 +3,17 @@ extends HBoxContainer
 ## The "Zones" category of the policy editor (scenes/ui/zone_policy_tab.tscn). A zone is a named policy: a name, an outline colour and
 ## the set of tiles it covers. The other policies use zones by name (e.g. "standing in <zone>").
 ## Tiles are chosen two ways: by hand (the editor closes and the player clicks tiles in the world, see Builder.begin_zone_edit),
-## or by conditions on the fixed properties of each tile type (TileInfo), checked ONCE when "Apply to the map" is pressed.
+## or by condition groups on the fixed properties of each tile type (TileInfo), checked ONCE when "Apply to the map" is pressed.
 ## Unlike rules there is no draft or PASS step: everything here takes effect at once.
 
 ## Asks the policy editor to close so the player can pick this zone's tiles in the world
 signal pick_requested(zone: int)
 
 const PALETTE := [Color("e8c547"), Color("7cc6fe"), Color("ef7674"), Color("8bd17c"), Color("c792ea"), Color("ffa552"), Color("4ecdc4"), Color("f78fb3")]
-const TYPE_PROPERTY := "type" # the first thing a condition can look at; the others are TileInfo.PROPERTIES
-const TYPE_OPS := ["is", "is not"]
-const NUMBER_OPS := ["at least", "more than", "at most", "less than"]
 const EPSILON := 0.001
+
+@export var group_row_scene: PackedScene
+@export var clause_row_scene: PackedScene
 
 @onready var _list: ItemList = %ZoneList
 @onready var _new_button: Button = %NewButton
@@ -27,10 +27,9 @@ const EPSILON := 0.001
 @onready var _pick_button: Button = %PickButton
 @onready var _clear_button: Button = %ClearButton
 @onready var _condition_header: Label = %ConditionHeader
-@onready var _match_mode: OptionButton = %MatchMode
 @onready var _condition_holder: VBoxContainer = %ConditionHolder
-@onready var _add_condition_button: Button = %AddConditionButton
 @onready var _apply_button: Button = %ApplyButton
+@onready var _override_check: CheckBox = %OverrideExistingCheck
 @onready var _apply_note: Label = %ApplyNote
 
 var _zone_ids: Array[int] = [] # the zone behind each list entry
@@ -38,7 +37,8 @@ var _selected: int = ZoneMap.Type.NONE
 var _loading := false # true while the form is filled from the zone, so that doesn't write back into it
 var _active := false # the tab is showing (the selected zone's outline marches only then)
 var _connected_to: ZoneMap = null
-var _rows: Array[Dictionary] = [] # the condition rows: {row, prop, op, type, number} (the widgets)
+var _root_group: PolicyGroupRow = null
+var _zone_conditions: Dictionary = {} # zone type -> Condition, remembered while the session is open
 
 
 func _ready() -> void:
@@ -48,9 +48,7 @@ func _ready() -> void:
 	PolicyCatalog.tint(_name_edit, PolicyCatalog.COLOR_NAME)
 	PolicyCatalog.tint(_new_button, PolicyCatalog.COLOR_GOOD)
 	PolicyCatalog.tint(_delete_button, PolicyCatalog.COLOR_NO)
-	PolicyCatalog.tint(_add_condition_button, PolicyCatalog.COLOR_ACTION)
-	_match_mode.add_item("ALL of these")
-	_match_mode.add_item("ANY of these")
+	PolicyCatalog.tint(_apply_button, PolicyCatalog.COLOR_ACTION)
 
 	_list.item_selected.connect(_on_zone_selected)
 	_new_button.pressed.connect(_on_new_pressed)
@@ -59,7 +57,6 @@ func _ready() -> void:
 	_color_button.color_changed.connect(_on_color_changed)
 	_pick_button.pressed.connect(func() -> void: pick_requested.emit(_selected))
 	_clear_button.pressed.connect(_on_clear_pressed)
-	_add_condition_button.pressed.connect(_add_condition_row)
 	_apply_button.pressed.connect(_on_apply_pressed)
 
 
@@ -72,6 +69,7 @@ func set_active(on: bool) -> void:
 	if on == _active:
 		if on:
 			_refresh_list()
+			_update_tile_count()
 		return
 	_active = on
 	if on:
@@ -155,6 +153,7 @@ func _load_form() -> void:
 	var valid := builder != null and ZoneMap.is_valid(_selected) and _selected != ZoneMap.Type.NONE
 	_form.visible = valid
 	_delete_button.disabled = not valid or not ZoneMap.is_custom(_selected)
+	_clear_conditions()
 	if not valid:
 		return
 	_loading = true
@@ -162,8 +161,37 @@ func _load_form() -> void:
 	_name_edit.editable = ZoneMap.is_custom(_selected)
 	_color_button.color = ZoneMap.color(_selected)
 	_default_note.visible = not ZoneMap.is_custom(_selected)
+
+	if group_row_scene != null and clause_row_scene != null:
+		_root_group = group_row_scene.instantiate()
+		_condition_holder.add_child(_root_group)
+		var saved_cond: Condition = _zone_conditions.get(_selected)
+		_root_group.setup(
+			saved_cond,
+			0,
+			group_row_scene,
+			clause_row_scene,
+			false,
+			func() -> Condition: return Condition.leaf(ZoneClauseRow.TYPE_FIELD, "==", "grass"),
+			"No conditions here: add a condition or group below."
+		)
+		_root_group.changed.connect(_on_condition_changed)
+
 	_loading = false
 	_update_tile_count()
+
+
+func _clear_conditions() -> void:
+	if _root_group != null:
+		_condition_holder.remove_child(_root_group)
+		_root_group.queue_free()
+		_root_group = null
+
+
+func _on_condition_changed() -> void:
+	if _loading or _root_group == null or _selected == ZoneMap.Type.NONE:
+		return
+	_zone_conditions[_selected] = _root_group.to_condition()
 
 
 func _update_tile_count() -> void:
@@ -198,6 +226,7 @@ func _on_delete_pressed() -> void:
 		builder.end_zone_edit()
 	_set_marching(false)
 	_selected = ZoneMap.Type.NONE
+	_zone_conditions.erase(gone)
 	builder.zones.remove_zone(gone)
 	_refresh_list()
 	if not _zone_ids.is_empty():
@@ -230,102 +259,63 @@ func _on_clear_pressed() -> void:
 
 # --- Choosing tiles by condition ---------------------------------------------------------------------------------
 
-func _add_condition_row() -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var prop := OptionButton.new()
-	prop.add_item("Tile type")
-	for property in TileInfo.LABELS:
-		prop.add_item(TileInfo.label(property))
-	var op := OptionButton.new()
-	var type_pick := OptionButton.new()
-	for type in TileInfo.TYPES:
-		type_pick.add_item(String(type).capitalize())
-	var number := SpinBox.new()
-	number.min_value = 0.0
-	number.max_value = 1.0
-	number.step = 0.05
-	number.value = 0.5
-	var remove := Button.new()
-	remove.text = "X"
-	for control in [prop, op, type_pick, remove]:
-		control.add_theme_font_size_override("font_size", 20)
-	number.get_line_edit().add_theme_font_size_override("font_size", 20)
-	PolicyCatalog.tint(remove, PolicyCatalog.COLOR_NO)
-	for control in [prop, op, type_pick, number, remove]:
-		row.add_child(control)
-
-	var data := {"row": row, "prop": prop, "op": op, "type": type_pick, "number": number}
-	_rows.append(data)
-	prop.item_selected.connect(func(_i: int) -> void: _sync_row(data))
-	remove.pressed.connect(func() -> void:
-		_rows.erase(data)
-		row.queue_free())
-	_condition_holder.add_child(row)
-	_sync_row(data)
-
-
-# What a row offers depends on what it looks at: a tile type ("is grass") or a 0..1 property ("at least 0.5")
-func _sync_row(data: Dictionary) -> void:
-	var is_type: bool = data["prop"].selected == 0
-	var op: OptionButton = data["op"]
-	op.clear()
-	for text in (TYPE_OPS if is_type else NUMBER_OPS):
-		op.add_item(text)
-	op.select(0)
-	data["type"].visible = is_type
-	data["number"].visible = not is_type
-
-
 func _on_apply_pressed() -> void:
 	var builder := _builder()
-	if builder == null or _selected == ZoneMap.Type.NONE:
+	if builder == null or _selected == ZoneMap.Type.NONE or _root_group == null:
 		return
-	if _rows.is_empty():
+	var cond := _root_group.to_condition()
+	if cond == null:
 		_apply_note.text = "Add at least one condition first."
 		return
-	var count := builder.apply_zone_by_tiles(_selected, _make_matcher())
+	var count := builder.apply_zone_by_tiles(_selected, _make_matcher(cond), _override_check.button_pressed)
 	_apply_note.text = "%s now covers %d tile%s." % [ZoneMap.label(_selected), count, "" if count == 1 else "s"]
 	_update_tile_count()
 	_refresh_list()
 
 
-# The rows as plain values, so the check doesn't depend on widgets that may change or vanish while it runs
-func _make_matcher() -> Callable:
-	var clauses: Array[Dictionary] = []
-	for data in _rows:
-		var property: String = TYPE_PROPERTY
-		if data["prop"].selected > 0:
-			property = TileInfo.LABELS[data["prop"].selected - 1]
-		clauses.append({
-			"property": property,
-			"op": data["op"].selected,
-			"type": data["type"].get_item_text(data["type"].selected).to_lower(),
-			"value": data["number"].value,
-		})
-	var any_of: bool = _match_mode.selected == 1
+func _make_matcher(cond: Condition) -> Callable:
 	return func(tile_type: String) -> bool:
-		for clause in clauses:
-			var ok := _clause_passes(clause, tile_type)
-			if any_of and ok:
-				return true
-			if not any_of and not ok:
-				return false
-		return not any_of
+		return _eval_condition(cond, tile_type)
 
 
-static func _clause_passes(clause: Dictionary, tile_type: String) -> bool:
-	if clause["property"] == TYPE_PROPERTY:
-		var same: bool = tile_type == clause["type"]
-		return same if clause["op"] == 0 else not same
-	var value := TileInfo.get_property(tile_type, clause["property"])
-	var limit: float = clause["value"]
-	match int(clause["op"]):
-		0:
+static func _eval_condition(c: Condition, tile_type: String) -> bool:
+	if c == null:
+		return true
+	match c.kind:
+		Condition.Kind.LEAF:
+			return _eval_leaf(c, tile_type)
+		Condition.Kind.NOT:
+			return not _eval_condition(c.children[0], tile_type) if not c.children.is_empty() else false
+		Condition.Kind.AND:
+			for child in c.children:
+				if not _eval_condition(child, tile_type):
+					return false
+			return true
+		Condition.Kind.OR:
+			for child in c.children:
+				if _eval_condition(child, tile_type):
+					return true
+			return false
+	return false
+
+
+static func _eval_leaf(c: Condition, tile_type: String) -> bool:
+	if c.field == ZoneClauseRow.TYPE_FIELD:
+		var same: bool = tile_type == str(c.value)
+		return not same if c.op == "!=" else same
+	var value := TileInfo.get_property(tile_type, c.field)
+	var limit := float(c.value)
+	match c.op:
+		">=":
 			return value >= limit - EPSILON
-		1:
+		">":
 			return value > limit + EPSILON
-		2:
+		"<=":
 			return value <= limit + EPSILON
-		_:
+		"<":
 			return value < limit - EPSILON
+		"==":
+			return absf(value - limit) <= EPSILON
+		"!=":
+			return absf(value - limit) > EPSILON
+	return false

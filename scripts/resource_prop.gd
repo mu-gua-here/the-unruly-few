@@ -221,9 +221,18 @@ func _land_on_pile() -> void:
 	# Stays frozen: a piled prop is a solid static block, with no simulation and no contact reporting (see _leave_pile)
 	_set_contact_monitoring(false)
 	_arrived = true
+	var popup_amount := int(get_meta("pile_popup_amount", -1))
+	if has_meta("pile_popup_amount"):
+		remove_meta("pile_popup_amount")
+	if popup_amount != 0:
+		var owning_builder = get_meta("builder", null)
+		if owning_builder != null and owning_builder.has_method("on_prop_collected"):
+			owning_builder.on_prop_collected(self, popup_amount)
 
 # Gives up this prop's slot on the pile (grabbed, used up). A prop still flying to its slot gets its collision back.
 func _leave_pile() -> void:
+	if has_meta("pile_popup_amount"):
+		remove_meta("pile_popup_amount")
 	if not in_pile:
 		return
 	if _tween != null and _tween.is_valid():
