@@ -51,7 +51,7 @@ func _build() -> void:
 	for activity in PolicyCatalog.ACTIVITY_LABELS:
 		var text: String = PolicyCatalog.ACTIVITY_LABELS[activity]
 		_activity_option.add_item(text.substr(0, 1).to_upper() + text.substr(1), activity)
-	for type in ZoneMap.BRUSHES:
+	for type in ZoneMap.zone_types():
 		if type != ZoneMap.Type.NONE:
 			_zone_option.add_item(ZoneMap.label(type))
 			_zones.append(type)

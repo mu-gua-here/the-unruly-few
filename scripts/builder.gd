@@ -54,7 +54,7 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 ## right for a Structures map that sits on top of a separate ground map).
 @export var ground_item_name := ""
 ## MeshLibrary item (in the GROUND map's library) shown under a structure while it is being built.
-@export var construction_item_name := "construction-tile"
+@export var construction_item_name := "dirt"
 ## Physics layers that count as GROUND for mouse picking (the GridMap's collision layer).
 ## Characters and resource props are excluded on top of this automatically.
 @export_flags_3d_physics var ground_collision_mask := 1
@@ -64,8 +64,8 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 ## Only pick_object_at() sees it, so it never affects the build cursor, movement or the camera.
 @export_flags_3d_physics var object_pick_layer := 16
 @export_group("Zones")
-## What the tiles are designated as (stockpiles, gathering areas...) is data on the tiles (ZoneMap), painted in zone mode
-## (B, then Z). This GridMap ("Zones" in main.tscn) only DRAWS it: its MeshLibrary has one flat item per zone
+## What the tiles are designated as (stockpiles, gathering areas...) is data on the tiles (ZoneMap). Zone painting by key is gone:
+## zones are meant to come from policies. This GridMap ("Zones" in main.tscn) only DRAWS it: its MeshLibrary has one flat item per zone
 ## (structures/zone-tiles.tres). Line it up with the Structures GridMap by hand in the editor (position, cell size,
 ## cell scale): the game uses its transform as it is. Tiles painted on it in the editor are the starting zones.
 @export var zone_overlay: GridMap
@@ -137,6 +137,7 @@ var buildings: Dictionary = {} # id (String) -> BuildingInstance, for placed HOU
 var construction_sites: Dictionary = {} # id (String) -> ConstructionSite, for structures still being built
 var _site_cells: Dictionary = {} # Vector3i -> site id
 var zones := ZoneMap.new() # what every tile is designated as (stockpile, gathering...), see zone_map.gd
+var zone_outlines: ZoneOutlines # draws every zone as a coloured outline with a black edge (replaces the painted Zones tiles)
 var _cell_piles: Dictionary = {} # zone tile (Vector3i) -> Array of the props holding a slot on its pile, index = slot (null = a gap)
 var _zone_floor: Dictionary = {} # zone tile (Vector3i) -> ground height under it, cached once the ground collision answers
 var construction_visuals: Dictionary = {} # id (String) -> {"bar": ProgressIndicator3D, "cell": Vector3i, "prev_item": int, "prev_orientation": int}
@@ -191,18 +192,15 @@ var _stump_nodes: Dictionary = {} # tree node name -> its stump, on every peer (
 var plane: Plane # Used for raycasting mouse
 
 # Modes: normal movement mode <-> BUILD mode (B: the cursor is out). Command+B switches to DELETE mode (click-and-hold a
-# building to take it apart, nothing is placed). B returns from delete/zone mode to building, then leaves build mode.
+# building to take it apart, nothing is placed). B returns from delete mode to building, then leaves build mode.
 var build_mode: bool = false  # true = interact mode (cursor out: building, or deleting when delete_mode is on)
 var delete_mode: bool = false # only while build_mode: clicking a building takes it apart (see Player._try_start_work)
-var zone_mode: bool = false # only while build_mode: click/drag paints tiles with zone_brush (Z from play or interact mode; B or Z leaves)
-var _zone_from_play := false # zone mode was opened with Z straight from play (not from interact mode): leaving it goes back to play
-var zone_brush: int = ZoneMap.Type.LOG_STOCKPILE # the zone the paint brush lays down (ZoneMap.Type.NONE rubs zones out)
-var _zone_last_cell: Variant = null # the tile the brush last painted this stroke (null = no stroke going)
 
 const DELETE_MODE_HINT := "DEMOLISH MODE - click and hold a building to take it apart\n[B] back to building"
 const NO_ID := ""
-const DEMOLISH_REACH := 2.0 # fallback: how far (flat) from a click a structure/site may be and still be found
 const BUILD_RANGE_CELLS := 5 # how many grid cells from the player a structure may be placed
+const MAX_PLANTED_OBJECTS := 5000 # hard cap on free-standing planted objects (trees) to prevent unbounded growth
+const MAX_BUILD_COORD := 10000.0
 const PICK_RADIUS := 5.0 # how far (flat) a mouse pick may land from a structure/site and still select it
 const PICK_RAY_LENGTH := 500.0 # must reach well past the camera's furthest zoom, or clicks on anything far from the camera miss
 const GROUND_RAY_TOP := 200.0 # ground-height probes fall from here...
@@ -214,7 +212,6 @@ var _last_info_text := ""
 var build_hint_timer: float = 0.0
 const BUILD_HINT_DURATION := 3.0 # seconds a build hint stays visible
 
-var _id_counter := 0
 var _citizen_counter := 0
 var _prop_counter := 0
 var _planted_counter := 0
@@ -497,9 +494,25 @@ func _ground_height_or_nan(pos: Vector3) -> float:
 func ground_height_at(pos: Vector3) -> float:
 	return _ground_height_or_nan(pos)
 
+# The base tile type ("grass", "dirt", "stone", "sand", see TileInfo) under a world position; "" where there is no ground tile.
+# Looks at the Base GridMap cell holding the position, then the one below it (a position resting on a tile's surface).
+func tile_type_at(pos: Vector3) -> String:
+	if ground == null or ground.mesh_library == null:
+		return ""
+	var cell := ground.local_to_map(ground.to_local(pos))
+	for c in [cell, cell + Vector3i.DOWN]:
+		var item := ground.get_cell_item(c)
+		if item != GridMap.INVALID_CELL_ITEM:
+			return TileInfo.type_of(ground.mesh_library.get_item_name(item))
+	return ""
+
+# One of the fixed tile properties (TileInfo.ARABILITY / SOLIDITY / CALMNESS, 0..1) of the tile under a world position
+func tile_property_at(pos: Vector3, property: String) -> float:
+	return TileInfo.get_property(tile_type_at(pos), property)
+
 # --- Zones: what each tile is designated as ---------------------------------------------------------------------
-# Stockpiles, gathering areas and so on are DATA on the tiles (ZoneMap), painted in zone mode (B, then Z). The Zones
-# GridMap in main.tscn only draws it. Nothing is snapped to a block or sized by hand: a zone is the tiles you painted.
+# Stockpiles, gathering areas and so on are DATA on the tiles (ZoneMap). Until policies define zones, only the tiles placed on the
+# Zones GridMap in main.tscn exist. That GridMap only draws it. Nothing is snapped to a block or sized by hand: a zone is its tiles.
 
 func _setup_zones() -> void:
 	# The Zones GridMap's position, cell size and cell scale are set by hand in the editor, so it looks in the game exactly
@@ -516,14 +529,20 @@ func _setup_zones() -> void:
 			var type := ZoneMap.type_from_item(item_name)
 			if type != ZoneMap.Type.NONE:
 				zones.set_type(cell, type)
+		# The tiles themselves are no longer drawn: each zone is shown as an outline along its bounds instead
+		zone_overlay.visible = false
+	zone_outlines = ZoneOutlines.new()
+	zone_outlines.name = "ZoneOutlines"
+	add_child(zone_outlines)
+	zone_outlines.setup(self, zones, zone_overlay if zone_overlay != null else world)
 
-# Draws a tile's zone on the overlay; a stockpile tile that stops being one lets its pile go (loose physics props again)
-func _on_zone_cell_changed(cell: Vector3i, old_type: int, new_type: int) -> void:
-	if zone_overlay != null and zone_overlay.mesh_library != null:
-		var item := GridMap.INVALID_CELL_ITEM
-		if new_type != ZoneMap.Type.NONE:
-			item = zone_overlay.mesh_library.find_item_by_name(ZoneMap.item_name(new_type))
-		zone_overlay.set_cell_item(cell, item)
+# The zone's outline turns into marching dashes while the player is editing that zone (false = solid again)
+func set_zone_editing(type: int, on: bool) -> void:
+	if zone_outlines != null:
+		zone_outlines.set_editing(type, on)
+
+# A tile that stops being a stockpile lets its pile go (loose physics props again)
+func _on_zone_cell_changed(cell: Vector3i, old_type: int, _new_type: int) -> void:
 	if old_type == ZoneMap.Type.LOG_STOCKPILE or old_type == ZoneMap.Type.FOOD_STOCKPILE or old_type == ZoneMap.Type.HAY_STOCKPILE:
 		_release_cell_pile(cell)
 
@@ -661,32 +680,43 @@ func restore_zones(cells: PackedVector3Array, names: PackedStringArray) -> void:
 			plain.append_array(zones.cells_of(type))
 			_net("zones", [plain, type]) # tells connected clients what the loaded world looks like
 
-# --- Zone mode (B, then Z): paint tiles with a brush ---------------------------------------------------------------
+# --- Zone tiles: chosen by condition or picked by hand (both start from the Zones tab of the policy editor) ----------------
 
-func _set_zone_mode(on: bool) -> void:
-	if zone_mode == on:
+var zone_edit_type: int = ZoneMap.Type.NONE # the zone whose tiles are being picked by hand right now; NONE = not picking
+var zone_edit_erase := false # the brush takes tiles away from that zone instead of adding them
+var _zone_last_cell: Variant = null # the tile the brush last touched this stroke (null = no stroke going)
+var _zone_edit_prev_build_mode := false
+
+# Hand picking: click or drag tiles in the world to add them to the zone. The inventory bar offers Add / Erase / Done (B and
+# Enter finish too). There is deliberately no text panel on screen while doing it.
+func begin_zone_edit(type: int) -> void:
+	if type == ZoneMap.Type.NONE or not ZoneMap.is_valid(type):
 		return
-	zone_mode = on
+	if zone_edit_type == ZoneMap.Type.NONE:
+		_zone_edit_prev_build_mode = build_mode
+	zone_edit_type = type
+	zone_edit_erase = false
 	_zone_last_cell = null
-	_last_info_text = "" # make the HUD label rebuild its text
+	_set_delete_mode(false)
+	build_mode = true
 	if preview != null:
-		preview.visible = not on # no building ghost while painting
+		preview.visible = false # no building ghost while picking tiles
+	if selector != null:
+		selector.visible = true
+	set_zone_editing(type, true)
+
+func end_zone_edit() -> void:
+	if zone_edit_type == ZoneMap.Type.NONE:
+		return
+	set_zone_editing(zone_edit_type, false)
+	zone_edit_type = ZoneMap.Type.NONE
+	_zone_last_cell = null
+	build_mode = _zone_edit_prev_build_mode
 	if selector != null:
 		selector.visible = build_mode and not delete_mode
-	if not on:
-		build_hint_timer = 0.0
-		if build_hint_label != null:
-			build_hint_label.visible = false
 
-# Number keys pick the brush (1, 2, 3... in ZoneMap.BRUSHES order)
-func _zone_select_brush() -> void:
-	for i in ZoneMap.BRUSHES.size():
-		if Input.is_action_just_pressed("selection_%d" % i):
-			zone_brush = ZoneMap.BRUSHES[i]
-			Audio.play("sounds/toggle.ogg", -30)
-
-# The cursor follows the tile under the mouse; while the build button is held it paints that tile and every tile the mouse
-# crossed since the last frame
+# The cursor follows the tile under the mouse; while the build button is held it adds (or erases) that tile and every tile the
+# mouse crossed since the last frame
 func _zone_paint_step(delta: float) -> void:
 	var picked = pick_world_position(Globals.aim_position())
 	if picked == null:
@@ -694,13 +724,14 @@ func _zone_paint_step(delta: float) -> void:
 	var cell := world_to_zone_cell(picked)
 	var grid := zone_overlay if zone_overlay != null else world
 	selector.global_position = selector.global_position.lerp(grid.to_global(grid.map_to_local(cell)), minf(delta * 40.0, 1.0))
-	var reason := _zone_block_reason(cell, zone_brush)
+	var brush := ZoneMap.Type.NONE if zone_edit_erase else zone_edit_type
+	var reason := _zone_block_reason(cell, brush)
 	_update_zone_cursor(reason == "")
 	if not Input.is_action_pressed("build"):
 		_zone_last_cell = null
 		return
 	if _zone_last_cell != null and _zone_last_cell == cell:
-		return # still on the tile that was just painted
+		return # still on the tile that was just touched
 	var stroke: Array = [cell]
 	if _zone_last_cell != null:
 		stroke = _cells_between(_zone_last_cell, cell)
@@ -711,14 +742,18 @@ func _zone_paint_step(delta: float) -> void:
 	_zone_last_cell = cell
 	var fresh: Array = []
 	for c in stroke:
-		if zones.get_type(c) != zone_brush:
+		var here: int = zones.get_type(c)
+		if zone_edit_erase:
+			if here == zone_edit_type:
+				fresh.append(c) # only this zone's own tiles can be erased
+		elif here != zone_edit_type:
 			fresh.append(c)
 	if fresh.is_empty():
 		return
 	if Globals.online_client:
-		Globals.world_sync.req_zones(fresh, zone_brush)
+		Globals.world_sync.req_zones(fresh, brush)
 	else:
-		perform_paint_zones(fresh, zone_brush)
+		perform_paint_zones(fresh, brush)
 
 # The tiles on the straight line from a (exclusive) to b (inclusive), so a fast drag leaves no gaps
 func _cells_between(a: Vector3i, b: Vector3i) -> Array:
@@ -731,43 +766,70 @@ func _cells_between(a: Vector3i, b: Vector3i) -> Array:
 		out.append(b)
 	return out
 
-# Tile outline tinted with the brush's colour, red where the brush can't paint
+# Tile outline tinted with the zone's colour (red where the brush can't work, and for the eraser)
 func _update_zone_cursor(can_paint: bool) -> void:
 	if cursor_sprite == null:
 		return
 	cursor_sprite.visible = true
-	var tint := ZoneMap.color(zone_brush)
-	cursor_sprite.modulate = Color(tint.r, tint.g, tint.b, 0.95) if can_paint else Color(1.0, 0.4, 0.35, 0.9)
+	var tint := ZoneMap.color(zone_edit_type)
+	if zone_edit_erase or not can_paint:
+		cursor_sprite.modulate = Color(1.0, 0.4, 0.35, 0.9)
+	else:
+		cursor_sprite.modulate = Color(tint.r, tint.g, tint.b, 0.95)
 
-func _zone_hud_text() -> String:
-	var parts: Array[String] = []
-	for i in ZoneMap.BRUSHES.size():
-		var type: int = ZoneMap.BRUSHES[i]
-		parts.append("%s[%d] %s" % [">" if type == zone_brush else "", (i + 1) % 10, ZoneMap.label(type)])
-	return "ZONE MODE - click or drag to paint tiles\n" + "    ".join(parts) + "\n[B] back to building / leave build mode"
+# Zone tiles by condition: every land tile whose BASE tile type passes `matches` (Callable(tile_type: String) -> bool) goes to
+# the zone, and whatever the zone covered before is let go. Checked once, when this is called; nothing re-checks tiles later.
+# Returns how many tiles the zone covers afterwards. Trees, water and (for blocking zones) buildings still keep their tiles out.
+func apply_zone_by_tiles(zone: int, matches: Callable) -> int:
+	if zone == ZoneMap.Type.NONE or not ZoneMap.is_valid(zone):
+		return 0
+	var cells := _zone_cells_matching(matches)
+	perform_paint_zones(zones.cells_of(zone).duplicate(), ZoneMap.Type.NONE)
+	perform_paint_zones(cells, zone)
+	return zones.cells_of(zone).size()
 
-func _generate_id() -> String:
-	_id_counter += 1
-	return "s_%d_%d" % [Time.get_ticks_usec(), _id_counter]
+func _zone_cells_matching(matches: Callable) -> Array:
+	var out: Array = []
+	if ground == null or ground.mesh_library == null:
+		return out
+	var lib := ground.mesh_library
+	var item_types := {} # MeshLibrary item id -> tile type ("grass"...), looked up once
+	for item_id in lib.get_item_list():
+		item_types[item_id] = TileInfo.type_of(lib.get_item_name(item_id))
+	# Only the top tile of each column counts: lower ones are underground, not the surface a zone is laid on
+	var top := {} # Vector2i -> highest ground cell y
+	var used := ground.get_used_cells()
+	for gcell in used:
+		var column := Vector2i(gcell.x, gcell.z)
+		if not top.has(column) or gcell.y > top[column]:
+			top[column] = gcell.y
+	var seen := {}
+	for gcell in used:
+		if gcell.y != top[Vector2i(gcell.x, gcell.z)]:
+			continue
+		var tile_type: String = item_types.get(ground.get_cell_item(gcell), "")
+		if tile_type == "" or not bool(matches.call(tile_type)):
+			continue
+		var zcell := world_to_zone_cell(ground.to_global(ground.map_to_local(gcell)))
+		if not seen.has(zcell):
+			seen[zcell] = true
+			out.append(zcell)
+	return out
 
 func _process(delta):
 	if map == null:
 		return
 
 	var input_blocked := Globals.is_gameplay_input_blocked()
-	if input_blocked:
-		_zone_last_cell = null
-	else:
+	if not input_blocked:
 		# Controls
 		action_rotate() # Rotates selection 90 degrees
-		if zone_mode:
-			_zone_select_brush() # 1-7 pick the zone brush
-		else:
-			action_structure_toggle() # Toggles between structures
+		if zone_edit_type == ZoneMap.Type.NONE:
+			action_structure_toggle() # Toggles between structures (the number keys pick the Add / Erase / Done slots while zone tiles are picked)
 
 	# Only show selector and process building in building mode (interact mode, not deleting). The cursor snaps to the cell
 	# the mouse is over.
-	if not input_blocked and build_mode and zone_mode and world != null:
+	if not input_blocked and zone_edit_type != ZoneMap.Type.NONE and world != null:
 		_zone_paint_step(delta)
 	elif not input_blocked and build_mode and not delete_mode and world != null:
 		var picked = pick_world_position(Globals.aim_position())
@@ -1080,17 +1142,6 @@ func get_structure_at_point(world_pos: Vector3, max_dist: float) -> String:
 			nearest_dist = dist
 			nearest_id = id
 	return nearest_id
-
-# The construction site on world_pos's cell, else the nearest within max_dist, else NO_ID.
-func _construction_site_near(pos: Vector3, max_dist: float) -> String:
-	if world != null:
-		var cell := world_to_cell(pos)
-		if _site_cells.has(cell):
-			return _site_cells[cell]
-	for id in construction_sites.keys():
-		if flat_distance(construction_sites[id].position, pos) <= max_dist:
-			return id
-	return NO_ID
 
 # Build (place) a structure on a cell
 
@@ -1492,19 +1543,6 @@ func _update_count_signs() -> void:
 	if food_stockpile_sign != null:
 		food_stockpile_sign.set_counts("Food: %d" % int(map.stockpile.get("food", 0)))
 
-# Consumes physical units of a stacked resource in its stockpile, taking the topmost props first.
-func _consume_stacked_logs(resource_type: String, amount: int) -> void:
-	var props := _stock_props(resource_type)
-	props.sort_custom(func(a: ResourceProp, b: ResourceProp) -> bool: return a.global_position.y > b.global_position.y)
-	var remaining := amount
-	for prop in props:
-		if remaining <= 0:
-			break
-		remaining -= int(prop.get_meta("amount", 1))
-		release_stack_slot(prop)
-		_net("prop_consume", [String(prop.name)])
-		prop.consume()
-
 # Client side of "prop_consume"
 func consume_prop(prop_name: String) -> void:
 	var prop := get_node_or_null(NodePath(prop_name)) as ResourceProp
@@ -1518,14 +1556,6 @@ func consume_prop(prop_name: String) -> void:
 
 func is_stacked_type(resource_type: String) -> bool:
 	return stacked_resource_types.has(resource_type)
-
-# A collected prop that does not go on the woodpile (fruit): it shrinks away into the stockpile, on every client too
-func absorb_prop(prop: ResourceProp) -> void:
-	var absorbed_sign := sign_for_resource(String(prop.get_meta("resource_type", "")))
-	if absorbed_sign != null and DisplayServer.get_name() != "headless":
-		absorbed_sign.bounce()
-	_net("prop_consume", [String(prop.name)])
-	prop.consume()
 
 # Eating a fruit straight out of someone's hands (player.gd): it is used up on the spot, on every client too
 func eat_held_prop(prop: ResourceProp) -> float:
@@ -1695,9 +1725,15 @@ func _build_or_request(structure_index: int, cell: Vector3i, world_position: Vec
 func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, world_position: Vector3) -> void:
 	if structure_index < 0 or structure_index >= structures.size() or not is_unlocked(structure_index):
 		return
+	if not world_position.is_finite() or not is_finite(rotation_y):
+		return
+	if absf(world_position.x) > MAX_BUILD_COORD or absf(world_position.y) > 1000.0 or absf(world_position.z) > MAX_BUILD_COORD:
+		return
 	var structure := structures[structure_index]
-	# Free-standing objects (trees) are planted at the point, anywhere
+	# Free-standing objects (trees) are planted at the point on land, up to MAX_PLANTED_OBJECTS
 	if structure.scene != null:
+		if _object_ids.size() >= MAX_PLANTED_OBJECTS or not _is_land_cell(world_to_cell(world_position)):
+			return
 		_planted_counter += 1
 		var planted_name := "Planted_%d" % _planted_counter
 		var yaw := randf() * TAU
@@ -1758,6 +1794,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	if zone_edit_type != ZoneMap.Type.NONE:
+		# Picking zone tiles: B or Enter finish; nothing else here (no demolishing, no leaving build mode) applies
+		if event.is_action_pressed("build_toggle", false, true) or event.is_action_pressed("ui_accept"):
+			end_zone_edit()
+			if Audio:
+				Audio.play("sounds/toggle.ogg", -30)
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("demolish", false, true):
 		if build_mode and not delete_mode:
 			_set_delete_mode(true)
@@ -1765,46 +1809,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				Audio.play("sounds/toggle.ogg", -30)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build_toggle", false, true):
-		if delete_mode or zone_mode:
+		if delete_mode:
 			_set_delete_mode(false)
-			_set_zone_mode(false)
-			if _zone_from_play:
-				build_mode = false # zone mode was opened straight from play: B returns to play, not to the build cursor
-				_zone_from_play = false
 		else:
 			build_mode = not build_mode
 			_set_delete_mode(false)
-			_set_zone_mode(false)
 		selector.visible = build_mode
 		if Audio:
 			Audio.play("sounds/toggle.ogg", -30)
 		get_viewport().set_input_as_handled()
-	if event.is_action_pressed("zone_toggle", false, true):
-		if zone_mode:
-			_set_zone_mode(false)
-			if _zone_from_play:
-				build_mode = false
-				_zone_from_play = false
-				if selector != null:
-					selector.visible = false
-		else:
-			# Z works from the normal play mode: no need to enter build mode (B) first
-			_zone_from_play = not build_mode
-			build_mode = true
-			_set_delete_mode(false)
-			_set_zone_mode(true)
-		if Audio:
-			Audio.play("sounds/toggle.ogg", -30)
-		get_viewport().set_input_as_handled()
-	else:
-		return
 
 func _set_delete_mode(on: bool) -> void:
 	if delete_mode == on:
 		return
 	delete_mode = on
-	if on:
-		_set_zone_mode(false) # deleting and painting zones are different modes
 	if selector != null:
 		selector.visible = build_mode and not delete_mode # no placement ghost while deleting
 	if not on:
@@ -1846,6 +1864,16 @@ func action_structure_toggle():
 	if index != previous_index:
 		update_structure()
 
+
+func select_structure(target: int) -> void:
+	if target < 0 or target >= _hotbar_count or target == index:
+		return
+	index = target
+	hotbar_page = floori(float(index) / 10.0)
+	Audio.play("sounds/toggle.ogg", -30)
+	update_structure()
+
+
 # Update the structure visual in the 'cursor': just the selected item's MeshLibrary mesh,
 # shown on the scene's Preview node (no scene is instantiated).
 
@@ -1871,24 +1899,12 @@ func update_structure():
 # The labels are scene nodes (BuilderHUD in main.tscn); style and position them in the 2D editor.
 
 # Cheap per-frame refresh: strings are only rebuilt into the labels when they actually change.
-# Resources construction sites have already received from workers (resource type -> amount)
-func _reserved_resources() -> Dictionary:
-	var total := {}
-	for site in construction_sites.values():
-		for key in site.resources_committed:
-			total[key] = int(total.get(key, 0)) + int(site.resources_committed[key])
-	return total
-
 func _update_hud() -> void:
 	# (No stockpile counters any more: wood and food are whatever is physically lying in the two stockpiles.)
 	if build_info_label == null:
 		return
-	if zone_mode:
-		build_info_label.visible = build_mode
-		var zone_text := _zone_hud_text()
-		if zone_text != _last_info_text:
-			_last_info_text = zone_text
-			build_info_label.text = zone_text
+	if zone_edit_type != ZoneMap.Type.NONE:
+		build_info_label.visible = false # picking zone tiles shows nothing at the top of the screen
 		return
 	build_info_label.visible = build_mode and not structures.is_empty()
 	if build_info_label.visible:
@@ -2201,13 +2217,6 @@ func gather_resource_at(id: String) -> void:
 	remove_structure_instance(id)
 	_net("remove", [id])
 
-func deposit_resources(resources: Dictionary) -> void:
-	if resources.is_empty():
-		return
-	for key in resources.keys():
-		map.stockpile[key] = map.stockpile.get(key, 0) + resources[key]
-		map.lifetime_gathered[key] = map.lifetime_gathered.get(key, 0) + resources[key]
-
 # Pulls the mesh (and its transform inside the scene) out of the PackedScene assigned for a resource type
 func _get_prop_visual(resource_type: String) -> Dictionary:
 	if _prop_visuals.has(resource_type):
@@ -2416,6 +2425,8 @@ func _process_construction(delta: float) -> void:
 		var site: ConstructionSite = construction_sites[id]
 		var structure := structures[site.structure_index]
 
+		if not _resources_fully_committed(site, structure):
+			_absorb_loose_site_resources(id, site, structure)
 		var fully_committed := _resources_fully_committed(site, structure)
 		if construction_visuals.has(id):
 			var bar: ProgressIndicator3D = construction_visuals[id]["bar"]
@@ -2448,6 +2459,7 @@ func _process_construction(delta: float) -> void:
 		_complete_construction(id)
 
 const BUILD_LABOR_REACH := 2.0 # how close a citizen builder must stand to contribute labor
+const SITE_DELIVERY_REACH := 3.5 # how close (flat) a carrier or loose prop may be to a site's centre to deliver materials
 const PLAYER_WORK_REACH := 8.0 # how far (flat) from the player a tree / construction site may be to gather or build it
 const PLAYER_BUILDER_ID := "player_builder" # id the player registers under in ConstructionSite.assigned_builders (can't collide with 6-digit citizen ids)
 
@@ -2485,18 +2497,43 @@ func get_site_missing_resource(site_id: String) -> String:
 			return String(resource_type)
 	return ""
 
-func get_stockpile_resource_prop(resource_type: String, from: Vector3) -> ResourceProp:
-	var props := _stock_props(resource_type)
+## Nearest grabbable ResourceProp of `resource_type` anywhere in the world (loose on the ground or in a stockpile).
+func get_available_resource_prop(resource_type: String, from: Vector3, ignored: Dictionary = {}) -> ResourceProp:
+	var now_sec := Time.get_ticks_msec() / 1000.0
+	var props: Array[ResourceProp] = []
+	for node in get_tree().get_nodes_in_group("resource_prop"):
+		var prop := node as ResourceProp
+		if prop == null or not prop.can_be_grabbed():
+			continue
+		if String(prop.get_meta("resource_type", "")) != resource_type:
+			continue
+		if now_sec < float(ignored.get(prop.get_instance_id(), 0.0)):
+			continue
+		props.append(prop)
 	props.sort_custom(func(a: ResourceProp, b: ResourceProp) -> bool:
 		return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from)
 	)
-	for prop in props:
-		if prop.can_be_grabbed():
-			return prop
-	return null
+	return props[0] if not props.is_empty() else null
 
-func deliver_site_resource(site_id: String, resource_type: String, prop: ResourceProp) -> bool:
-	if Globals.online_client or prop == null or not is_instance_valid(prop) or not prop.held:
+func _absorb_loose_site_resources(site_id: String, site: ConstructionSite, structure: Structure) -> void:
+	if structure.build_cost.is_empty():
+		return
+	for node in get_tree().get_nodes_in_group("resource_prop"):
+		var prop := node as ResourceProp
+		if prop == null or prop.collected or prop.held or prop.is_puppet or prop.in_pile or not prop.is_settled():
+			continue
+		var resource_type := String(prop.get_meta("resource_type", ""))
+		if not structure.build_cost.has(resource_type):
+			continue
+		if int(site.resources_committed.get(resource_type, 0)) >= int(structure.build_cost[resource_type]):
+			continue
+		if flat_distance(prop.global_position, site.position) <= SITE_DELIVERY_REACH:
+			deliver_site_resource(site_id, resource_type, prop, true)
+
+func deliver_site_resource(site_id: String, resource_type: String, prop: ResourceProp, allow_loose: bool = false) -> bool:
+	if Globals.online_client or prop == null or not is_instance_valid(prop) or prop.collected or prop.is_puppet:
+		return false
+	if not allow_loose and not prop.held:
 		return false
 	if String(prop.get_meta("resource_type", "")) != resource_type:
 		return false

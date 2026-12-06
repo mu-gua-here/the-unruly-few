@@ -8,8 +8,6 @@ class_name NoticeBoard
 
 signal opened
 
-## Drop the board onto the ground below it at start, so it never floats or sinks wherever it is placed in the editor.
-@export_flags_3d_physics var ground_mask := 1
 ## How close the player must stand (flat distance from the board's centre) to read the notices
 @export var reach := 3.5
 

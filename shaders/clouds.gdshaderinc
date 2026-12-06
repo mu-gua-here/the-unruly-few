@@ -27,10 +27,10 @@ float cl_noise(vec2 p) {
 			mix(cl_hash(i + vec2(0.0, 1.0)), cl_hash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
 
-float cl_fbm(vec2 p) {
+float cl_fbm_octaves(vec2 p, int octaves) {
 	float v = 0.0;
 	float a = 0.5;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < octaves; i++) {
 		v += a * cl_noise(p);
 		p = p * 2.03 + vec2(17.1, 9.2);
 		a *= 0.5;
@@ -40,13 +40,24 @@ float cl_fbm(vec2 p) {
 
 // 0..1: how much cloud there is above the world position xz
 float cloud_density(vec2 xz) {
-	float n = cl_fbm((xz + cloud_offset) * cloud_scale);
+	float n = cl_fbm_octaves((xz + cloud_offset) * cloud_scale, 4);
+	return smoothstep(1.0 - cloud_coverage, 1.0 - cloud_coverage + cloud_softness, n);
+}
+
+// Lower-octave variant for water reflections.
+float cloud_density_fast(vec2 xz) {
+	float n = cl_fbm_octaves((xz + cloud_offset) * cloud_scale, 2);
 	return smoothstep(1.0 - cloud_coverage, 1.0 - cloud_coverage + cloud_softness, n);
 }
 
 // Cheap lighting: look a little toward the sun; if there is more cloud that way this spot is in its shade.
 vec3 cloud_shaded(vec2 xz, float density) {
 	float toward_sun = cloud_density(xz + cloud_sun_dir * 90.0);
+	return mix(cloud_color, cloud_shade_color, clamp(toward_sun - density * 0.5, 0.0, 1.0));
+}
+
+vec3 cloud_shaded_fast(vec2 xz, float density) {
+	float toward_sun = cloud_density_fast(xz + cloud_sun_dir * 90.0);
 	return mix(cloud_color, cloud_shade_color, clamp(toward_sun - density * 0.5, 0.0, 1.0));
 }
 

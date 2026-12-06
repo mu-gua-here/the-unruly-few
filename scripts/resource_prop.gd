@@ -33,7 +33,7 @@ const CARRY_HEIGHT := 1.0 # the first carried item is held at arm level: this fa
 const CARRY_FORWARD := 0.65 # ...and this far in front of the carrier
 const CARRY_SPACING := 0.22 # each further carried item sits this much higher, forming a small stack in front of them
 const MAX_CARRY := 10 # most small items one player can carry at a time
-const MAX_CARRY_LOGS := 1 # a log is heavy: one at a time, and it fills the carrier's arms (no fruit alongside it)
+const MAX_CARRY_LOGS := 1 # a log is heavy: only one at a time (it slows its carrier), but fruit can be carried alongside it
 const LOG_CARRY_SPEED_MULT := 0.5 # a carrier holding a log walks at this share of its normal speed (see Carrier._carry_speed_mult)
 const GRAB_ANIM_TIME := 0.25 # seconds a grabbed item takes to hop from where it lay into the carrier's hands
 const GRAB_ANIM_ARC := 0.25 # how high (m) it arcs on the way
@@ -51,16 +51,16 @@ func is_log() -> bool:
 	var owning_builder = get_meta("builder", null)
 	return owning_builder != null and owning_builder.is_stacked_type(String(get_meta("resource_type", "")))
 
-## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. A log needs a free log slot and
-## empty-enough arms (no fruit alongside it); small items stack up to MAX_CARRY, but not while a log is in hand.
+## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. Everything shares MAX_CARRY slots
+## (one item per slot, any mix of types); a log also needs a free log slot, since it is heavy.
 static func has_room_for(carried: Array, prop: ResourceProp) -> bool:
 	var logs := 0
 	for held_prop in carried:
 		if is_instance_valid(held_prop) and (held_prop as ResourceProp).is_log():
 			logs += 1
-	if prop.is_log():
-		return logs < MAX_CARRY_LOGS and logs == carried.size()
-	return logs == 0 and carried.size() < MAX_CARRY
+	if prop.is_log() and logs >= MAX_CARRY_LOGS:
+		return false
+	return carried.size() < MAX_CARRY
 
 ## How much slower a carrier walks for what is in its arms: 1.0 empty-handed or with fruit, LOG_CARRY_SPEED_MULT with a log
 const LOG_MASS := 50.0 # kg a carried log adds to its carrier (a 50 kg carrier holding one moves at half speed, falls harder: Carrier._weight_factor)

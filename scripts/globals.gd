@@ -6,6 +6,12 @@ extends Node3D
 ## Globals.player or connect to Player.health_changed.
 
 var dev_mode := false
+var mobile_move := Vector2.ZERO
+var mobile_sprint := false
+var mobile_joystick_touch := -1
+
+func is_mobile() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available()
 
 var player: CharacterBody3D = null
 var builder: Node = null

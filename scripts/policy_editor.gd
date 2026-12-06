@@ -43,6 +43,8 @@ const EDITOR_SCALE := 0.75
 @onready var _close_button: Button = %CloseButton
 @onready var _online_note: Label = %OnlineNote
 @onready var _tabs: TabContainer = %Tabs
+@onready var _subtitle: Label = %Subtitle
+@onready var _zone_tab: ZonePolicyTab = %Zones
 
 @onready var _rule_list: ItemList = %RuleList
 @onready var _new_button: Button = %NewButton
@@ -83,6 +85,11 @@ var _loading := false # true while the form is filled from the draft, so that do
 var _prev_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _was_shift_locked := false # the camera's pointer lock when the editor opened, put back when it closes
 var _refresh_timer := 0.0
+var _rules_subtitle := "" # the Subtitle text as authored in the scene: it belongs to the Rules category
+
+## What the subtitle says for each category (tab). Rules keeps the scene's own text.
+const ZONES_SUBTITLE := "Zones are named areas of the settlement. Give one a colour and some tiles, then use it in your rules."
+const HUB_SUBTITLE := "Every citizen's vital signs, at a glance."
 
 
 func _ready() -> void:
@@ -113,7 +120,9 @@ func _ready() -> void:
 
 	_dim.gui_input.connect(_on_dim_gui_input)
 	_close_button.pressed.connect(request_close)
-	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_hub())
+	_tabs.tab_changed.connect(_on_tab_changed)
+	_zone_tab.pick_requested.connect(_on_zone_pick_requested)
+	_rules_subtitle = _subtitle.text
 	_hub_tree.item_selected.connect(_on_hub_row_selected)
 
 	_rule_list.item_selected.connect(_on_rule_selected)
@@ -166,7 +175,7 @@ func open() -> void:
 	if start == null and not PolicyEngine.policies.is_empty():
 		start = PolicyEngine.policies[0]
 	_load_policy(start)
-	_refresh_hub()
+	_on_tab_changed(_tabs.current_tab)
 	_refresh_timer = REFRESH_EVERY
 
 ## Closes unless there are unpassed changes: then the player is asked first (the Close button, Esc and the dimmed area all
@@ -174,10 +183,32 @@ func open() -> void:
 func request_close() -> void:
 	_guard(close)
 
+## Each tab is a category of policy: the rules citizens follow, the zones those rules can refer to, and the Data Hub.
+## Switching tabs changes the subtitle and tells the Zones tab whether it is showing (its selected zone's outline only marches then).
+func _on_tab_changed(_index: int) -> void:
+	var current := _tabs.get_current_tab_control()
+	_zone_tab.set_active(is_open() and current == _zone_tab)
+	if current == _zone_tab:
+		_subtitle.text = ZONES_SUBTITLE
+	elif current == _hub_tree.get_parent():
+		_subtitle.text = HUB_SUBTITLE
+	else:
+		_subtitle.text = _rules_subtitle
+	_refresh_hub()
+
+## The Zones tab asked to pick a zone's tiles in the world: close the editor (asking first about unpassed changes), then start picking
+func _on_zone_pick_requested(zone: int) -> void:
+	_guard(func() -> void:
+		close()
+		var builder := Globals.builder as Builder
+		if builder != null:
+			builder.begin_zone_edit(zone))
+
 ## Closes at once. An unpassed draft is thrown away.
 func close() -> void:
 	if not is_open():
 		return
+	_zone_tab.set_active(false)
 	_new_draft = false
 	_dirty = false
 	_layer.visible = false
@@ -232,6 +263,7 @@ func _process(delta: float) -> void:
 	_refresh_timer = REFRESH_EVERY
 	_refresh_preview()
 	_refresh_hub()
+	_zone_tab.refresh_counts()
 
 
 # --- Unpassed changes --------------------------------------------------------------------------------------------
@@ -584,7 +616,7 @@ func _on_hub_row_selected() -> void:
 		selector.track_citizen(citizen)
 
 func _refresh_hub() -> void:
-	if not is_open() or _tabs.current_tab != 1:
+	if not is_open() or _tabs.get_current_tab_control() != _hub_tree.get_parent():
 		return
 	var citizens := _citizens()
 	var root := _hub_tree.get_root()

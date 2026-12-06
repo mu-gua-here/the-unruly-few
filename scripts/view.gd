@@ -88,6 +88,8 @@ var _pointer_lock_pending_until_msec := 0
 var _intro_time := 0.0
 var _intro_skipping := false
 var _intro_tween: Tween
+var _touch_points: Dictionary = {}
+var _pinch_last_dist := 0.0
 
 @onready var spring_arm := $SpringArm3D as SpringArm3D
 @onready var copy_target := $SpringArm3D/CopyMe as Marker3D
@@ -212,9 +214,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton and event.pressed and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if web_auto_pointer_lock and OS.has_feature("web") and not shift_locked \
-				and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
+				and event.button_index == MOUSE_BUTTON_LEFT:
 			set_shift_lock(true)
 		match event.button_index:
 			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
@@ -222,7 +224,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				# Defer until motion so gameplay clicks (gather/build/orders) resolve first.
 				_drag_state = DragState.PENDING
-	elif event is InputEventMouseMotion and _drag_state != DragState.NONE and not shift_locked:
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and _drag_state != DragState.NONE and not shift_locked:
 		if _drag_state == DragState.PENDING:
 			_drag_state = DragState.ROTATING if _left_drag_allowed() else DragState.BLOCKED
 		if _drag_state == DragState.ROTATING:
@@ -235,13 +237,37 @@ func _input(event: InputEvent) -> void:
 	if intro_playing:
 		if _intro_time > intro_skip_delay \
 				and ((event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_ESCAPE) \
-				or (event is InputEventMouseButton and event.pressed)):
+				or (event is InputEventMouseButton and event.pressed) \
+				or (event is InputEventScreenTouch and event.pressed)):
 			skip_intro()
 			get_viewport().set_input_as_handled()
 		return
 
 	if Globals.is_gameplay_input_blocked():
+		_touch_points.clear()
+		_pinch_last_dist = 0.0
 		return
+
+	if event is InputEventScreenTouch:
+		if event.index != Globals.mobile_joystick_touch:
+			if event.pressed:
+				_touch_points[event.index] = event.position
+			else:
+				_touch_points.erase(event.index)
+			if _touch_points.size() < 2:
+				_pinch_last_dist = 0.0
+	elif event is InputEventScreenDrag and event.index != Globals.mobile_joystick_touch and _touch_points.has(event.index):
+		_touch_points[event.index] = event.position
+		if _touch_points.size() >= 2:
+			var pts := _touch_points.values()
+			var dist := (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			if _pinch_last_dist > 0.0:
+				zoom = clampf(zoom - (dist - _pinch_last_dist) * 0.03, min_zoom, max_zoom)
+			_pinch_last_dist = dist
+		elif _left_drag_allowed():
+			camera_rotation.y -= event.relative.x * drag_sensitivity
+			camera_rotation.x -= event.relative.y * drag_sensitivity
+			_clamp_pitch()
 
 	if shift_locked and event is InputEventMouseMotion:
 		camera_rotation.y -= event.relative.x * shift_lock_sensitivity
@@ -314,6 +340,8 @@ func set_shift_lock(on: bool) -> void:
 func cancel_gameplay_input() -> void:
 	zoom_speed = 0.0
 	_drag_state = DragState.NONE
+	_touch_points.clear()
+	_pinch_last_dist = 0.0
 
 
 func _can_play_intro() -> bool:

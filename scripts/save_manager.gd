@@ -208,7 +208,7 @@ func _capture_innovation(data: SaveData) -> void:
 
 func _capture_zones(b: Builder, data: SaveData) -> void:
 	data.zones_saved = true
-	for type in ZoneMap.BRUSHES:
+	for type in ZoneMap.zone_types():
 		if type == ZoneMap.Type.NONE:
 			continue
 		for cell in b.zones.cells_of(type):
@@ -299,11 +299,40 @@ func _read_save() -> SaveData:
 		if size <= 0 or size > MAX_FILE_BYTES:
 			push_warning("SaveManager: %s is empty or too large (%d bytes), skipping it." % [path, size])
 			continue
-		var data := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as SaveData
+		if not _is_safe_tres(path):
+			push_warning("SaveManager: %s failed safety check, skipping it." % path)
+			continue
+		var data := ResourceLoader.load(path, "Resource", ResourceLoader.CACHE_MODE_IGNORE) as SaveData
 		if data != null and _is_sane(data):
 			return _migrate(data)
 		push_warning("SaveManager: %s is damaged, trying the next save." % path)
 	return null
+
+
+## Rejects .tres files that contain scripts, sub-resources, or external resources other than SaveData.
+func _is_safe_tres(path: String) -> bool:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var saw_header := false
+	while not f.eof_reached():
+		var line := f.get_line().strip_edges()
+		if line.is_empty():
+			continue
+		if not saw_header:
+			if not line.begins_with('[gd_resource type="Resource" script_class="SaveData"'):
+				return false
+			saw_header = true
+			continue
+		if line.begins_with("[sub_resource"):
+			return false
+		if line.begins_with("[ext_resource"):
+			if not ('type="Script"' in line and 'path="res://scripts/save_data.gd"' in line):
+				return false
+			continue
+		if "script/source" in line or "GDScript" in line or "CSharpScript" in line:
+			return false
+	return saw_header
 
 ## False if the file's shape is wrong: parallel arrays of different lengths, or absurd counts
 func _is_sane(d: SaveData) -> bool:
