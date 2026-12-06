@@ -150,8 +150,8 @@ func _configure(field: String, op: String, value) -> void:
 		PolicyCatalog.ValueType.CHOICE:
 			_value_choice.clear()
 			_choice_values = []
-			for choice in PolicyCatalog.FIELDS[field]["choices"]:
-				_value_choice.add_item(str(choice))
+			for choice in PolicyCatalog.choices_for(field):
+				_value_choice.add_item(PolicyCatalog.choice_label(field, choice))
 				_choice_values.append(choice)
 			_value_choice.select(maxi(_choice_values.find(value), 0))
 		PolicyCatalog.ValueType.TEXT:

@@ -5,6 +5,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_clause_row.tscn" id="3_row"]
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_group_row.tscn" id="4_group"]
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_action_row.tscn" id="5_action"]
+[ext_resource type="PackedScene" path="res://scenes/ui/zone_policy_tab.tscn" id="6_zone_tab"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pass"]
 bg_color = Color(0.486, 0.78, 0.498, 1)
@@ -327,11 +328,17 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_pass_pressed")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_pass_disabled")
 text = "PASS POLICY"
 
+[node name="Zones" parent="Layer/Center/Panel/Margin/Root/Tabs" instance=ExtResource("6_zone_tab")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+metadata/_tab_index = 1
+
 [node name="Data Hub" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs" unique_id=1038117674]
 visible = false
 layout_mode = 2
 theme_override_constants/separation = 8
-metadata/_tab_index = 1
+metadata/_tab_index = 2
 
 [node name="HubSummary" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Tabs/Data Hub" unique_id=1164679575]
 unique_name_in_owner = true

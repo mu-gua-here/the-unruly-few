@@ -549,14 +549,9 @@ func _will_obey(citizen, action: Action, is_manual: bool) -> bool:
 	if citizen.get("is_chasing_player") == true:
 		last_failure = "Too angry to listen!"
 		return false
-	if citizen.energy < 20.0:
-		last_failure = "Too exhausted to obey."
-		return false
-	if citizen.data.happiness < 25.0:
-		last_failure = "Too unhappy to obey."
-		return false
-	if citizen.data.approval < 25.0:
-		last_failure = "Doesn't trust your leadership."
+	var strike: String = citizen.strike_reason() if citizen.has_method("strike_reason") else "" # too tired / unhappy / disillusioned (with hysteresis, see Citizen)
+	if strike != "":
+		last_failure = strike
 		return false
 	var now := Time.get_ticks_msec() / 1000.0
 	if not is_manual and float(citizen.get("_policy_refuse_until")) > now:
