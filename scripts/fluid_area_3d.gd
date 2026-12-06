@@ -6,7 +6,6 @@ class_name FluidArea3D
 ## rendered waves -- so buoyancy, the underwater-camera check and the visible water agree.
 
 @export var density: float = 1.0
-@export var simulate_turbulence := true
 
 @export var water_surface : WaterSurface
 ## How far below the VISIBLE surface the effective water starts for things that use get_height()

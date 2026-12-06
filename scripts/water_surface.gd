@@ -2,71 +2,32 @@
 extends Node3D
 class_name WaterSurface
 
-## Single source of truth for ocean waves. Pushes wave uniforms to the shader and
-## evaluates height_at(x, z) using the exact same lattice triangulation as the GPU mesh.
+## Flat ocean surface: renders a single camera-following quad sized past camera.far
+## and answers height_at(x, z) with sea_level.
 
-const WAVE_COUNT := 4
-const GRAVITY := 9.81
 const SHADER_PATH := "res://shaders/water_surface.gdshader"
-const GRID_NODE_NAME := "WaterGridMesh"
+const MESH_NODE_NAME := "WaterQuadMesh"
 
 @export var sea_level := 0.0
-
-@export_group("Grid")
-@export var grid_cells := 128:
-	set(v):
-		grid_cells = v
-		_dirty = true
-@export var cell_size := 2.0:
-	set(v):
-		cell_size = maxf(v, 0.1)
-		_dirty = true
 @export var follow_target: Node3D
-## Covers the whole world without camera snapping (debug freecam; F7 in debug builds).
-@export var fixed_world_grid := false:
+@export var min_extent := 2000.0:
 	set(v):
-		fixed_world_grid = v
+		min_extent = maxf(v, 10.0)
 		_dirty = true
-@export var world_half_extent := 260.0:
+@export var far_multiplier := 2.5:
 	set(v):
-		world_half_extent = v
+		far_multiplier = maxf(v, 1.0)
 		_dirty = true
-
-@export_group("Waves")
-@export var directions_deg := PackedFloat32Array([0.0, 40.0, -35.0, 80.0]):
-	set(v):
-		directions_deg = v
-		_dirty = true
-@export var wavelengths := PackedFloat32Array([32.0, 40.0, 36.0, 48.0]):
-	set(v):
-		wavelengths = v
-		_dirty = true
-@export var amplitudes := PackedFloat32Array([0.5, 0.5, 0.16, 0.08]):
-	set(v):
-		amplitudes = v
-		_dirty = true
-@export var speed := 0.6:
-	set(v):
-		speed = v
-		_dirty = true
-@export var animate_in_editor := false
-
-@export_group("Look")
 @export var material: ShaderMaterial:
 	set(v):
 		material = v
 		_dirty = true
 
 var _dirty := true
-var _time := 0.0
 var _mesh_instance: MeshInstance3D
 var _default_material: ShaderMaterial
 var _active_material: ShaderMaterial
-var _half := 0
-var _ks := PackedFloat32Array()
-var _omegas := PackedFloat32Array()
-var _dirs: Array[Vector2] = []
-var _phases := PackedFloat32Array()
+var _current_extent := 0.0
 
 
 func _ready() -> void:
@@ -80,68 +41,22 @@ func _exit_tree() -> void:
 	_dirty = true
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if Globals.is_gameplay_input_blocked() or Engine.is_editor_hint() or not OS.is_debug_build():
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F7:
-		fixed_world_grid = not fixed_world_grid
-		print("[water] fixed world grid = ", fixed_world_grid)
-
-
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if _dirty:
 		_setup()
-	if not Engine.is_editor_hint() or animate_in_editor:
-		_time += delta
-	_update_phases()
-	_push_waves()
-	_follow_camera()
+	_update_transform_and_extent()
 
 
-func height_at(x: float, z: float) -> float:
-	if _ks.size() != WAVE_COUNT:
-		return sea_level
-	var gx := x / cell_size
-	var gz := z / cell_size
-	var ix := floorf(gx)
-	var iz := floorf(gz)
-	var fx := gx - ix
-	var fz := gz - iz
-	var x0 := ix * cell_size
-	var z0 := iz * cell_size
-	var a := _wave_at(x0, z0)
-	var d := _wave_at(x0 + cell_size, z0 + cell_size)
-	var h: float
-	if fx >= fz:
-		var b := _wave_at(x0 + cell_size, z0)
-		h = a + (b - a) * fx + (d - b) * fz
-	else:
-		var c := _wave_at(x0, z0 + cell_size)
-		h = a + (c - a) * fz + (d - c) * fx
-	return sea_level + h
+func height_at(_x: float, _z: float) -> float:
+	return sea_level
 
 
 func max_amplitude() -> float:
-	var total := 0.0
-	for amp in amplitudes:
-		total += absf(amp)
-	return total
-
-
-func _wave_at(x: float, z: float) -> float:
-	var h := 0.0
-	for i in WAVE_COUNT:
-		h += amplitudes[i] * sin(_ks[i] * (_dirs[i].x * x + _dirs[i].y * z) + _phases[i])
-	return h
+	return 0.0
 
 
 func _setup() -> void:
 	_dirty = false
-	if not _validate_waves():
-		return
-	_precompute()
-
-	_half = ceili(world_half_extent / cell_size) if fixed_world_grid else maxi(1, (grid_cells + 1) >> 1)
 
 	if material != null:
 		_active_material = material
@@ -152,77 +67,45 @@ func _setup() -> void:
 		_active_material = _default_material
 
 	if _mesh_instance == null or not is_instance_valid(_mesh_instance):
-		var existing := get_node_or_null(GRID_NODE_NAME)
-		if existing != null:
-			existing.free()
+		for stale_name in [MESH_NODE_NAME, "WaterGridMesh"]:
+			var existing := get_node_or_null(stale_name)
+			if existing != null:
+				existing.free()
 		_mesh_instance = MeshInstance3D.new()
-		_mesh_instance.name = GRID_NODE_NAME
+		_mesh_instance.name = MESH_NODE_NAME
 		_mesh_instance.top_level = true
 		_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_mesh_instance, false, Node.INTERNAL_MODE_FRONT)
 
-	_mesh_instance.mesh = _build_grid_mesh()
+	var quad := PlaneMesh.new()
+	quad.subdivide_width = 0
+	quad.subdivide_depth = 0
+	_mesh_instance.mesh = quad
 	_mesh_instance.material_override = _active_material
-	_mesh_instance.extra_cull_margin = max_amplitude() + 1.0
-
-	if fixed_world_grid:
-		_active_material.set_shader_parameter("fade_start", 1.0e6)
-		_active_material.set_shader_parameter("fade_end", 1.0e6 + 1.0)
-	else:
-		var fade_end := (_half - 2) * cell_size
-		_active_material.set_shader_parameter("fade_end", maxf(fade_end, 1.0))
-		_active_material.set_shader_parameter("fade_start", maxf(fade_end * 0.6, 0.5))
+	_mesh_instance.extra_cull_margin = 1.0
+	_current_extent = 0.0
+	_apply_extent(_desired_extent())
 
 
-func _validate_waves() -> bool:
-	for arr_name in ["directions_deg", "wavelengths", "amplitudes"]:
-		if (get(arr_name) as PackedFloat32Array).size() != WAVE_COUNT:
-			push_error("WaterSurface: %s needs exactly %d entries" % [arr_name, WAVE_COUNT])
-			return false
-	for wl in wavelengths:
-		if wl <= 0.0:
-			push_error("WaterSurface: wavelengths must be positive")
-			return false
-		if wl < cell_size * 4.0:
-			push_warning("WaterSurface: wavelength %.1f is under 4 cells (%.1f m); the grid will alias it." % [wl, cell_size * 4.0])
-	return true
+func _desired_extent() -> float:
+	var cam := _active_camera()
+	var cam_far := cam.far if cam != null else 4000.0
+	return maxf(min_extent, cam_far * far_multiplier)
 
 
-func _precompute() -> void:
-	_ks.resize(WAVE_COUNT)
-	_omegas.resize(WAVE_COUNT)
-	_phases.resize(WAVE_COUNT)
-	_dirs.clear()
-	for i in WAVE_COUNT:
-		var k := TAU / wavelengths[i]
-		_ks[i] = k
-		_omegas[i] = sqrt(GRAVITY * k) * speed
-		var a := deg_to_rad(directions_deg[i])
-		_dirs.append(Vector2(cos(a), sin(a)))
-	_update_phases()
-
-
-func _update_phases() -> void:
-	if _omegas.size() != WAVE_COUNT:
+func _apply_extent(extent: float) -> void:
+	if _mesh_instance == null or not (_mesh_instance.mesh is PlaneMesh):
 		return
-	for i in WAVE_COUNT:
-		_phases[i] = fposmod(_omegas[i] * _time, TAU)
-
-
-func _push_waves() -> void:
-	if _active_material == null or _ks.size() != WAVE_COUNT:
+	if absf(_current_extent - extent) <= 1.0:
 		return
-	var wave_a := PackedVector4Array()
-	for i in WAVE_COUNT:
-		wave_a.append(Vector4(_dirs[i].x, _dirs[i].y, _ks[i], amplitudes[i]))
-	_active_material.set_shader_parameter("wave_a", wave_a)
-	_active_material.set_shader_parameter("wave_phase", Vector4(_phases[0], _phases[1], _phases[2], _phases[3]))
-	_active_material.set_shader_parameter("quad_size", cell_size)
+	_current_extent = extent
+	(_mesh_instance.mesh as PlaneMesh).size = Vector2(extent, extent)
+	var fade_end := maxf(extent * 0.5 - 8.0, 1.0)
+	_active_material.set_shader_parameter("fade_end", fade_end)
+	_active_material.set_shader_parameter("fade_start", maxf(fade_end * 0.6, 0.5))
 
 
-func _get_camera() -> Node3D:
-	if follow_target != null:
-		return follow_target
+func _active_camera() -> Camera3D:
 	if Engine.is_editor_hint():
 		var editor_interface = Engine.get_singleton("EditorInterface")
 		if editor_interface == null:
@@ -232,55 +115,12 @@ func _get_camera() -> Node3D:
 	return get_viewport().get_camera_3d()
 
 
-func _follow_camera() -> void:
+func _update_transform_and_extent() -> void:
 	if _mesh_instance == null or not is_instance_valid(_mesh_instance):
 		return
-	if fixed_world_grid:
-		_mesh_instance.global_position = Vector3(0.0, sea_level, 0.0)
-		return
-	var anchor := _get_camera()
+	_apply_extent(_desired_extent())
+	var anchor: Node3D = follow_target if follow_target != null else _active_camera()
 	if anchor == null:
 		return
 	var p := anchor.global_position
-	_mesh_instance.global_position = Vector3(snappedf(p.x, cell_size), sea_level, snappedf(p.z, cell_size))
-
-
-func _build_grid_mesh() -> ArrayMesh:
-	# Un-indexed quads with UV storing offset to corner `a` so the shader computes one analytical flat normal per quad.
-	var cells := _half * 2
-	var tri_count := cells * cells * 2
-	var verts := PackedVector3Array()
-	var uv_to_corner := PackedVector2Array()
-	verts.resize(tri_count * 3)
-	uv_to_corner.resize(tri_count * 3)
-
-	var w := 0
-	for row in cells:
-		for col in cells:
-			var a := Vector2(col - _half, row - _half) * cell_size
-			var b := a + Vector2(cell_size, 0.0)
-			var c := a + Vector2(0.0, cell_size)
-			var d := a + Vector2(cell_size, cell_size)
-			w = _write_triangle(verts, uv_to_corner, w, a, a, b, d)
-			w = _write_triangle(verts, uv_to_corner, w, a, a, d, c)
-
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_TEX_UV] = uv_to_corner
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var ext := _half * cell_size
-	var m := max_amplitude() + 1.0
-	mesh.custom_aabb = AABB(Vector3(-ext, -m, -ext), Vector3(ext * 2.0, m * 2.0, ext * 2.0))
-	return mesh
-
-
-func _write_triangle(verts: PackedVector3Array, uv_to_corner: PackedVector2Array, w: int, quad_a: Vector2, p0: Vector2, p1: Vector2, p2: Vector2) -> int:
-	verts[w] = Vector3(p0.x, 0.0, p0.y)
-	uv_to_corner[w] = quad_a - p0
-	verts[w + 1] = Vector3(p1.x, 0.0, p1.y)
-	uv_to_corner[w + 1] = quad_a - p1
-	verts[w + 2] = Vector3(p2.x, 0.0, p2.y)
-	uv_to_corner[w + 2] = quad_a - p2
-	return w + 3
+	_mesh_instance.global_position = Vector3(p.x, sea_level, p.z)
