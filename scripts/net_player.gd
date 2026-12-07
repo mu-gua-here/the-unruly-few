@@ -57,22 +57,26 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
-	# Not solid until the owner's first position arrives (it would sit at the origin), and never solid for its owner
+	# Not solid or visible until the owner's first position arrives (it would sit at the origin), and never for its owner
+	visible = false
 	collision_layer = 0
 	collision_mask = 0
+	GDSync.expose_func(submit_state)
+	GDSync.expose_func(request_push)
+	GDSync.expose_func(apply_push)
+	GDSync.expose_func(apply_damage)
 
 
 func _is_mine() -> bool:
-	return owner_id == multiplayer.get_unique_id()
+	return owner_id == GDSync.get_client_id()
 
 
-# --- Reporting state (owner -> server) ---
+# --- Reporting state (owner -> host) ---
 
-@rpc("any_peer", "call_remote", "unreliable_ordered")
 func submit_state(pos: Vector3, health: int, hunger: int, energy: int) -> void:
-	if not multiplayer.is_server():
+	if not GDSync.is_host():
 		return
-	if multiplayer.get_remote_sender_id() != owner_id:
+	if GDSync.get_sender_id() != owner_id:
 		return # only the owner may change their avatar
 	if not pos.is_finite() or absf(pos.x) > MAX_POS_COORD or absf(pos.y) > MAX_POS_COORD or absf(pos.z) > MAX_POS_COORD:
 		return
@@ -99,18 +103,17 @@ func _flush_push(delta: float) -> void:
 	_push_timer = push_send_interval
 	var dv := _pending_push.limit_length(MAX_PUSH_SPEED)
 	_pending_push = Vector3.ZERO
-	if multiplayer.is_server():
-		apply_push.rpc_id(owner_id, dv) # a citizen or log on the server shoved them
+	if GDSync.is_host():
+		GDSync.call_func_on(owner_id, apply_push, dv) # a citizen or log on the host shoved them
 	else:
-		request_push.rpc_id(1, dv) # another player shoved them: let the server relay it
+		GDSync.call_func_on(GDSync.get_host(), request_push, dv) # another player shoved them: let the host relay it
 
 
-# Runs on the server: `self` is the avatar that was pushed, the sender is the one who pushed.
-@rpc("any_peer", "call_remote", "reliable")
+# Runs on the host: `self` is the avatar that was pushed, the sender is the one who pushed.
 func request_push(dv: Vector3) -> void:
-	if not multiplayer.is_server():
+	if not GDSync.is_host():
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var sender: int = GDSync.get_sender_id()
 	if sender == owner_id or not dv.is_finite() or dv.length() > MAX_PUSH_SPEED + 0.5:
 		return
 	var pusher := get_parent().get_node_or_null(str(sender)) as NetPlayer
@@ -120,22 +123,20 @@ func request_push(dv: Vector3) -> void:
 	if now - pusher._last_push_msec < 50:
 		return # flood guard
 	pusher._last_push_msec = now
-	apply_push.rpc_id(owner_id, dv)
+	GDSync.call_func_on(owner_id, apply_push, dv)
 
 
 # Runs on the pushed player's own client
-@rpc("authority", "call_remote", "reliable")
 func apply_push(dv: Vector3) -> void:
 	var player := Globals.player as Carrier
 	if _is_mine() and player != null:
 		player.receive_push(dv)
 
 
-# --- Damage (server -> victim) ---
+# --- Damage (host -> victim) ---
 
-# A citizen hit this player. The server decides that (it runs the citizens), the victim's own client applies it
+# A citizen hit this player. The host decides that (it runs the citizens), the victim's own client applies it
 # to their real Player, which is where health lives.
-@rpc("authority", "call_remote", "reliable")
 func apply_damage(amount: float, source_position: Vector3, knockback_force: float) -> void:
 	var player := Globals.player
 	if _is_mine() and player != null and player.has_method("take_damage"):
@@ -146,18 +147,25 @@ func apply_damage(amount: float, source_position: Vector3, knockback_force: floa
 
 func _physics_process(delta: float) -> void:
 	if _is_mine():
-		if multiplayer.is_server():
-			return
 		_send_timer -= delta
 		if _send_timer > 0.0:
 			return
 		_send_timer = send_interval
 		var player := Globals.player as Carrier
 		if player != null:
-			submit_state.rpc_id(1, player.global_position, roundi(player.health), roundi(player.hunger), roundi(player.energy))
+			if GDSync.is_host():
+				net_position = player.global_position
+				net_health = clampi(roundi(player.health), 0, 100)
+				net_hunger = clampi(roundi(player.hunger), 0, 100)
+				net_energy = clampi(roundi(player.energy), 0, 100)
+				if Globals.network != null:
+					player_name = Globals.network.player_name
+					player_color = Globals.network.player_color
+			else:
+				GDSync.call_func_on(GDSync.get_host(), submit_state, player.global_position, roundi(player.health), roundi(player.hunger), roundi(player.energy))
 		return
 
-	# Somebody else's avatar (on the server too): follow their reported position
+	# Somebody else's avatar (on the host too): follow their reported position
 	if net_position == Vector3.ZERO:
 		return
 	if not _snapped:
@@ -166,7 +174,7 @@ func _physics_process(delta: float) -> void:
 		_prev_position = global_position
 		collision_layer = SOLID_LAYER
 		return
-	if multiplayer.is_server():
+	if GDSync.is_host():
 		global_position = net_position
 	else:
 		global_position = global_position.lerp(net_position, 1.0 - exp(-smoothing * delta))
@@ -178,8 +186,6 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	if multiplayer.is_server():
-		return # nothing to draw on the server
 	visible = _snapped and not _is_mine()
 	if visible:
 		_update_nameplate()

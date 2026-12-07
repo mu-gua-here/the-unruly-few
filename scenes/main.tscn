@@ -60,6 +60,9 @@
 [ext_resource type="Texture2D" uid="uid://b7xcu4jhpjpmd" path="res://scenes/ui/research_icon.svg" id="113_research_icon"]
 [ext_resource type="PackedScene" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
 [ext_resource type="PackedScene" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
+[ext_resource type="Script" uid="uid://xe2loijthdk6" path="res://addons/GD-Sync/Scripts/Types/NodeInstantiator.gd" id="116_node_instantiator"]
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="117_loading_screen"]
+[ext_resource type="PackedScene" path="res://scenes/ui/build_menu.tscn" id="118_build_menu"]
 
 [sub_resource type="Resource" id="Resource_nvyfr"]
 script = ExtResource("2_54v6r")
@@ -1526,6 +1529,10 @@ mesh = SubResource("PlaneMesh_clouds")
 [node name="Builder" type="Node3D" parent="." unique_id=837941451 node_paths=PackedStringArray("world_scene", "selector", "preview", "view_camera", "objects_root", "zone_overlay", "build_info_label", "build_hint_label", "cursor_sprite")]
 script = ExtResource("1_jybm7")
 structures = Array[ExtResource("2_54v6r")]([SubResource("Resource_2f3dj")])
+starting_citizens = null
+birth_min_stat = null
+birth_interval_days = null
+birth_chance = null
 world_scene = NodePath("../NavigationRegion3D")
 selector = NodePath("Selector")
 preview = NodePath("Selector/Preview")
@@ -1538,17 +1545,41 @@ resource_prop_meshes = Dictionary[String, PackedScene]({
 })
 build_layer = 1
 pick_plane_y = 6.0
+ground_item_name = null
+construction_item_name = null
+ground_collision_mask = null
+pick_collision_mask = null
+object_pick_layer = null
 zone_overlay = NodePath("../Zones")
 build_info_label = NodePath("../BuilderHUD/BuildInfoLabel")
 build_hint_label = NodePath("../BuilderHUD/BuildHintLabel")
 popup_scene = ExtResource("49_pickup_popup")
 cursor_sprite = NodePath("Selector/Sprite")
 demolish_ring_scene = ExtResource("47_demolish_ring")
+stack_columns = null
 stack_rows = 3
+stack_spacing = null
+stack_rotation_degrees = null
+stacked_resource_types = null
+piled_resource_types = null
+food_stack_base = null
+food_stack_spacing = null
 resource_prop_scenes = Dictionary[String, PackedScene]({
 "food": ExtResource("98_fruit_prop"),
 "hay": ExtResource("112_hay_prop")
 })
+food_stack_lift = null
+food_hunger = null
+seconds_per_year = null
+hungry_below = null
+eat_until = null
+eat_reach = null
+tree_regrow_days = null
+night_starts = null
+night_ends = null
+shelter_reach = null
+site_pick_height = null
+site_pick_padding_px = null
 
 [node name="Selector" type="Node3D" parent="Builder" unique_id=1038239160]
 
@@ -1905,12 +1936,15 @@ theme_override_fonts/font = ExtResource("16_vlub6")
 theme_override_font_sizes/font_size = 18
 text = "100%"
 
-[node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "name_dialog", "name_edit", "name_error", "name_confirm")]
+[node name="LoadingScreen" parent="." unique_id=700000040 instance=ExtResource("117_loading_screen")]
+
+[node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "loading_screen", "name_dialog", "name_edit", "name_error", "name_confirm")]
 process_mode = 3
 script = ExtResource("44_network")
 net_player_scene = ExtResource("45_net_player")
 net_players = NodePath("NetPlayers")
 status_label = NodePath("../NetworkHUD/Panel/StatusLabel")
+loading_screen = NodePath("../LoadingScreen")
 name_dialog = NodePath("../NameDialog")
 name_edit = NodePath("../NameDialog/Center/Panel/Margin/VBox/NameEdit")
 name_error = NodePath("../NameDialog/Center/Panel/Margin/VBox/ErrorLabel")
@@ -1918,13 +1952,21 @@ name_confirm = NodePath("../NameDialog/Center/Panel/Margin/VBox/ConfirmButton")
 
 [node name="NetPlayers" type="Node3D" parent="Network" unique_id=700000002]
 
-[node name="Spawner" type="MultiplayerSpawner" parent="Network" unique_id=700000003]
-_spawnable_scenes = PackedStringArray("uid://cknfqr1sh5grf")
-spawn_path = NodePath("../NetPlayers")
+[node name="Spawner" type="Node" parent="Network" unique_id=700000003]
+script = ExtResource("116_node_instantiator")
+target_location = NodePath("")
+scene = null
+replicate_on_join = true
+sync_starting_changes = true
+excluded_properties = PackedStringArray()
 
-[node name="CitizenSpawner" type="MultiplayerSpawner" parent="Network" unique_id=700000030]
-_spawnable_scenes = PackedStringArray("uid://cwik60akjhciu")
-spawn_path = NodePath("../../Builder")
+[node name="CitizenSpawner" type="Node" parent="Network" unique_id=700000030]
+script = ExtResource("116_node_instantiator")
+target_location = NodePath("")
+scene = null
+replicate_on_join = true
+sync_starting_changes = true
+excluded_properties = PackedStringArray()
 
 [node name="WorldSync" type="Node" parent="Network" unique_id=700000031 node_paths=PackedStringArray("builder", "day_night")]
 script = ExtResource("46_world_sync")
@@ -1962,6 +2004,7 @@ debug_color = Color(0.4268808, 0.8921722, 0.9999998, 1)
 
 [node name="PlayerHUD" type="CanvasLayer" parent="." unique_id=1851072183 node_paths=PackedStringArray("vignette", "energy_vignette", "health_bar", "health_label", "hunger_bar", "hunger_label", "energy_bar", "energy_label", "citizen_stats_bar", "clock_label", "day_night")]
 layer = 5
+visible = false
 script = ExtResource("35_player_hud")
 vignette = NodePath("Vignette")
 energy_vignette = NodePath("EnergyVignette")
@@ -2347,7 +2390,7 @@ text = "Start a new civilisation"
 [node name="Quit" type="Button" parent="GameOver/Center/VBox" unique_id=1367083477]
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
-text = "Quit"
+text = "Quit to menu"
 
 [node name="SleepOverlay" type="CanvasLayer" parent="." unique_id=1066679907 node_paths=PackedStringArray("black", "label")]
 layer = 4
@@ -2378,6 +2421,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="BuilderHUD" type="CanvasLayer" parent="." unique_id=544195863]
+visible = false
 
 [node name="BuildInfoLabel" type="Label" parent="BuilderHUD" unique_id=1332177076]
 offset_left = 20.0
@@ -2414,6 +2458,7 @@ vertical_alignment = 1
 
 [node name="NetworkHUD" type="CanvasLayer" parent="." unique_id=700000004]
 layer = 6
+visible = false
 
 [node name="Panel" type="PanelContainer" parent="NetworkHUD" unique_id=700000005]
 propagate_maximum_size = false
@@ -2449,15 +2494,20 @@ save_dialog = NodePath("../SaveManager/SaveDialog")
 
 [node name="PolicyEditor" parent="." unique_id=1485036312 instance=ExtResource("104_policy_editor")]
 
+[node name="BuildMenu" parent="." unique_id=1485036313 instance=ExtResource("118_build_menu")]
+
 [node name="MobileHUD" parent="." unique_id=912345699 instance=ExtResource("114_mobile_hud")]
+visible = false
 
 [node name="InventoryBar" parent="." unique_id=912345700 instance=ExtResource("115_inventory_bar")]
+visible = false
 
 [node name="Innovation" type="Node" parent="." unique_id=493407524]
 script = ExtResource("105_innovation")
 discoveries = Array[ExtResource("111_discovery_script")]([ExtResource("107_disc_oral"), ExtResource("108_disc_farming"), ExtResource("109_disc_storage"), ExtResource("110_disc_writing")])
 
 [node name="ResearchHUD" type="CanvasLayer" parent="." unique_id=1772407473 node_paths=PackedStringArray("innovation", "window", "icon_button", "toast_panel", "toast_label")]
+visible = false
 script = ExtResource("106_research_hud")
 innovation = NodePath("../Innovation")
 window = NodePath("../ResearchWindow")
@@ -2471,7 +2521,7 @@ offset_left = 20.0
 offset_top = 60.0
 offset_right = 84.0
 offset_bottom = 124.0
-tooltip_text = "Tribal Wisdom (research, R)"
+tooltip_text = "Tribal Wisdom (research, G)"
 focus_mode = 0
 theme = ExtResource("34_dgi5k")
 icon = ExtResource("113_research_icon")
@@ -2489,7 +2539,7 @@ offset_top = -22.0
 offset_right = 46.0
 offset_bottom = -3.0
 grow_vertical = 0
-text = "R"
+text = "G"
 
 [node name="Toast" type="PanelContainer" parent="ResearchHUD" unique_id=54483541]
 visible = false
@@ -2513,6 +2563,7 @@ theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 12
 
 [node name="Label" type="RichTextLabel" parent="ResearchHUD/Toast/Margin" unique_id=1319939611]
+visible = false
 custom_minimum_size = Vector2(560, 0)
 layout_mode = 2
 mouse_filter = 2
@@ -2598,6 +2649,7 @@ layer = 12
 
 [node name="FpsLabel" type="Label" parent="FpsLayer" unique_id=311253815]
 unique_name_in_owner = true
+visible = false
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0

@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://cupa81y0w0n4l" path="res://scripts/citizen.gd" id="1_fhwll"]
 [ext_resource type="PackedScene" uid="uid://bkgvgs6dkcy8o" path="res://scenes/nameplate.tscn" id="2_nameplate"]
+[ext_resource type="Script" path="res://addons/GD-Sync/Scripts/Types/PropertySynchronizer.gd" id="3_propsync"]
 
 [sub_resource type="ORMMaterial3D" id="ORMMaterial3D_3aquc"]
 albedo_color = Color(0.09803922, 1, 0.5254902, 1)
@@ -72,6 +73,8 @@ use_3d_avoidance = false
 [node name="Nameplate" parent="." unique_id=462553943 instance=ExtResource("2_nameplate")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
 
-[node name="Sync" type="MultiplayerSynchronizer" parent="." unique_id=915472416]
-replication_interval = 0.05
-replication_config = SubResource("SceneReplicationConfig_citizen")
+[node name="Sync" type="Node" parent="." unique_id=915472416]
+script = ExtResource("3_propsync")
+refresh_rate = 20
+node_path = NodePath("..")
+properties = PackedStringArray("net_position", "net_name", "net_id", "net_age", "net_job", "net_happiness", "net_energy", "net_health", "net_hostile", "net_hunger", "net_approval")

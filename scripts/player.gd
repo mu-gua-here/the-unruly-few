@@ -98,12 +98,13 @@ func _physics_process(delta: float) -> void:
 	_update_sleep_hold(delta)
 	if not is_resting and _sleep_msg_timer > 0.0:
 		_sleep_msg_timer = maxf(_sleep_msg_timer - delta / maxf(Engine.time_scale, 0.01), 0.0) # (real seconds)
-		if _sleep_msg_timer > 0.0 and (grab_hint == null or not grab_hint.visible or grab_hint_label == null or grab_hint_label.text == ""):
+		if _sleep_msg_timer > 0.0:
 			_set_grab_hint(_sleep_msg)
 			if grab_hint != null:
 				grab_hint.modulate.a = clampf(_sleep_msg_timer / SLEEP_MSG_FADE, 0.0, 1.0)
 	if is_resting:
-		_set_grab_hint("You passed out from exhaustion..." if collapsed else ("Sleeping... [E] or [X] to get up" if sleeping_in_shelter else "Sleeping... [X] to get up (or you wake when rested, or when something hurts you)")) # (a sleeping player is not carrying anything the hint could be about)
+		var sk := _sleep_key_name()
+		_set_grab_hint("You passed out from exhaustion..." if collapsed else ("Sleeping... [E] or [%s] to get up" % sk if sleeping_in_shelter else "Sleeping... [%s] to get up (or you wake when rested, or when something hurts you)" % sk)) # (a sleeping player is not carrying anything the hint could be about)
 	
 	if not Globals.dev_mode:
 		_apply_gravity(delta) # see carrier.gd -- gradual sink in water, normal gravity on land
@@ -476,7 +477,7 @@ func _grabbable_prop_at(screen_pos: Vector2, is_client: bool) -> ResourceProp:
 			prop = candidate
 	if prop == null or prop.collected:
 		return null
-	if not prop.can_be_grabbed():
+	if not prop.can_be_grabbed(is_client):
 		return null
 	if not is_client and (prop.held or prop.is_puppet):
 		return null
@@ -552,7 +553,7 @@ func _update_pick_hover(is_client: bool, full: bool) -> void:
 	if _can_pick_by_click():
 		var screen_pos := Globals.aim_position()
 		_hover_prop = _grabbable_prop_at(screen_pos, is_client)
-		if _hover_prop == null and not full and not is_client:
+		if _hover_prop == null and not full:
 			_hover_bush = builder.pick_bush_at(screen_pos, global_position, GRAB_REACH)
 	var target: Node3D = _hover_prop
 	if target == null:
@@ -594,11 +595,19 @@ func _try_click_grab(screen_pos: Vector2) -> bool:
 			_held_props.append(prop)
 		_set_hover_outline(null)
 		return true
-	if is_client or _held_props.size() >= ResourceProp.MAX_CARRY:
+	var carried_count := _held_prop_names.size() if is_client else _held_props.size()
+	if carried_count >= ResourceProp.MAX_CARRY:
 		return false
 	var bush: FruitBush = builder.pick_bush_at(screen_pos, global_position, GRAB_REACH)
 	if bush == null:
 		return false
+	if is_client:
+		var sync = Globals.world_sync
+		if sync == null:
+			return false
+		sync.req_pick_bush(String(bush.get_path()))
+		_set_hover_outline(null)
+		return true
 	var fruit: ResourceProp = builder.pick_bush_fruit(bush)
 	if fruit == null:
 		return false
@@ -627,6 +636,8 @@ func _update_grab_online() -> void:
 			_set_grab_hint("Click to grab log%s" % drop_hint)
 		else:
 			_set_grab_hint("Click to grab (%d/%d)%s" % [_held_prop_names.size(), ResourceProp.MAX_CARRY, drop_hint])
+	elif _hover_bush != null:
+		_set_grab_hint("Click to pick fruit (%d/%d)%s" % [_held_prop_names.size(), ResourceProp.MAX_CARRY, drop_hint])
 	elif not _held_prop_names.is_empty():
 		if full:
 			_set_grab_hint("Hands full (%d/%d) - [Q] Drop" % [_held_prop_names.size(), ResourceProp.MAX_CARRY])
@@ -636,7 +647,10 @@ func _update_grab_online() -> void:
 		_set_grab_hint("")
 
 func _on_grab_result(prop_name: String, ok: bool) -> void:
-	if not ok:
+	if ok:
+		if not _held_prop_names.has(prop_name):
+			_held_prop_names.append(prop_name)
+	else:
 		_held_prop_names.erase(prop_name)
 
 func _set_grab_hint(text: String) -> void:
@@ -651,7 +665,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
 		Globals.dev_mode = not Globals.dev_mode
-	if event is InputEventKey and event.keycode == SLEEP_KEY and not event.echo:
+	if event is InputEventKey and event.is_action(SLEEP_ACTION) and not event.echo:
 		if not event.pressed:
 			_cancel_sleep_hold()
 		elif is_resting or Globals.dev_mode:
@@ -741,8 +755,6 @@ var _stump_progress := 0.0
 
 ## Click-and-hold on a stump in reach (like chopping a tree): a bar fills, then it is gone for good (Builder.clear_stump)
 func _try_start_stump(screen_pos: Vector2) -> void:
-	if Globals.online_client:
-		return
 	var stump: Node3D = builder.pick_stump_node_at(screen_pos)
 	if stump != null and Builder.flat_distance(global_position, stump.global_position) <= Builder.PLAYER_WORK_REACH:
 		_stump_target = stump
@@ -767,7 +779,11 @@ func _update_stump_clearing(delta: float) -> void:
 	if _stump_progress >= STUMP_CLEAR_TIME:
 		var stump := _stump_target
 		_stop_stump_clearing()
-		builder.clear_stump(stump)
+		if Globals.online_client:
+			if Globals.world_sync != null:
+				Globals.world_sync.req_clear_stump(builder.stump_tree_name(stump), String(stump.get_path()))
+		else:
+			builder.clear_stump(stump)
 var _bury_progress := 0.0
 
 func _update_burying(delta: float) -> void:
@@ -816,7 +832,15 @@ func _update_hut_sleep() -> void:
 
 ## Lie down / get up. Sleeping recharges energy much faster than standing around (and fastest beside a shelter), but only works
 ## while you are standing on the ground and not already fully rested.
-const SLEEP_KEY := KEY_X # (Z is zone mode, C is descend)
+const SLEEP_ACTION := &"sleep"
+const SLEEP_MAX_ENERGY_RATIO := 0.8
+
+func _sleep_key_name() -> String:
+	if InputMap.has_action(SLEEP_ACTION):
+		for ev in InputMap.action_get_events(SLEEP_ACTION):
+			if ev is InputEventKey:
+				return ev.as_text_physical_keycode() if ev.physical_keycode != KEY_NONE else ev.as_text_keycode()
+	return "U"
 const SLEEP_WAKE_DAMAGE := 1.0 # health lost since falling asleep (or since the best health reached asleep) that wakes you
 const SLEEP_MSG_DURATION := 2.5
 const SLEEP_MSG_FADE := 1.0
@@ -896,7 +920,7 @@ func mobile_sleep_pressed(pressed: bool) -> void:
 func _update_sleep_hold(delta: float) -> void:
 	if not _sleep_holding:
 		return
-	if is_resting or collapsed or is_dead or Globals.is_gameplay_input_blocked() or not (Input.is_key_pressed(SLEEP_KEY) or mobile_sleep_held) \
+	if is_resting or collapsed or is_dead or Globals.is_gameplay_input_blocked() or not (Input.is_action_pressed(SLEEP_ACTION) or mobile_sleep_held) \
 			or Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down").length() > 0.1 or Globals.mobile_move.length() > 0.1:
 		_cancel_sleep_hold()
 		return
@@ -905,7 +929,7 @@ func _update_sleep_hold(delta: float) -> void:
 		_cancel_sleep_hold()
 		_toggle_sleep() # re-checks everything, and refuses with a message if it no longer works
 	else:
-		_set_grab_hint("Hold [X] to sleep... %d%%" % int(100.0 * _sleep_hold / SLEEP_HOLD_TIME))
+		_set_grab_hint("Hold [%s] to sleep... %d%%" % [_sleep_key_name(), int(100.0 * _sleep_hold / SLEEP_HOLD_TIME)])
 
 ## Why you can't lie down right now ("" = you can)
 func _sleep_block_reason() -> String:
@@ -914,8 +938,8 @@ func _sleep_block_reason() -> String:
 	# (standing on a slope or a log can flicker is_on_floor(), so a nearly still body counts as standing)
 	if not is_on_floor() and absf(velocity.y) > 0.5:
 		return "You can't sleep in mid-air"
-	if energy >= max_energy:
-		return "Energy is already full"
+	if energy >= max_energy * SLEEP_MAX_ENERGY_RATIO:
+		return "You're not tired enough to sleep (energy must be under 80%)"
 	if hunger <= 0.0:
 		return "You're starving: eat something first" # starving hurts, which would wake you at once
 	return ""

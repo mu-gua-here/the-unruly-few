@@ -618,6 +618,83 @@ func reset_to_default_traditions() -> void:
 	_install_default_traditions()
 	policies_changed.emit()
 
+func serialize_policies() -> Array:
+	var out: Array = []
+	for p in policies:
+		if p != null:
+			out.append(_serialize_policy(p))
+	return out
+
+func apply_serialized_policies(data: Array) -> void:
+	var loaded: Array[Policy] = []
+	for item in data:
+		if item is Dictionary:
+			loaded.append(_deserialize_policy(item))
+	policies = loaded
+	policies_changed.emit()
+
+func _serialize_policy(p: Policy) -> Dictionary:
+	var acts: Array = []
+	for a in p.actions:
+		if a != null:
+			acts.append({"kind": int(a.kind), "activity": int(a.activity), "zone": int(a.zone)})
+	return {
+		"policy_name": p.policy_name,
+		"priority": p.priority,
+		"enabled": p.enabled,
+		"is_default": p.is_default,
+		"survival": p.survival,
+		"only_when_idle": p.only_when_idle,
+		"revision": p.revision,
+		"condition": _serialize_condition(p.condition),
+		"actions": acts,
+	}
+
+func _serialize_condition(c: Condition) -> Variant:
+	if c == null:
+		return null
+	var kids: Array = []
+	for child in c.children:
+		kids.append(_serialize_condition(child))
+	return {"kind": int(c.kind), "field": c.field, "op": c.op, "value": c.value, "children": kids}
+
+func _deserialize_policy(d: Dictionary) -> Policy:
+	var p := Policy.new()
+	p.policy_name = String(d.get("policy_name", ""))
+	p.priority = int(d.get("priority", 0))
+	p.enabled = bool(d.get("enabled", true))
+	p.is_default = bool(d.get("is_default", false))
+	p.survival = bool(d.get("survival", false))
+	p.only_when_idle = bool(d.get("only_when_idle", false))
+	p.revision = int(d.get("revision", 0))
+	p.condition = _deserialize_condition(d.get("condition", null))
+	var acts: Array[Action] = []
+	for a_dict in d.get("actions", []):
+		if a_dict is Dictionary:
+			var a := Action.new()
+			a.kind = int(a_dict.get("kind", Action.Kind.ASSIGN_GATHER)) as Action.Kind
+			a.activity = int(a_dict.get("activity", Action.Activity.ENTER)) as Action.Activity
+			a.zone = int(a_dict.get("zone", ZoneMap.Type.RESTRICTED))
+			acts.append(a)
+	p.actions = acts
+	return p
+
+func _deserialize_condition(d: Variant) -> Condition:
+	if not (d is Dictionary):
+		return null
+	var c := Condition.new()
+	c.kind = int(d.get("kind", Condition.Kind.LEAF)) as Condition.Kind
+	c.field = String(d.get("field", ""))
+	c.op = String(d.get("op", "=="))
+	c.value = d.get("value", null)
+	var kids: Array[Condition] = []
+	for child_dict in d.get("children", []):
+		var child := _deserialize_condition(child_dict)
+		if child != null:
+			kids.append(child)
+	c.children = kids
+	return c
+
 ## The settlement's starting rules ("Default Traditions" in the design doc): customs every new civilisation begins with, so the
 ## editor is never a blank canvas. Hunger, exhaustion and bedtime are NOT traditions: they are innate (see Citizen._update_needs and
 ## Player), so what is left here is how the community arranges itself.

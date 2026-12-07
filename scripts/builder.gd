@@ -196,7 +196,7 @@ var plane: Plane # Used for raycasting mouse
 var build_mode: bool = false  # true = interact mode (cursor out: building, or deleting when delete_mode is on)
 var delete_mode: bool = false # only while build_mode: clicking a building takes it apart (see Player._try_start_work)
 
-const DELETE_MODE_HINT := "DEMOLISH MODE - click and hold a building to take it apart\n[B] back to building"
+const DELETE_MODE_HINT := "DEMOLISH MODE - click and hold a building to take it apart\n[X] or [N] back to building"
 const NO_ID := ""
 const BUILD_RANGE_CELLS := 5 # how many grid cells from the player a structure may be placed
 const MAX_PLANTED_OBJECTS := 5000 # hard cap on free-standing planted objects (trees) to prevent unbounded growth
@@ -469,12 +469,21 @@ func pick_stump_node_at(screen_pos: Vector2) -> Node3D:
 	return found
 
 ## Removes a stump for good: it never grows back into a tree, and its spot is free to build on. Server / offline only.
+func stump_tree_name(stump: Node3D) -> String:
+	for tree_name in _stump_nodes:
+		if _stump_nodes[tree_name] == stump:
+			return tree_name
+	return ""
+
 func clear_stump(stump: Node3D) -> void:
 	if not is_instance_valid(stump) or Globals.online_client:
 		return
+	var cleared_name := ""
+	var stump_path := String(stump.get_path()) if stump.is_inside_tree() else ""
 	clear_stump_progress(stump)
 	for tree_name in _stump_nodes.keys():
 		if _stump_nodes[tree_name] == stump:
+			cleared_name = tree_name
 			_stump_nodes.erase(tree_name)
 			for i in range(_stumps.size() - 1, -1, -1):
 				if _stumps[i]["name"] == tree_name:
@@ -482,6 +491,17 @@ func clear_stump(stump: Node3D) -> void:
 			if felled_objects.has(tree_name) and not cleared_stumps.has(tree_name):
 				cleared_stumps.append(tree_name)
 	stump.queue_free()
+	_net("stump_clear", [cleared_name, stump_path])
+
+func apply_stump_clear(tree_name: String, stump_path: String) -> void:
+	var stump: Node3D = _stump_nodes.get(tree_name) as Node3D if tree_name != "" else null
+	if stump == null and stump_path != "":
+		stump = get_node_or_null(NodePath(stump_path)) as Node3D
+	if tree_name != "":
+		_stump_nodes.erase(tree_name)
+	if stump != null and is_instance_valid(stump):
+		clear_stump_progress(stump)
+		stump.queue_free()
 
 ## Clears a felled tree's stump by tree node name (used when restoring cleared stumps from a save).
 func clear_stump_by_name(tree_name: String) -> void:
@@ -526,6 +546,7 @@ func _setup_zones() -> void:
 	# The Zones GridMap's position, cell size and cell scale are set by hand in the editor, so it looks in the game exactly
 	# as it does there. Tiles placed on it in the editor are the starting zones: they are read into the zone data as they are.
 	zones.cell_changed.connect(_on_zone_cell_changed)
+	zones.defs_changed.connect(_on_zone_defs_changed)
 	if zone_overlay != null and zone_overlay.mesh_library != null:
 		var lib := zone_overlay.mesh_library
 		for cell in zone_overlay.get_used_cells():
@@ -670,14 +691,48 @@ func perform_paint_zones(cells: Array, zone: int) -> void:
 	if not applied.is_empty():
 		_net("zones", [applied, zone])
 
+# A zone was defined, renamed, recoloured or deleted: the server sends every client the full list of custom zone definitions
+# (they live in a static registry that only this process has), and it lands in the late-joiner log ahead of the tiles that use them
+func _on_zone_defs_changed() -> void:
+	_net("zone_defs", [ZoneMap.custom_defs()])
+
+# Client side of "zone_defs": replaces the custom zone definitions with the server's. Tiles of a zone that no longer exists are cleared.
+func apply_zone_defs(defs: Array) -> void:
+	var clean: Array = []
+	var keep := {}
+	for d in defs:
+		if not d is Dictionary:
+			continue
+		var type := int(d.get("type", 0))
+		if type < ZoneMap.FIRST_CUSTOM_TYPE or keep.has(type):
+			continue
+		keep[type] = true
+		var zone_color = d.get("color", Color.WHITE)
+		clean.append({
+			"type": type,
+			"label": str(d.get("label", "Zone")).left(48),
+			"color": zone_color if zone_color is Color else Color.WHITE,
+			"blocks_building": bool(d.get("blocks_building", false)),
+		})
+	for type in ZoneMap.zone_types():
+		if ZoneMap.is_custom(type) and not keep.has(type):
+			for cell in zones.cells_of(type).duplicate():
+				zones.set_type(cell, ZoneMap.Type.NONE)
+	ZoneMap.load_custom_defs(clean)
+	zones.defs_changed.emit() # redraws the outlines and the zone lists
+
 # Client side of "zones" (the server already checked them)
 func apply_zones(cells: Array, zone: int) -> void:
+	if not ZoneMap.is_valid(zone):
+		return # a zone this client has no definition for (deleted since): its tiles would be invisible orphans
 	for cell in cells:
-		zones.set_type(cell, zone)
+		if cell is Vector3i:
+			zones.set_type(cell, zone)
 
 # For the save file (see SaveManager): tiles by zone NAME, never by enum number
 func restore_zones(cells: PackedVector3Array, names: PackedStringArray) -> void:
 	zones.clear()
+	_net("zone_defs", [ZoneMap.custom_defs()]) # definitions first: clients drop tiles whose zone is unknown
 	for i in mini(cells.size(), names.size()):
 		var type := ZoneMap.type_from_item(names[i])
 		if type != ZoneMap.Type.NONE:
@@ -691,19 +746,21 @@ func restore_zones(cells: PackedVector3Array, names: PackedStringArray) -> void:
 # --- Zone tiles: chosen by condition or picked by hand (both start from the Zones tab of the policy editor) ----------------
 
 var zone_edit_type: int = ZoneMap.Type.NONE # the zone whose tiles are being picked by hand right now; NONE = not picking
+var _last_zone_edit_type: int = ZoneMap.Type.NONE
 var zone_edit_erase := false # the brush takes tiles away from that zone instead of adding them
 var _zone_last_cell: Variant = null # the tile the brush last touched this stroke (null = no stroke going)
 var _zone_edit_prev_build_mode := false
 var _zone_edit_snapshot: Dictionary = {} # Vector3i -> old zone type before this edit session (for Cancel)
 
 # Hand picking: click or drag tiles in the world to add them to the zone. The inventory bar offers Add / Erase, and
-# Confirm / Cancel buttons sit at the bottom (B and Enter confirm, Esc cancels).
+# Confirm / Cancel buttons sit at the bottom (B, N, Z, and Enter confirm, Esc cancels).
 func begin_zone_edit(type: int) -> void:
 	if type == ZoneMap.Type.NONE or not ZoneMap.is_valid(type):
 		return
 	if zone_edit_type == ZoneMap.Type.NONE:
 		_zone_edit_prev_build_mode = build_mode
 	zone_edit_type = type
+	_last_zone_edit_type = type
 	zone_edit_erase = false
 	_zone_last_cell = null
 	_zone_edit_snapshot.clear()
@@ -778,6 +835,14 @@ func _zone_paint_step(delta: float) -> void:
 			fresh.append(c)
 	if fresh.is_empty():
 		return
+	if Globals.online_client and Globals.player != null:
+		# The server only accepts tiles near the player (WorldSync._req_zones): don't send what it would drop
+		var player_pos: Vector3 = Globals.player.global_position
+		fresh = fresh.filter(func(c: Vector3i) -> bool:
+			return flat_distance(player_pos, grid.to_global(grid.map_to_local(c))) <= WorldSync.ZONE_PAINT_REACH)
+		if fresh.is_empty():
+			_flash_build_hint("Too far away to paint there.")
+			return
 	for c in fresh:
 		if not _zone_edit_snapshot.has(c):
 			_zone_edit_snapshot[c] = zones.get_type(c)
@@ -1059,7 +1124,10 @@ func _regrow_tick(delta: float) -> void:
 		for node in get_tree().get_nodes_in_group("gatherable"):
 			var gatherable := node as Gatherable
 			if gatherable != null:
+				var before_fruits: int = gatherable.fruits_left() if gatherable is FruitBush else -1
 				gatherable.regrow(days_passed)
+				if gatherable is FruitBush and gatherable.fruits_left() != before_fruits:
+					_net("bush_fruits", [String(gatherable.get_path()), gatherable.fruits_left()])
 
 # Nobody (player, online player, citizen) close enough to end up inside a trunk that appears here
 func _stump_is_clear(pos: Vector3) -> bool:
@@ -1698,7 +1766,7 @@ func notify_stockpile_full(pos: Vector3, resource_type: String) -> void:
 	var popup: PickupPopup = popup_scene.instantiate()
 	add_child(popup)
 	var stock_name := "Food" if resource_type == "food" else ("Hay" if resource_type == "hay" else "Log")
-	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Z, pick the stockpile brush and paint more tiles" % stock_name)
+	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press B -> Zones (or N then Z) to paint more tiles" % stock_name)
 
 func has_food() -> bool:
 	return int(map.stockpile.get("food", 0)) > 0
@@ -1851,8 +1919,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if zone_edit_type != ZoneMap.Type.NONE:
-		# Picking zone tiles: B or Enter confirm, Esc cancels; nothing else here applies
-		if event.is_action_pressed("build_toggle", false, true) or event.is_action_pressed("ui_accept"):
+		# Picking zone tiles: B, N, Z or Enter confirm; Esc cancels
+		if event.is_action_pressed("build_toggle", false, true) or event.is_action_pressed("quick_build", false, true) or event.is_action_pressed("zone_edit", false, true) or event.is_action_pressed("ui_accept"):
 			end_zone_edit()
 			if Audio:
 				Audio.play("sounds/toggle.ogg", -30)
@@ -1864,21 +1932,57 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("demolish", false, true):
-		if build_mode and not delete_mode:
-			_set_delete_mode(true)
-			if Audio:
-				Audio.play("sounds/toggle.ogg", -30)
+		enter_demolish_mode() if (not build_mode or not delete_mode) else toggle_build_mode()
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("build_toggle", false, true):
-		if delete_mode:
-			_set_delete_mode(false)
-		else:
-			build_mode = not build_mode
-			_set_delete_mode(false)
-		selector.visible = build_mode
+	elif event.is_action_pressed("quick_build", false, true):
+		toggle_build_mode()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("zone_edit", false, true):
+		if build_mode:
+			var zone := _last_zone_edit_type
+			if zone == ZoneMap.Type.NONE or not ZoneMap.is_valid(zone):
+				var types := ZoneMap.zone_types()
+				zone = types[0] if not types.is_empty() else ZoneMap.Type.NONE
+			if zone != ZoneMap.Type.NONE:
+				begin_zone_edit(zone)
+				if Audio:
+					Audio.play("sounds/toggle.ogg", -30)
+				get_viewport().set_input_as_handled()
+
+func enter_quick_build() -> void:
+	_set_delete_mode(false)
+	build_mode = true
+	if preview != null:
+		preview.visible = true
+	if selector != null:
+		selector.visible = true
+	if Audio:
+		Audio.play("sounds/toggle.ogg", -30)
+
+func enter_demolish_mode() -> void:
+	build_mode = true
+	_set_delete_mode(true)
+	if Audio:
+		Audio.play("sounds/toggle.ogg", -30)
+
+## Same as pressing B (build mode on/off; leaves demolish mode first). Called by the key and by the mobile Build button,
+## which cannot send a key event.
+func toggle_build_mode() -> void:
+	if Globals.is_gameplay_input_blocked():
+		return
+	if zone_edit_type != ZoneMap.Type.NONE:
+		end_zone_edit() # (it restores the cursor itself)
 		if Audio:
 			Audio.play("sounds/toggle.ogg", -30)
-		get_viewport().set_input_as_handled()
+		return
+	if delete_mode:
+		_set_delete_mode(false)
+	else:
+		build_mode = not build_mode
+		_set_delete_mode(false)
+	selector.visible = build_mode
+	if Audio:
+		Audio.play("sounds/toggle.ogg", -30)
 
 func _set_delete_mode(on: bool) -> void:
 	if delete_mode == on:
@@ -2324,6 +2428,7 @@ func pick_bush_fruit(bush: FruitBush) -> ResourceProp:
 	var spot := bush.take_fruit()
 	if spot == Vector3.INF:
 		return null
+	_net("bush_fruits", [String(bush.get_path()), bush.fruits_left()])
 	spawn_resource_prop(spot, bush.structure.secondary_resource_type, 1, true)
 	return get_node_or_null(NodePath("Prop_%d" % _prop_counter)) as ResourceProp
 

@@ -24,3 +24,6 @@ export.cfg
 *.x86_64
 *.wasm
 
+
+# GD-Sync API keys. Never commit these.
+addons/GD-Sync/keys.cfg

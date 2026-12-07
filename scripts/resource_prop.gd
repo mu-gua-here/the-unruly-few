@@ -261,8 +261,8 @@ func unpile() -> void:
 ## MAX_CARRY_LOGS at a time and it slows the carrier (see has_room_for / carry_speed_mult). A log lying on the pile can be
 ## taken off it too (stealing from the pile).
 ## Only the simulating copy (offline / host) can be grabbed; a client asks the server (WorldSync.req_prop_grab).
-func can_be_grabbed() -> bool:
-	if collected or held or is_puppet:
+func can_be_grabbed(allow_puppet: bool = false) -> bool:
+	if collected or held or (is_puppet and not allow_puppet):
 		return false
 	if in_pile:
 		return _arrived # still flying onto the pile: no; lying on it: yes, whatever it is

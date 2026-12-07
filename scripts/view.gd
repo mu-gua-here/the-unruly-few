@@ -140,6 +140,8 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if intro_playing:
 		_intro_time += delta
+		if not _intro_skipping and not intro_player.is_playing():
+			_end_intro()
 
 	_sync_shift_lock_state()
 	var target_h_offset := shift_lock_shoulder * (1.0 - smoothstep(0.0, 1.0, _fp_blend)) if shift_locked else 0.0
@@ -315,6 +317,7 @@ func play_intro() -> void:
 	_tp_pos_valid = false
 	intro_blend = 0.0
 	cancel_gameplay_input()
+	intro_player.stop()
 	intro_player.play(intro_animation)
 
 

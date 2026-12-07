@@ -53,9 +53,11 @@ func _ready() -> void:
 	_bind(_context_buttons["bury"], _set_player_flag.bind("mobile_bury_held", true), _set_player_flag.bind("mobile_bury_held", false))
 	_bind(_context_buttons["sleep"], _on_sleep_button.bind(true), _on_sleep_button.bind(false))
 
-	_bind($SafeArea/TopButtons/BuildButton, _tap_action.bind(&"build_toggle"))
+	# Build and Policy are not input actions on touch: the consumers listen for key events (Builder._unhandled_key_input,
+	# PolicyEditor._unhandled_input), which an InputEventAction never reaches. So call them directly.
+	_bind($SafeArea/TopButtons/BuildButton, _toggle_build_mode)
 	_bind(_rotate_btn, _tap_action.bind(&"rotate"))
-	_bind($SafeArea/TopButtons/PolicyButton, _tap_action.bind(&"open_policy_editor"))
+	_bind($SafeArea/TopButtons/PolicyButton, _toggle_policy_editor)
 	_bind($SafeArea/TopButtons/MenuButton, _tap_action.bind(&"pause_menu"))
 
 
@@ -227,6 +229,18 @@ func _tap_action(action: StringName) -> void:
 	rel.action = action
 	rel.pressed = false
 	Input.parse_input_event(rel)
+
+
+func _toggle_build_mode() -> void:
+	var builder = Globals.builder
+	if builder != null and builder.has_method("toggle_build_mode"):
+		builder.call("toggle_build_mode")
+
+
+func _toggle_policy_editor() -> void:
+	var editor := get_tree().get_first_node_in_group("policy_editor")
+	if editor != null and editor.has_method("toggle"):
+		editor.call("toggle")
 
 
 func _on_drop_down() -> void:

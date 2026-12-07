@@ -17,7 +17,7 @@ extends EditorScript
 # 5. Writes transform + wood_amount + chopped state for every tree to
 #    res://data/tree_instance_data.tres (a TreeInstanceDataSet resource).
 
-const TREE_NAME_PREFIX := "tree"
+const TREE_NAME_PREFIX := "PineTree"
 const OUTPUT_DATA_PATH := "res://data/tree_instance_data.tres"
 const MIN_WOOD_YIELD := 1
 const MAX_WOOD_YIELD := 3

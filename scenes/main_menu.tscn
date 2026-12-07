@@ -1,0 +1,108 @@
+[gd_scene format=3 uid="uid://bqfuvom4fith5"]
+
+[ext_resource type="Script" uid="uid://5pdx38vu821u" path="res://scripts/main_menu.gd" id="1_menu"]
+[ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="3_loading"]
+
+[node name="MainMenu" type="Control" unique_id=686317100]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_menu")
+
+[node name="Background" type="ColorRect" parent="." unique_id=305660128]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.07, 0.08, 0.1, 1)
+
+[node name="Center" type="CenterContainer" parent="." unique_id=861113844]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Center" unique_id=715407146]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/VBox" unique_id=1477024768]
+layout_mode = 2
+theme_override_font_sizes/font_size = 56
+text = "The Unruly Few"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="Center/VBox" unique_id=28131555]
+modulate = Color(1, 1, 1, 0.65)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Lead your people. Don't push them too far."
+horizontal_alignment = 1
+
+[node name="Spacer" type="Control" parent="Center/VBox" unique_id=672872341]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+
+[node name="Username" type="Label" parent="Center/VBox" unique_id=272883041]
+layout_mode = 2
+text = "Username"
+horizontal_alignment = 1
+
+[node name="NameEdit" type="LineEdit" parent="Center/VBox" unique_id=2066774269]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Your name"
+alignment = 1
+max_length = 16
+
+[node name="ErrorLabel" type="Label" parent="Center/VBox" unique_id=195509008]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.4, 1)
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+
+[node name="JoinButton" type="Button" parent="Center/VBox" unique_id=186335460]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Join Server"
+
+[node name="OfflineButton" type="Button" parent="Center/VBox" unique_id=1127372714]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Play Offline"
+
+[node name="QuitButton" type="Button" parent="Center/VBox" unique_id=1214540715]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Quit"
+
+[node name="VersionLabel" type="Label" parent="." unique_id=1828547767]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.4)
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -34.0
+offset_right = 116.0
+offset_bottom = -12.0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 12
+
+[node name="LoadingScreen" parent="." unique_id=1209381569 instance=ExtResource("3_loading")]
+unique_name_in_owner = true

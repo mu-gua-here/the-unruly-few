@@ -1,6 +1,6 @@
 extends Node
 
-## Pause menu (Esc or P): resume, save / load, quit, plus settings for audio, graphics and the interface.
+## Pause menu (Esc or M): resume, save / load, quit to menu, plus settings for audio, graphics and the interface.
 ## The UI itself is the PauseMenu node in main.tscn (edit it in the editor); this script only wires it up and applies the
 ## settings. Settings are saved to user://settings.cfg and re-applied every time the scene starts.
 ##
@@ -63,31 +63,53 @@ const QUALITY_INFO := {
 }
 const AUTO_INFO := "Starts at the best preset this device supports and steps down whenever the frame rate stays below %d%% of the FPS cap. Right now: %s."
 
-## Controls tab: label -> input actions (the key names are read from the InputMap, so rebinding in the project keeps this right)
-const CONTROL_ROWS := [
-	["Move", ["ui_up", "ui_left", "ui_down", "ui_right"]],
-	["Jump / swim up", ["player_jump"]],
-	["Swim down", ["descend"]],
-	["Run", ["run"]],
-	["Lock / free the pointer", ["shift_lock"]],
-	["Orbit camera (keys)", ["camera_left", "camera_right", "camera_forward", "camera_back"]],
-	["Zoom camera", ["zoom_in", "zoom_out", "zoom_in_hold", "zoom_out_hold"]],
-	["Drop carried item", ["drop"]],
-	["Build mode", ["build_mode"]],
-	["Demolish mode", ["demolish"]],
-	["Rotate building", ["rotate"]],
-	["Select hotbar slot", [
-		"selection_0", "selection_1", "selection_2", "selection_3", "selection_4",
-		"selection_5", "selection_6", "selection_7", "selection_8", "selection_9",
-	]],
-	["Change hotbar page", ["hotbar_page_prev", "hotbar_page_next"]],
-	["Open research window", ["open_research"]],
-	["Open policy editor", ["open_policy_editor"]],
-	["Show / hide clock", ["toggle_clock"]],
-	["Game speed (slower / normal / faster)", ["time_slower", "time_normal", "time_faster"]],
-	["Quick save", ["save"]],
-	["Quick load", ["load"]],
+## Keybinds tab: [display label, StringName action] — each action can be rebound and is saved under [keybinds] in settings.cfg
+const REBIND_ROWS := [
+	["Move forward", &"ui_up"],
+	["Move left", &"ui_left"],
+	["Move back", &"ui_down"],
+	["Move right", &"ui_right"],
+	["Jump / swim up", &"player_jump"],
+	["Swim down", &"descend"],
+	["Run", &"run"],
+	["Lock / free pointer", &"shift_lock"],
+	["Orbit camera left", &"camera_left"],
+	["Orbit camera right", &"camera_right"],
+	["Orbit camera up", &"camera_forward"],
+	["Orbit camera down", &"camera_back"],
+	["Zoom in (key)", &"zoom_in_hold"],
+	["Zoom out (key)", &"zoom_out_hold"],
+	["Drop carried item", &"drop"],
+	["Hold to drop all", &"grab"],
+	["Sleep", &"sleep"],
+	["Build menu", &"build_toggle"],
+	["Quick placement", &"quick_build"],
+	["Zone paint (in build mode)", &"zone_edit"],
+	["Demolish mode", &"demolish"],
+	["Rotate building", &"rotate"],
+	["Hotbar slot 1", &"selection_0"],
+	["Hotbar slot 2", &"selection_1"],
+	["Hotbar slot 3", &"selection_2"],
+	["Hotbar slot 4", &"selection_3"],
+	["Hotbar slot 5", &"selection_4"],
+	["Hotbar slot 6", &"selection_5"],
+	["Hotbar slot 7", &"selection_6"],
+	["Hotbar slot 8", &"selection_7"],
+	["Hotbar slot 9", &"selection_8"],
+	["Hotbar slot 0", &"selection_9"],
+	["Previous hotbar page", &"hotbar_page_prev"],
+	["Next hotbar page", &"hotbar_page_next"],
+	["Open research", &"open_research"],
+	["Open policy editor", &"open_policy_editor"],
+	["Show / hide clock", &"toggle_clock"],
+	["Game speed slower", &"time_slower"],
+	["Game speed normal", &"time_normal"],
+	["Game speed faster", &"time_faster"],
+	["Quick save", &"save"],
+	["Quick load", &"load"],
+	["Pause menu", &"pause_menu"],
 ]
+const DEFAULT_KEYBINDS_HINT := "Click a button to rebind (Esc cancels)"
 
 const TUTORIAL_CARDS := [
 	{
@@ -96,15 +118,16 @@ const TUTORIAL_CARDS := [
 	},
 	{
 		"title": "Claim a patch of ground",
-		"text": "Press [b]Z[/b] to paint zones, then [b]1-7[/b] to pick a brush. Click-drag to mark wood, hay or food stockpiles, gathering, building or restricted ground. A full stockpile means overflow on the ground - make room for more tiles.",
+		"text": "Press [b]B[/b] for the Build Menu (Buildings & Zones) or [b]N[/b] then [b]Z[/b] to paint zones quickly. A full stockpile means overflow on the ground - make room for more tiles.",
+	
 	},
 	{
 		"title": "Take in the whole valley",
-		"text": "Drag with the right or middle mouse button to orbit; left-drag empty ground works too. Scroll to zoom. Right-click a selected building to rotate it.",
+		"text": "Drag with the right or middle mouse button to orbit; left-drag empty ground works too. Scroll to zoom. Press [b]R[/b] to rotate a selected building.",
 	},
 	{
 		"title": "Look after yourself",
-		"text": "Carry fruit, then hold [b]F[/b] to eat. Press [b]X[/b] to sleep - time races ahead until you are rested or hurt. Playing offline? Use the game-speed keys to set your own pace.",
+		"text": "Carry fruit, then hold [b]F[/b] to eat. Hold [b]U[/b] (under 80% energy) to sleep - time races ahead until you are rested or hurt. Playing offline? Use the game-speed keys to set your own pace.",
 	},
 ]
 
@@ -126,12 +149,18 @@ const TUTORIAL_CARDS := [
 @onready var _center := %Center as Control
 @onready var _main_page := %MainPage as Control
 @onready var _settings_page := %SettingsPage as Control
+@onready var _slots_page := %SlotsPage as Control
+@onready var _slots_title := %SlotsTitle as Label
+@onready var _slot_buttons: Array[Button] = [%Slot1, %Slot2, %Slot3, %Slot4, %Slot5]
 @onready var _fps_label := %FpsLabel as Label
 @onready var _load_button := %LoadButton as Button
 @onready var _save_button := %SaveButton as Button
 @onready var _quit_button := %QuitButton as Button
 @onready var _quality_info := %QualityInfo as Label
 @onready var _quality_auto := %QualityAuto as Button
+@onready var _keybinds_list := %KeybindsList as VBoxContainer
+@onready var _keybinds_hint := %KeybindsHint as Label
+@onready var _reset_keybinds_button := %ResetKeybindsButton as Button
 
 # Settings (defaults here; overwritten by user://settings.cfg)
 var _quality: int = DEFAULT_QUALITY # with Auto on, the preset Auto is currently running
@@ -157,6 +186,9 @@ var _dirty := false
 var _syncing := false # true while the widgets are being set from the settings, so they don't write back
 var _tutorial_seen := false
 var _tutorial_index := 0
+var _default_keybinds := {} # StringName action -> Array[InputEvent]
+var _keybind_buttons := {} # StringName action -> Button
+var _listening_action: StringName = &""
 
 # Auto quality bookkeeping (msec timestamps, so the game-speed control can't skew it)
 var _auto_window_start := 0
@@ -176,11 +208,12 @@ func _ready() -> void:
 		_base_drag_sens = view.get("drag_sensitivity")
 	_default_atlas = int(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 4096))
 	_default_soft = int(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", 2))
+	_snapshot_default_keybinds()
 	_load_settings()
 	_connect_widgets()
-	_build_controls_text()
+	_build_keybinds_ui()
 	var web := OS.has_feature("web")
-	_quit_button.visible = not web # a browser tab can't be quit from inside
+	_quit_button.visible = true
 	%VsyncCheck.visible = not web # the browser owns vsync
 	%QualityUltra.visible = _ultra_supported()
 	_sync_widgets()
@@ -240,7 +273,12 @@ func _input(event: InputEvent) -> void:
 				_finish_tutorial()
 			get_viewport().set_input_as_handled()
 		return
-	if not _menu.visible or not event is InputEventKey:
+	if not _menu.visible:
+		return
+	if _listening_action != &"":
+		_handle_rebind_input(event)
+		return
+	if not event is InputEventKey:
 		return
 	# Input is disabled while paused: keys never reach the game (some nodes keep running while paused, e.g. quick save)
 	if event.is_action_pressed(PAUSE_ACTION, false, true):
@@ -268,7 +306,7 @@ func open() -> void:
 	var offline := not Globals.online_client
 	_save_button.visible = offline
 	_load_button.visible = offline
-	_load_button.disabled = not (FileAccess.file_exists(SaveManager.SAVE_PATH) or FileAccess.file_exists(SaveManager.BACKUP_PATH))
+	_load_button.disabled = not SaveManager.any_slot_exists()
 	_show_page(_main_page)
 	_menu.visible = true
 	_set_paused(true)
@@ -282,9 +320,9 @@ func close() -> void:
 	_set_paused(false)
 	_auto_reset()
 
-## One step back: settings -> main page -> resume
+## One step back: settings / slots -> main page -> resume
 func _back() -> void:
-	if _settings_page.visible:
+	if _settings_page.visible or _slots_page.visible:
 		_show_page(_main_page)
 	else:
 		close()
@@ -303,10 +341,13 @@ func _show_page(page: Control) -> void:
 		_save_settings()
 	_main_page.visible = page == _main_page
 	_settings_page.visible = page == _settings_page
+	_slots_page.visible = page == _slots_page
+	_cancel_rebind()
 	_quit_armed = false
-	_quit_button.text = "Quit game"
+	_quit_button.text = "Quit to menu"
 	if page == _settings_page:
 		_sync_widgets(true) # e.g. fullscreen can change outside the menu
+		_refresh_keybinds_ui()
 
 # --- Wiring --------------------------------------------------------------------
 
@@ -318,8 +359,11 @@ func _connect_widgets() -> void:
 	%ResumeButton.pressed.connect(close)
 	%SettingsButton.pressed.connect(_show_page.bind(_settings_page))
 	%BackButton.pressed.connect(_show_page.bind(_main_page))
-	_save_button.pressed.connect(_on_save_pressed)
-	_load_button.pressed.connect(_on_load_pressed)
+	_save_button.pressed.connect(_open_slots.bind(true))
+	_load_button.pressed.connect(_open_slots.bind(false))
+	%SlotsBack.pressed.connect(_show_page.bind(_main_page))
+	for i in _slot_buttons.size():
+		_slot_buttons[i].pressed.connect(_on_slot_pressed.bind(i + 1))
 	_quit_button.pressed.connect(_on_quit_pressed)
 
 	for bus in _volume:
@@ -340,6 +384,7 @@ func _connect_widgets() -> void:
 	%SensitivitySlider.value_changed.connect(func(v: float): _change(func(): _sensitivity = v, _apply_interface))
 	%FpsCheck.toggled.connect(func(on: bool): _change(func(): _show_fps = on, _apply_interface))
 	%FullscreenCheck.toggled.connect(_on_fullscreen_toggled)
+	_reset_keybinds_button.pressed.connect(_reset_all_keybinds)
 
 ## Runs a settings change (a lambda that sets the variable), then applies everything and refreshes the labels
 func _change(setter: Callable, apply: Callable) -> void:
@@ -386,33 +431,61 @@ func _on_fullscreen_toggled(on: bool) -> void:
 
 # --- Buttons -------------------------------------------------------------------
 
-func _on_save_pressed() -> void:
+var _slots_saving := true # the slot page is either picking where to save or what to load
+
+## Shows the five slots with when each was last saved (the slot in use is marked)
+func _open_slots(saving: bool) -> void:
+	_slots_saving = saving
+	_slots_title.text = "Save game" if saving else "Load game"
+	for i in _slot_buttons.size():
+		var slot := i + 1
+		var t := SaveManager.slot_time(slot)
+		var label := "Slot %d  -  " % slot
+		if t > 0:
+			var local := t + int(Time.get_time_zone_from_system().bias) * 60
+			label += Time.get_datetime_string_from_unix_time(local, true).substr(0, 16)
+		else:
+			label += "empty"
+		if slot == SaveManager.current_slot:
+			label += "  (current)"
+		_slot_buttons[i].text = label
+		_slot_buttons[i].disabled = not saving and t <= 0
+	_show_page(_slots_page)
+
+func _on_slot_pressed(slot: int) -> void:
+	if _slots_saving:
+		_on_save_pressed(slot)
+	else:
+		_on_load_pressed(slot)
+
+func _on_save_pressed(slot := 0) -> void:
 	if save_manager == null:
 		return
 	# Stay paused while it saves so the snapshot can't change under the progress bar
 	_menu.visible = false
-	await save_manager.save_game()
+	await save_manager.save_game(slot)
 	if get_tree().current_scene != null: # still here (a save never reloads the scene)
 		_show_page(_main_page)
 		_menu.visible = true
 
-func _on_load_pressed() -> void:
+func _on_load_pressed(slot := 0) -> void:
 	if save_manager == null:
 		return
 	# Loading reloads the scene, and a paused tree would stay paused through that
 	close()
-	save_manager.load_game()
+	save_manager.load_game(slot)
 
 func _on_quit_pressed() -> void:
 	if not _quit_armed:
 		_quit_armed = true
-		_quit_button.text = "Unsaved progress is lost. Quit?" if OS.is_debug_build() else "Quit game? (progress is saved)"
+		_quit_button.text = "Unsaved progress is lost. Quit to menu?" if OS.is_debug_build() else "Quit to menu? (progress is saved)"
 		return
 	_save_settings()
 	var saver := get_tree().get_first_node_in_group("save_manager")
 	if saver != null:
 		saver.save_on_exit() # release builds only; does nothing in debug
-	get_tree().quit()
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 # --- Applying ------------------------------------------------------------------
 
@@ -510,21 +583,107 @@ func _update_value_labels() -> void:
 	%UiScaleValue.text = "%.2fx" % _ui_scale
 	%SensitivityValue.text = "%.2fx" % _sensitivity
 
-func _build_controls_text() -> void:
-	var text := ""
-	for row in CONTROL_ROWS:
-		var keys: PackedStringArray = []
-		for action in row[1]:
-			var key := _key_texts(action, true)
-			if key != "":
-				keys.append(key)
-		if not keys.is_empty():
-			text += "%s: [b]%s[/b]\n" % [row[0], " / ".join(keys)]
-	text += "Pause menu: [b]%s[/b]" % _key_texts(PAUSE_ACTION, false)
-	(%ControlsText as RichTextLabel).text = text
+func _snapshot_default_keybinds() -> void:
+	_default_keybinds.clear()
+	for row in REBIND_ROWS:
+		var action: StringName = row[1]
+		var saved: Array[InputEvent] = []
+		if InputMap.has_action(action):
+			for ev in InputMap.action_get_events(action):
+				saved.append(ev.duplicate())
+		_default_keybinds[action] = saved
+
+func _build_keybinds_ui() -> void:
+	for child in _keybinds_list.get_children():
+		child.queue_free()
+	_keybind_buttons.clear()
+	for row in REBIND_ROWS:
+		var label_text: String = row[0]
+		var action: StringName = row[1]
+		if not InputMap.has_action(action):
+			continue
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 12)
+		var lbl := Label.new()
+		lbl.text = label_text
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 20)
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(180, 0)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 19)
+		btn.pressed.connect(_start_rebind.bind(action))
+		hbox.add_child(lbl)
+		hbox.add_child(btn)
+		_keybinds_list.add_child(hbox)
+		_keybind_buttons[action] = btn
+	_refresh_keybinds_ui()
+
+func _refresh_keybinds_ui() -> void:
+	for action in _keybind_buttons:
+		var btn := _keybind_buttons[action] as Button
+		if _listening_action == action:
+			btn.text = "Press key..."
+		else:
+			var txt := _key_texts(action, false)
+			btn.text = txt if txt != "" else "(unbound)"
+	if _listening_action == &"":
+		_keybinds_hint.text = DEFAULT_KEYBINDS_HINT
+
+func _start_rebind(action: StringName) -> void:
+	_listening_action = action
+	_keybinds_hint.text = "Press a key or mouse button (Esc cancels)..."
+	_refresh_keybinds_ui()
+
+func _cancel_rebind() -> void:
+	if _listening_action == &"":
+		return
+	_listening_action = &""
+	_refresh_keybinds_ui()
+
+func _handle_rebind_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		get_viewport().set_input_as_handled()
+		if not event.pressed or event.echo:
+			return
+		if event.keycode == KEY_ESCAPE and not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed and not event.shift_pressed:
+			_cancel_rebind()
+			return
+		if event.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
+			return # wait for the actual key alongside modifiers
+		_apply_rebind(_listening_action, event.duplicate())
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			return # allow clicking another button or Reset without binding left-click
+		get_viewport().set_input_as_handled()
+		_apply_rebind(_listening_action, event.duplicate())
+
+func _apply_rebind(action: StringName, new_event: InputEvent) -> void:
+	var kept_joypad: Array[InputEvent] = []
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+			kept_joypad.append(ev)
+	InputMap.action_erase_events(action)
+	InputMap.action_add_event(action, new_event)
+	for ev in kept_joypad:
+		InputMap.action_add_event(action, ev)
+	_listening_action = &""
+	_dirty = true
+	_save_settings()
+	_refresh_keybinds_ui()
+
+func _reset_all_keybinds() -> void:
+	_listening_action = &""
+	for action in _default_keybinds:
+		InputMap.action_erase_events(action)
+		for ev in _default_keybinds[action]:
+			InputMap.action_add_event(action, ev.duplicate())
+	_dirty = true
+	_save_settings()
+	_refresh_keybinds_ui()
 
 func _maybe_show_tutorial() -> void:
-	if _tutorial_seen or _tutorial_layer.visible or Globals.hosting_world or _dialog_showing():
+	if _tutorial_seen or _tutorial_layer.visible or _dialog_showing() or Globals.is_gameplay_input_blocked():
 		return
 	if view != null and view.has_method("is_open") and bool(view.call("is_open")):
 		return
@@ -601,6 +760,16 @@ func _load_settings() -> void:
 	_sensitivity = clampf(config.get_value("interface", "sensitivity", _sensitivity), 0.1, 3.0)
 	_show_fps = config.get_value("interface", "show_fps", _show_fps)
 	_tutorial_seen = config.get_value("tutorial", "seen", _tutorial_seen)
+	for row in REBIND_ROWS:
+		var action: StringName = row[1]
+		var key := String(action)
+		if config.has_section_key("keybinds", key):
+			var events = config.get_value("keybinds", key, [])
+			if events is Array and not events.is_empty():
+				InputMap.action_erase_events(action)
+				for ev in events:
+					if ev is InputEvent:
+						InputMap.action_add_event(action, ev)
 
 func _save_settings() -> void:
 	if not _dirty:
@@ -618,6 +787,10 @@ func _save_settings() -> void:
 	config.set_value("interface", "sensitivity", _sensitivity)
 	config.set_value("interface", "show_fps", _show_fps)
 	config.set_value("tutorial", "seen", _tutorial_seen)
+	for row in REBIND_ROWS:
+		var action: StringName = row[1]
+		if InputMap.has_action(action):
+			config.set_value("keybinds", String(action), InputMap.action_get_events(action))
 	var err := config.save(SETTINGS_PATH)
 	if err != OK:
 		push_error("PauseMenu: failed to save settings (error %d)." % err)

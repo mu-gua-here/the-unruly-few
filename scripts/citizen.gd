@@ -203,7 +203,8 @@ func _ready():
 	if data == null:
 		data = CitizenData.new()
 	
-	is_puppet = not multiplayer.is_server()
+	is_puppet = not Globals.hosting_world
+	GDSync.expose_func(request_push)
 	add_to_group("citizen")
 	nameplate.set_shown(false) # a citizen's nameplate only shows while the mouse is on them (see CitizenSelector)
 	_carrier_ready() # sets `builder` (see carrier.gd)
@@ -462,7 +463,7 @@ func _physics_process(delta):
 		if target != null and Vector2(target.net_position.x - global_position.x, target.net_position.z - global_position.z).length() <= ATTACK_RANGE \
 				and absf(target.net_position.y - global_position.y) < 1.8:
 			# The hit is applied by the victim's own client (their Player lives there)
-			target.apply_damage.rpc_id(target.owner_id, attack_damage, global_position, attack_knockback_force)
+			GDSync.call_func_on(target.owner_id, target.apply_damage, attack_damage, global_position, attack_knockback_force)
 			attack_cooldown = attack_cooldown_time
 		elif target == null and Globals.is_offline():
 			# Playing offline: your own Player is the one they are angry at (there is no networked avatar to hit)
@@ -2707,18 +2708,17 @@ func receive_push(dv: Vector3) -> void:
 	if is_puppet:
 		if _push_rpc_cooldown <= 0.0:
 			_push_rpc_cooldown = PUSH_RPC_INTERVAL
-			request_push.rpc_id(1, dv)
+			GDSync.call_func_on(GDSync.get_host(), request_push, dv)
 		return
 	if is_corpse:
 		_corpse_asleep = false # a shove wakes a body that had settled
 		_corpse_rest_time = 0.0
 	super.receive_push(dv)
 
-@rpc("any_peer", "call_remote", "reliable")
 func request_push(dv: Vector3) -> void:
-	if not multiplayer.is_server() or Globals.network == null or not dv.is_finite() or dv.length() > MAX_IMPACT_SPEED + 0.5:
+	if not GDSync.is_host() or Globals.network == null or not dv.is_finite() or dv.length() > MAX_IMPACT_SPEED + 0.5:
 		return
-	var avatar := Globals.network.net_players.get_node_or_null(str(multiplayer.get_remote_sender_id())) as NetPlayer
+	var avatar := Globals.network.net_players.get_node_or_null(str(GDSync.get_sender_id())) as NetPlayer
 	if avatar == null or avatar.net_position.distance_to(global_position) > 4.0:
 		return # not actually next to this citizen
 	receive_push(dv)

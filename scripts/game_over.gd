@@ -16,8 +16,14 @@ func _ready() -> void:
 	add_to_group("gameplay_input_blocker") # Globals.is_gameplay_input_blocked(): nothing underneath reacts while this is up
 	Globals.game_over.connect(_on_game_over)
 	restart_button.pressed.connect(_on_restart_pressed)
-	quit_button.pressed.connect(func() -> void: get_tree().quit())
-	quit_button.visible = not OS.has_feature("web") # a browser tab can't be quit by the page
+	quit_button.pressed.connect(_on_quit_pressed)
+
+
+func _on_quit_pressed() -> void:
+	Globals.is_game_over = false
+	visible = false
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
 func is_open() -> bool:

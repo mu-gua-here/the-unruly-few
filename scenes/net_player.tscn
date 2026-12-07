@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://inu8csrpeqlf" path="res://scripts/net_player.gd" id="1_netplayer"]
 [ext_resource type="PackedScene" path="res://scenes/nameplate.tscn" id="2_nameplate"]
+[ext_resource type="Script" path="res://addons/GD-Sync/Scripts/Types/PropertySynchronizer.gd" id="3_propsync"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7d2os"]
 
@@ -49,6 +50,8 @@ mesh = SubResource("CapsuleMesh_remote")
 [node name="Nameplate" parent="." unique_id=1360053369 instance=ExtResource("2_nameplate")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
 
-[node name="Sync" type="MultiplayerSynchronizer" parent="." unique_id=2041046876]
-replication_interval = 0.05
-replication_config = SubResource("SceneReplicationConfig_net")
+[node name="Sync" type="Node" parent="." unique_id=2041046876]
+script = ExtResource("3_propsync")
+refresh_rate = 20
+node_path = NodePath("..")
+properties = PackedStringArray("net_position", "player_name", "net_health", "net_energy", "player_color", "net_hunger")

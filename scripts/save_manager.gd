@@ -11,8 +11,8 @@ class_name SaveManager
 ## Only offline: an online client (Globals.online_client, which is every multiplayer web player) can't save or load,
 ## because the server owns the world. Playing offline, on web or native, works.
 
-const SAVE_PATH := "user://savegame.tres"
-const BACKUP_PATH := "user://savegame.bak.tres"
+const SLOT_COUNT := 5
+const INDEX_PATH := "user://save_index.cfg" # remembers which slot was used last
 const TEMP_PATH := "user://savegame.tmp.tres"
 const CHUNK := 200 # things handled per frame, so the progress bar can update and Cancel can be pressed
 
@@ -30,6 +30,47 @@ const CHECKSUM_SALT := "unruly-few-save-v1-9f3a7c2e"
 ## Survives reload_current_scene(): tells the fresh scene to apply the save once the Builder has started up
 static var _load_pending := false
 
+## The slot (1..SLOT_COUNT) that quick save, load and the save-on-exit use. Slot 1 is the original user://savegame.tres,
+## so saves from before slots existed show up there. Static so it survives the scene reload a load triggers.
+static var current_slot := 1
+static var _slot_restored := false
+
+static func save_path(slot: int) -> String:
+	return "user://savegame.tres" if slot == 1 else "user://savegame_%d.tres" % slot
+
+static func backup_path(slot: int) -> String:
+	return "user://savegame.bak.tres" if slot == 1 else "user://savegame_%d.bak.tres" % slot
+
+static func slot_exists(slot: int) -> bool:
+	return FileAccess.file_exists(save_path(slot)) or FileAccess.file_exists(backup_path(slot))
+
+## Unix time the slot was last written (0 if empty)
+static func slot_time(slot: int) -> int:
+	for path in [save_path(slot), backup_path(slot)]:
+		if FileAccess.file_exists(path):
+			return int(FileAccess.get_modified_time(path))
+	return 0
+
+static func any_slot_exists() -> bool:
+	for slot in range(1, SLOT_COUNT + 1):
+		if slot_exists(slot):
+			return true
+	return false
+
+static func _restore_last_slot() -> void:
+	if _slot_restored:
+		return
+	_slot_restored = true
+	var cfg := ConfigFile.new()
+	if cfg.load(INDEX_PATH) == OK:
+		current_slot = clampi(int(cfg.get_value("save", "last_slot", 1)), 1, SLOT_COUNT)
+
+static func _remember_slot(slot: int) -> void:
+	current_slot = slot
+	var cfg := ConfigFile.new()
+	cfg.set_value("save", "last_slot", slot)
+	cfg.save(INDEX_PATH)
+
 @export var dialog: CanvasLayer
 @export var title_label: Label
 @export var status_label: Label
@@ -45,6 +86,7 @@ var _saved_mouse_mode := Input.MOUSE_MODE_VISIBLE
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("save_manager")
+	_restore_last_slot()
 	if dialog != null:
 		dialog.visible = false
 	if cancel_button != null:
@@ -79,6 +121,7 @@ func save_on_exit() -> void:
 	if OS.is_debug_build() or _busy or not _world_ready or Globals.online_client or Globals.is_game_over or b == null:
 		return
 	var data := SaveData.new()
+	data.save_version = SaveData.CURRENT_VERSION
 	data.build_version = str(ProjectSettings.get_setting("application/config/version", ""))
 	data.saved_unix_time = int(Time.get_unix_time_from_system())
 	_capture_time(data)
@@ -98,7 +141,7 @@ func save_on_exit() -> void:
 	if err != OK or not _file_has_content(TEMP_PATH):
 		DirAccess.remove_absolute(TEMP_PATH)
 		return
-	_replace_save_file()
+	_replace_save_file(current_slot)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked():
@@ -150,12 +193,16 @@ func _notice(title: String, message: String, seconds := 1.8) -> void:
 
 # --- Save ----------------------------------------------------------------------
 
-func save_game() -> void:
+## slot 0 = the current slot (quick save); 1..SLOT_COUNT saves there and makes it the current slot
+func save_game(slot := 0) -> void:
 	var b := Globals.builder as Builder
 	if _busy or b == null or Globals.online_client:
 		return
+	if slot < 1 or slot > SLOT_COUNT:
+		slot = current_slot
 	_begin("Saving game", "Buildings...")
 	var data := SaveData.new()
+	data.save_version = SaveData.CURRENT_VERSION
 	data.build_version = str(ProjectSettings.get_setting("application/config/version", ""))
 	data.saved_unix_time = int(Time.get_unix_time_from_system())
 	_capture_time(data)
@@ -184,10 +231,11 @@ func save_game() -> void:
 		_end()
 		_notice("Save failed", "Could not write the save file (error %d)." % err, 3.0)
 		return
-	if not _replace_save_file():
+	if not _replace_save_file(slot):
 		_end()
 		_notice("Save failed", "Could not replace the old save file.", 3.0)
 		return
+	_remember_slot(slot)
 	_set_progress(1.0, "Saved")
 	cancel_button.visible = false
 	await get_tree().create_timer(0.6).timeout
@@ -261,17 +309,19 @@ func _capture_props(data: SaveData) -> bool:
 	return true
 
 ## Swaps the finished temp file in. Returns false (leaving the previous save in place) if a step fails
-func _replace_save_file() -> bool:
-	var had_old := FileAccess.file_exists(SAVE_PATH)
+func _replace_save_file(slot: int) -> bool:
+	var save := save_path(slot)
+	var backup := backup_path(slot)
+	var had_old := FileAccess.file_exists(save)
 	if had_old:
-		if FileAccess.file_exists(BACKUP_PATH):
-			DirAccess.remove_absolute(BACKUP_PATH)
-		if DirAccess.rename_absolute(SAVE_PATH, BACKUP_PATH) != OK:
+		if FileAccess.file_exists(backup):
+			DirAccess.remove_absolute(backup)
+		if DirAccess.rename_absolute(save, backup) != OK:
 			DirAccess.remove_absolute(TEMP_PATH)
 			return false
-	if DirAccess.rename_absolute(TEMP_PATH, SAVE_PATH) != OK:
+	if DirAccess.rename_absolute(TEMP_PATH, save) != OK:
 		if had_old:
-			DirAccess.rename_absolute(BACKUP_PATH, SAVE_PATH) # put the previous save back
+			DirAccess.rename_absolute(backup, save) # put the previous save back
 		return false
 	return true
 
@@ -283,17 +333,21 @@ func _file_has_content(path: String) -> bool:
 
 # --- Load ----------------------------------------------------------------------
 
-func load_game() -> void:
+## slot 0 = the current slot (quick load)
+func load_game(slot := 0) -> void:
 	if _busy or Globals.online_client:
 		return
-	if not FileAccess.file_exists(SAVE_PATH) and not FileAccess.file_exists(BACKUP_PATH):
-		_notice("Load game", "No saved game found.")
+	if slot < 1 or slot > SLOT_COUNT:
+		slot = current_slot
+	if not slot_exists(slot):
+		_notice("Load game", "Slot %d is empty." % slot)
 		return
+	_remember_slot(slot)
 	_load_pending = true
 	get_tree().reload_current_scene()
 
 func _read_save() -> SaveData:
-	for path in [SAVE_PATH, BACKUP_PATH]:
+	for path in [save_path(current_slot), backup_path(current_slot)]:
 		if not FileAccess.file_exists(path):
 			continue
 		var f := FileAccess.open(path, FileAccess.READ)
@@ -410,13 +464,16 @@ static func _compute_checksum(d: SaveData) -> String:
 	return ctx.finish().hex_encode()
 
 static func _verify_checksum(d: SaveData) -> bool:
+	if d.save_version < SaveData.CHECKSUM_MIN_VERSION:
+		return true # written before checksums existed: nothing to verify (shape and safety checks still apply, see _read_save)
 	return not d.checksum.is_empty() and d.checksum == _compute_checksum(d)
 
 ## True for a finite vector that is not absurdly far from the origin (NaN/inf/huge values corrupt physics and the grid)
 static func _vec_ok(v: Vector3) -> bool:
 	return v.is_finite() and absf(v.x) <= MAX_COORD and absf(v.y) <= MAX_COORD and absf(v.z) <= MAX_COORD
 
-## Upgrades an older save to the current layout. Nothing to do yet: when a field changes meaning, bump
+## Upgrades an older save to the current layout. Version 1 -> 2 only added the checksum, so there is nothing to convert:
+## the next save of a loaded v1 game is written as v2 with a checksum. When a field changes meaning, bump
 ## SaveData.CURRENT_VERSION and convert it here (new fields just take their defaults).
 func _migrate(data: SaveData) -> SaveData:
 	if data.save_version > SaveData.CURRENT_VERSION:

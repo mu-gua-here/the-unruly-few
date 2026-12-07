@@ -19,6 +19,6 @@ Lilita One by Juan Montoreano, SIL Open Font License 1.1 (see fonts/license.txt)
 - FloatableBody — ueshita, MIT License (see `addons/floatable_body/LICENSE`)
 - Itch.io Exporter & Uploader — RedTeapot (Nikita Medvedev), MIT License (see `addons/itch_uploader/LICENSE`)
 - Script-IDE — Marius Hanl, MIT License (see `addons/script-ide/LICENSE`)
-
+- GD-Sync - GD-Sync (no license)
 
 Game design, code and everything else: mu-gua-here

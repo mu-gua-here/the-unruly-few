@@ -155,6 +155,7 @@ func _ready() -> void:
 		_urgency_picker.set_item_tooltip(i, URGENCY_TIPS[i])
 	_urgency_picker.tooltip_text = "How fast the word of this rule spreads once it is passed."
 	_urgency_picker.item_selected.connect(_on_urgency_selected)
+	PolicyEngine.policies_changed.connect(_on_policies_changed)
 
 
 # --- Opening and closing -----------------------------------------------------------------------------------------
@@ -181,7 +182,8 @@ func open() -> void:
 	Globals.cancel_gameplay_input()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_online_note.visible = Globals.online_client
-	_tabs.visible = not Globals.online_client
+	_tabs.visible = true
+	_apply_read_only(Globals.online_client)
 	_layer.visible = true
 	_set_paused(true)
 	# Back on the rule that was open last time (if it still exists), otherwise the first
@@ -247,9 +249,35 @@ func _input(event: InputEvent) -> void:
 		return # Esc cancels the dialog, not the editor
 	# Typing a rule name must not close the editor when the name has a "p" in it (or Tab move focus in the text box)
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	if not typing:
+		var tab_idx := _tab_index_for_key(event as InputEventKey)
+		if tab_idx >= 0 and tab_idx < _tabs.get_tab_count():
+			_tabs.current_tab = tab_idx
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION))):
 		request_close()
 		get_viewport().set_input_as_handled()
+
+
+func _tab_index_for_key(event: InputEventKey) -> int:
+	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+		return -1
+	match event.keycode:
+		KEY_1, KEY_KP_1:
+			return 0
+		KEY_2, KEY_KP_2:
+			return 1
+		KEY_3, KEY_KP_3:
+			return 2
+	return -1
+
+## Opens or closes the editor like the toggle key (Tab) does. The mobile HUD's Policy button calls this: it cannot send a key event.
+func toggle() -> void:
+	if is_open():
+		request_close()
+	elif not get_tree().paused and not Globals.is_gameplay_input_blocked():
+		open()
 
 ## While open nothing underneath should react (only matters where the tree isn't paused: hosting a world).
 ## While closed, the toggle key (Tab) opens the editor from anywhere -- the notice board is not required.
@@ -367,10 +395,11 @@ func _on_rule_selected(index: int) -> void:
 	_guard(_load_policy.bind(target))
 
 func _update_buttons() -> void:
+	var ro := Globals.online_client
 	var index := PolicyEngine.policies.find(_source) # -1 for a new, unpassed policy
-	_delete_button.disabled = _source == null or _source.is_default
-	_up_button.disabled = index <= 0
-	_down_button.disabled = index < 0 or index >= PolicyEngine.policies.size() - 1
+	_delete_button.disabled = ro or _source == null or _source.is_default
+	_up_button.disabled = ro or index <= 0
+	_down_button.disabled = ro or index < 0 or index >= PolicyEngine.policies.size() - 1
 
 func _on_new_pressed() -> void:
 	_guard(_start_new_policy)
@@ -442,6 +471,7 @@ func _load_form() -> void:
 	_loading = false
 	_refresh_texts()
 	_update_pass_state()
+	_apply_read_only(Globals.online_client)
 
 ## One row per action of the rule, in order
 func _rebuild_action_rows() -> void:
@@ -537,6 +567,12 @@ func _can_pass() -> bool:
 func _update_pass_state() -> void:
 	if _policy == null:
 		return
+	if Globals.online_client:
+		_pass_button.disabled = true
+		_urgency_picker.disabled = true
+		_pass_status.text = "Read-only online (host manages rules)."
+		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_MUTED)
+		return
 	var valid := _can_pass()
 	var pending := _dirty or _new_draft
 	_pass_button.disabled = not (valid and pending)
@@ -557,6 +593,35 @@ func _update_pass_state() -> void:
 		else:
 			_pass_status.text = "Passed: citizens follow this."
 			PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_YES)
+
+func _on_policies_changed() -> void:
+	if not Globals.online_client or not is_open():
+		return
+	var start: Policy = _source if PolicyEngine.policies.has(_source) else (PolicyEngine.policies[0] if not PolicyEngine.policies.is_empty() else null)
+	_load_policy(start)
+
+func _apply_read_only(ro: bool) -> void:
+	_new_button.disabled = ro
+	_reset_button.disabled = ro
+	_add_action_button.disabled = ro
+	_name_edit.editable = not ro
+	_enabled_check.disabled = ro
+	_idle_check.disabled = ro
+	_survival_check.disabled = ro
+	_update_buttons()
+	if ro:
+		_set_controls_disabled(_condition_holder, true)
+		_set_controls_disabled(_action_holder, true)
+
+func _set_controls_disabled(node: Node, disabled: bool) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).disabled = disabled
+		elif child is LineEdit:
+			(child as LineEdit).editable = not disabled
+		elif child is SpinBox:
+			(child as SpinBox).editable = not disabled
+		_set_controls_disabled(child, disabled)
 
 ## The urgency picker only ever holds the choice for the pass in hand: it goes back to Routine whenever a rule is opened or passed
 func _set_urgency(urgency: int) -> void:
