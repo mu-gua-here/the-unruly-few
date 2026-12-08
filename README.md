@@ -2,7 +2,7 @@
 
 A low-poly society simulator built in Godot 4. Begin with five fellow tribespeople and guide them as they gather, build, and organise themselves into a civilisation.
 
-Play it in your browser or download it: https://mu-gua-here.itch.io/first-stone
+Play it in your browser or download it: https://mu-gua-here.itch.io/the-unruly-few
 
 ## About
 

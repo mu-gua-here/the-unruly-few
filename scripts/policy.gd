@@ -51,20 +51,6 @@ var action: Action:
 		else:
 			actions[0] = value
 
-func behaviour_actions() -> Array[Action]:
-	var list: Array[Action] = []
-	for a in actions:
-		if a != null and not a.is_permission():
-			list.append(a)
-	return list
-
-func permission_actions() -> Array[Action]:
-	var list: Array[Action] = []
-	for a in actions:
-		if a != null and a.is_permission():
-			list.append(a)
-	return list
-
 ## A deep copy. The policy editor edits a copy (a draft) and only writes it back when the player passes the policy.
 func clone() -> Policy:
 	var copy := Policy.new()

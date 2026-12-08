@@ -19,10 +19,10 @@ var index: int = 0 # Index of structure being built
 
 @export_category("Citizens")
 @export var starting_citizens := 5
-## Births: a citizen whose health AND energy have both stayed above birth_min_stat for birth_interval_days in-game days in a row
+## Births: a citizen whose health AND hunger have both stayed above birth_min_stat for birth_interval_days in-game days in a row
 ## gets a chance of a child. The odds are birth_chance times a random factor (0.5 to 1.5) rolled each time, so some stretches are luckier.
-@export var birth_min_stat := 80.0
-@export var birth_interval_days := 5.0
+@export var birth_min_stat := 35.0
+@export var birth_interval_days := 2.0
 @export_range(0.0, 1.0) var birth_chance := 0.6
 
 @export var world_scene: WorldScene
@@ -607,18 +607,6 @@ func zone_at(pos: Vector3) -> int:
 		return zones.get_type(col[0])
 	return zones.get_type(world_to_zone_cell(pos))
 
-# True if a world position is over a log stockpile tile (wood is counted live from the logs lying on those tiles)
-func is_in_stockpile(pos: Vector3) -> bool:
-	return zone_at(pos) == ZoneMap.Type.LOG_STOCKPILE
-
-# True if a world position is over a food stockpile tile (food = the fruit lying on those tiles)
-func is_in_food_stockpile(pos: Vector3) -> bool:
-	return zone_at(pos) == ZoneMap.Type.FOOD_STOCKPILE
-
-# True if a world position is over a hay stockpile tile (hay = the bales lying on those tiles)
-func is_in_hay_stockpile(pos: Vector3) -> bool:
-	return zone_at(pos) == ZoneMap.Type.HAY_STOCKPILE
-
 # The zone a resource type is stored in
 func zone_for_resource(resource_type: String) -> int:
 	match resource_type:
@@ -772,6 +760,17 @@ func begin_zone_edit(type: int) -> void:
 		selector.visible = true
 	set_zone_editing(type, true)
 
+# Picks another zone to paint while editing (the inventory bar's zone slots). The session's tile changes stay in one snapshot,
+# so Cancel still undoes everything.
+func switch_zone_edit(type: int) -> void:
+	if zone_edit_type == ZoneMap.Type.NONE or type == zone_edit_type or type == ZoneMap.Type.NONE or not ZoneMap.is_valid(type):
+		return
+	set_zone_editing(zone_edit_type, false)
+	zone_edit_type = type
+	_last_zone_edit_type = type
+	_zone_last_cell = null
+	set_zone_editing(type, true)
+
 func end_zone_edit() -> void:
 	if zone_edit_type == ZoneMap.Type.NONE:
 		return
@@ -782,6 +781,8 @@ func end_zone_edit() -> void:
 	build_mode = _zone_edit_prev_build_mode
 	if selector != null:
 		selector.visible = build_mode and not delete_mode
+	if preview != null:
+		preview.visible = true # begin_zone_edit hid the building ghost; bring it back
 
 func cancel_zone_edit() -> void:
 	if zone_edit_type == ZoneMap.Type.NONE:
@@ -920,8 +921,8 @@ func _process(delta):
 		return
 
 	var input_blocked := Globals.is_gameplay_input_blocked()
-	if not input_blocked:
-		# Controls
+	if not input_blocked and build_mode and not delete_mode:
+		# Controls (placing only: outside build mode R and the number keys belong to the player / inventory bar)
 		action_rotate() # Rotates selection 90 degrees
 		if zone_edit_type == ZoneMap.Type.NONE:
 			action_structure_toggle() # Toggles between structures (the number keys pick the Add / Erase / Done slots while zone tiles are picked)
@@ -1279,6 +1280,10 @@ func action_build(cell: Vector3i, world_position: Vector3):
 		if not _is_land_cell(cell):
 			_flash_build_hint("You can only build on land.")
 			return
+		var tile_reason := _tile_meets_requirements(structures[index], world_position)
+		if tile_reason != "":
+			_flash_build_hint(tile_reason)
+			return
 		if _site_cells.has(cell):
 			_flash_build_hint("A site is already under construction there.")
 			return
@@ -1432,7 +1437,7 @@ func _update_cursor(cell: Vector3i) -> void:
 		return
 	# Trees are planted at the mouse point, not on a tile
 	cursor_sprite.visible = structures[index].scene == null
-	var can_build := is_unlocked(index) and not _cell_ids.has(cell) and not _site_cells.has(cell) and not zones.blocks_building(cell) and not _object_in_cell(cell) and _is_land_cell(cell) and _within_build_range(cell_to_world(cell)) \
+	var can_build := is_unlocked(index) and not _cell_ids.has(cell) and not _site_cells.has(cell) and not zones.blocks_building(cell) and not _object_in_cell(cell) and _is_land_cell(cell) and _tile_meets_requirements(structures[index], cell_to_world(cell)) == "" and _within_build_range(cell_to_world(cell)) \
 			and index < _item_ids.size() and _item_ids[index] != GridMap.INVALID_CELL_ITEM
 	cursor_sprite.modulate = Color(0.55, 1.0, 0.55, 0.9) if can_build else Color(1.0, 0.4, 0.35, 0.9)
 
@@ -1766,7 +1771,7 @@ func notify_stockpile_full(pos: Vector3, resource_type: String) -> void:
 	var popup: PickupPopup = popup_scene.instantiate()
 	add_child(popup)
 	var stock_name := "Food" if resource_type == "food" else ("Hay" if resource_type == "hay" else "Log")
-	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press B -> Zones (or N then Z) to paint more tiles" % stock_name)
+	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Y (or B -> Zones) to paint more tiles" % stock_name)
 
 func has_food() -> bool:
 	return int(map.stockpile.get("food", 0)) > 0
@@ -1810,6 +1815,20 @@ func _is_land_cell(cell: Vector3i) -> bool:
 	if ground == null:
 		return true
 	return ground.get_cell_item(Vector3i(cell.x, cell.y - 1, cell.z)) != GridMap.INVALID_CELL_ITEM
+
+func _tile_meets_requirements(structure: Structure, world_position: Vector3) -> String:
+	if structure == null or structure.gatherable:
+		return ""
+	var arability := tile_property_at(world_position, TileInfo.ARABILITY)
+	if arability < structure.min_arability:
+		return "Ground needs %.1f+ arability (tile has %.1f)." % [structure.min_arability, arability]
+	var solidity := tile_property_at(world_position, TileInfo.SOLIDITY)
+	if solidity < structure.min_solidity:
+		return "Ground needs %.1f+ solidity (tile has %.1f)." % [structure.min_solidity, solidity]
+	var calmness := tile_property_at(world_position, TileInfo.CALMNESS)
+	if calmness < structure.min_calmness:
+		return "Ground needs %.1f+ calmness (tile has %.1f)." % [structure.min_calmness, calmness]
+	return ""
 
 # Within BUILD_RANGE_CELLS grid cells (flat) of the player
 func _within_build_range(world_position: Vector3) -> bool:
@@ -1864,7 +1883,7 @@ func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, worl
 		_plant_object(structure, world_position, planted_name, yaw)
 		_net("plant", [structure_index, world_position, yaw, planted_name])
 		return
-	if _cell_ids.has(cell) or _site_cells.has(cell) or zones.blocks_building(cell) or _object_in_cell(cell) or not _is_land_cell(cell):
+	if _cell_ids.has(cell) or _site_cells.has(cell) or zones.blocks_building(cell) or _object_in_cell(cell) or not _is_land_cell(cell) or _tile_meets_requirements(structure, world_position) != "":
 		return
 	if structure_index >= _item_ids.size() or _item_ids[structure_index] == GridMap.INVALID_CELL_ITEM:
 		return
@@ -1919,8 +1938,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if zone_edit_type != ZoneMap.Type.NONE:
-		# Picking zone tiles: B, N, Z or Enter confirm; Esc cancels
-		if event.is_action_pressed("build_toggle", false, true) or event.is_action_pressed("quick_build", false, true) or event.is_action_pressed("zone_edit", false, true) or event.is_action_pressed("ui_accept"):
+		# Picking zone tiles: Y, B, N or Enter confirm; Esc cancels; Z paints, X erases (the number keys pick the zone, see InventoryBar)
+		if event.physical_keycode == KEY_Z:
+			zone_edit_erase = false
+			if Audio:
+				Audio.play("sounds/toggle.ogg", -30)
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_X:
+			zone_edit_erase = true
+			if Audio:
+				Audio.play("sounds/toggle.ogg", -30)
+			get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed("zone_edit", false, true) or event.is_action_pressed("build_toggle", false, true) or event.is_action_pressed("quick_build", false, true) or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER: # (not ui_accept: that is Space too, so jumping would confirm)
 			end_zone_edit()
 			if Audio:
 				Audio.play("sounds/toggle.ogg", -30)
@@ -1931,23 +1962,30 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				Audio.play("sounds/toggle.ogg", -30)
 			get_viewport().set_input_as_handled()
 		return
+	# Esc backs out of build mode (placing or demolishing) before anything else sees it, so it does not open the pause menu too
+	if event.is_action_pressed("ui_cancel") and build_mode:
+		exit_build_mode()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("demolish", false, true):
-		enter_demolish_mode() if (not build_mode or not delete_mode) else toggle_build_mode()
+		if not build_mode or not delete_mode:
+			enter_demolish_mode()
+		else:
+			exit_build_mode()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("quick_build", false, true):
 		toggle_build_mode()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("zone_edit", false, true):
-		if build_mode:
-			var zone := _last_zone_edit_type
-			if zone == ZoneMap.Type.NONE or not ZoneMap.is_valid(zone):
-				var types := ZoneMap.zone_types()
-				zone = types[0] if not types.is_empty() else ZoneMap.Type.NONE
-			if zone != ZoneMap.Type.NONE:
-				begin_zone_edit(zone)
-				if Audio:
-					Audio.play("sounds/toggle.ogg", -30)
-				get_viewport().set_input_as_handled()
+		var zone := _last_zone_edit_type
+		if zone == ZoneMap.Type.NONE or not ZoneMap.is_valid(zone):
+			var types := ZoneMap.zone_types()
+			zone = types[0] if not types.is_empty() else ZoneMap.Type.NONE
+		if zone != ZoneMap.Type.NONE:
+			begin_zone_edit(zone)
+			if Audio:
+				Audio.play("sounds/toggle.ogg", -30)
+			get_viewport().set_input_as_handled()
 
 func enter_quick_build() -> void:
 	_set_delete_mode(false)
@@ -1965,7 +2003,7 @@ func enter_demolish_mode() -> void:
 	if Audio:
 		Audio.play("sounds/toggle.ogg", -30)
 
-## Same as pressing B (build mode on/off; leaves demolish mode first). Called by the key and by the mobile Build button,
+## Same as pressing N (build mode on/off; one press always leaves it, demolishing included). Called by the key and by the mobile Build button,
 ## which cannot send a key event.
 func toggle_build_mode() -> void:
 	if Globals.is_gameplay_input_blocked():
@@ -1975,12 +2013,22 @@ func toggle_build_mode() -> void:
 		if Audio:
 			Audio.play("sounds/toggle.ogg", -30)
 		return
-	if delete_mode:
-		_set_delete_mode(false)
+	if build_mode:
+		exit_build_mode()
 	else:
-		build_mode = not build_mode
-		_set_delete_mode(false)
-	selector.visible = build_mode
+		enter_quick_build()
+
+## Leaves build mode for good, whether placing or demolishing. N, X, Esc and the mobile Build button all end up here.
+func exit_build_mode() -> void:
+	if not build_mode:
+		return
+	_set_delete_mode(false)
+	build_mode = false
+	build_hint_timer = 0.0
+	if build_hint_label != null:
+		build_hint_label.visible = false
+	if selector != null:
+		selector.visible = false
 	if Audio:
 		Audio.play("sounds/toggle.ogg", -30)
 
@@ -2163,9 +2211,6 @@ var felled_objects: Array[String] = [] # names of hand-placed trees chopped down
 var cleared_stumps: Array[String] = [] # names of felled hand-placed trees whose stumps were cleared, so a load clears them too
 
 func clear_placed_structures() -> void:
-	_clear_all_placed_structures()
-
-func _clear_all_placed_structures() -> void:
 	for id in placed_structures.keys().duplicate():
 		if placed_structures[id].has("node"):
 			continue # trees stay where they are
@@ -2183,13 +2228,6 @@ func structure_index_for_name(item_name: String) -> int:
 func restore_structure(structure_index: int, pos: Vector3, rotation_y: float) -> void:
 	_place_structure(structure_index, world_to_cell(pos), rotation_y)
 
-## Re-creates a half-built site with the labour and resources already put into it
-func restore_site(structure_index: int, pos: Vector3, rotation_y: float, progress: float, committed: Dictionary) -> void:
-	var cell := world_to_cell(pos)
-	_start_construction(cell, rotation_y, structure_index)
-	var id := "c_%d_%d_%d" % [cell.x, cell.y, cell.z]
-	apply_site_state(id, progress, is_site_resourced(id), committed)
-
 ## A log / fruit lying where the save says (dropped a hair above the ground; it tidies onto its pile by itself)
 func restore_prop(resource_type: String, amount: int, pos: Vector3, rot: Vector3) -> void:
 	if resource_type == "":
@@ -2200,42 +2238,14 @@ func restore_prop(resource_type: String, amount: int, pos: Vector3, rot: Vector3
 	_create_prop(prop_name, resource_type, amount, at, rot, false)
 	_net("prop_spawn", [prop_name, resource_type, amount, at, rot])
 
-## A tree planted in-game, found again by the scene it was made from
-func restore_planted(scene_path: String, pos: Vector3, yaw: float) -> Node3D:
-	for structure in structures:
-		if structure.scene != null and structure.scene.resource_path == scene_path:
-			return _plant_object(structure, pos, "", fposmod(yaw, TAU))
-	return null
-
-func restore_citizen(info: Dictionary) -> void:
-	var c = citizen_scene.instantiate()
-	_citizen_counter += 1
-	c.name = "Citizen_%d" % _citizen_counter
-	var d := CitizenData.new()
-	d.id = String(info.get("id", d.id))
-	d.citizen_name = String(info.get("name", d.citizen_name))
-	d.age = int(info.get("age", d.age))
-	d.job = String(info.get("job", ""))
-	d.job_task = int(info.get("job_task", Structure.JobTask.NONE))
-	d.workplace_id = String(info.get("workplace_id", ""))
-	d.job_satisfaction = float(info.get("job_satisfaction", d.job_satisfaction))
-	d.happiness = float(info.get("happiness", d.happiness))
-	d.housing_satisfaction = float(info.get("housing_satisfaction", d.housing_satisfaction))
-	d.approval = float(info.get("approval", d.approval))
-	c.data = d # before add_child: Citizen._ready only makes its own data when there is none
-	add_child(c)
-	c.global_position = info.get("position", Vector3.ZERO)
-	c.health = float(info.get("health", c.health))
-	c.energy = float(info.get("energy", c.energy))
-	c.hunger = float(info.get("hunger", c.hunger))
-	citizens.append(c)
-
 func spawn_citizens(count: int):
+	var replicated: bool = Globals.network != null and Globals.network.can_replicate_nodes()
 	for i in count:
-		var c = citizen_scene.instantiate()
+		var c = Globals.network.instantiate_citizen() if replicated else citizen_scene.instantiate()
 		_citizen_counter += 1
-		c.name = "Citizen_%d" % _citizen_counter # the MultiplayerSpawner replicates this exact name to clients
-		add_child(c)
+		if not replicated:
+			c.name = "Citizen_%d" % _citizen_counter
+			add_child(c)
 		# Spawn on land, within CITIZEN_SPAWN_RADIUS of where the player spawned
 		c.global_position = _citizen_spawn_position()
 		citizens.append(c)
@@ -2247,11 +2257,13 @@ func try_birth(parent: Node3D) -> bool:
 		return false
 	if randf() >= clampf(birth_chance * randf_range(0.5, 1.5), 0.0, 1.0):
 		return false
-	var baby = citizen_scene.instantiate()
+	var replicated: bool = Globals.network != null and Globals.network.can_replicate_nodes()
+	var baby = Globals.network.instantiate_citizen() if replicated else citizen_scene.instantiate()
 	_citizen_counter += 1
-	baby.name = "Citizen_%d" % _citizen_counter # the MultiplayerSpawner replicates this exact name to clients
 	baby.data = null # before add_child: Citizen._ready only makes its own data when there is none
-	add_child(baby)
+	if not replicated:
+		baby.name = "Citizen_%d" % _citizen_counter
+		add_child(baby)
 	var offset := Vector2.from_angle(randf() * TAU) * 1.2
 	baby.global_position = parent.global_position + Vector3(offset.x, 0.3, offset.y)
 	citizens.append(baby)
@@ -2638,7 +2650,7 @@ func _count_builders_in_range(site: ConstructionSite) -> int:
 			node = Globals.player
 		elif builder_id.begins_with("player_") and Globals.network != null:
 			# online: "player_<peer id>" is that client's avatar on the server
-			node = Globals.network.net_players.get_node_or_null(builder_id.trim_prefix("player_")) as Node3D
+			node = Globals.network.find_avatar(int(builder_id.trim_prefix("player_")))
 		else:
 			for c in citizens:
 				if is_instance_valid(c) and c.data != null and c.data.id == builder_id:

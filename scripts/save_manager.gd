@@ -3,7 +3,8 @@ class_name SaveManager
 
 ## Saves and loads the game to user://savegame.tres (see SaveData).
 ##
-## Save: press the "save" input action. A dialog with a progress bar pops up while the data is gathered a few hundred
+## Save: press the "save" input action. It opens the pause menu's slot list so the player picks a save file; choosing one
+## starts the save. A dialog with a progress bar pops up while the data is gathered a few hundred
 ## things per frame (so the bar really moves); "Cancel" abandons it at any point. The file is written to a temp file
 ## first and only swapped in once complete, so a cancelled or failed save never damages the previous one (which is also
 ## kept as savegame.bak.tres).
@@ -150,7 +151,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("save"):
 		get_viewport().set_input_as_handled()
-		save_game()
+		var pause_menu := get_tree().get_first_node_in_group("pause_menu")
+		if pause_menu != null and pause_menu.has_method("open_save_slots"):
+			pause_menu.open_save_slots() # the player chooses a save file first
+		else:
+			save_game()
 	elif event.is_action_pressed("load"):
 		get_viewport().set_input_as_handled()
 		load_game()

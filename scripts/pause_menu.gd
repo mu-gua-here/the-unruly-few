@@ -73,6 +73,7 @@ const REBIND_ROWS := [
 	["Swim down", &"descend"],
 	["Run", &"run"],
 	["Lock / free pointer", &"shift_lock"],
+	["Toggle 1st / 3rd person POV", &"toggle_pov"],
 	["Orbit camera left", &"camera_left"],
 	["Orbit camera right", &"camera_right"],
 	["Orbit camera up", &"camera_forward"],
@@ -83,8 +84,8 @@ const REBIND_ROWS := [
 	["Hold to drop all", &"grab"],
 	["Sleep", &"sleep"],
 	["Build menu", &"build_toggle"],
-	["Quick placement", &"quick_build"],
-	["Zone paint (in build mode)", &"zone_edit"],
+	["Build mode on / off (Esc also leaves)", &"quick_build"],
+	["Toggle zone paint", &"zone_edit"],
 	["Demolish mode", &"demolish"],
 	["Rotate building", &"rotate"],
 	["Hotbar slot 1", &"selection_0"],
@@ -118,8 +119,7 @@ const TUTORIAL_CARDS := [
 	},
 	{
 		"title": "Claim a patch of ground",
-		"text": "Press [b]B[/b] for the Build Menu (Buildings & Zones) or [b]N[/b] then [b]Z[/b] to paint zones quickly. A full stockpile means overflow on the ground - make room for more tiles.",
-	
+		"text": "Press [b]B[/b] for the Build Menu (Buildings & Zones), [b]N[/b] for quick placement, or [b]Y[/b] to paint zones. Use [b]1–0[/b] for the hotbar, [b]X[/b] to demolish, and [b]Esc[/b] to leave.",
 	},
 	{
 		"title": "Take in the whole valley",
@@ -186,7 +186,7 @@ var _dirty := false
 var _syncing := false # true while the widgets are being set from the settings, so they don't write back
 var _tutorial_seen := false
 var _tutorial_index := 0
-var _default_keybinds := {} # StringName action -> Array[InputEvent]
+static var _project_default_keybinds := {} # StringName action -> Array[InputEvent], captured once before settings load
 var _keybind_buttons := {} # StringName action -> Button
 var _listening_action: StringName = &""
 
@@ -197,6 +197,7 @@ var _auto_frames := 0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("gameplay_input_blocker")
+	add_to_group("pause_menu")
 	_center.resized.connect(_update_pause_menu_scale_pivot)
 	call_deferred("_update_pause_menu_scale_pivot")
 	_menu.visible = false
@@ -313,6 +314,12 @@ func open() -> void:
 
 func is_open() -> bool:
 	return _menu.visible or _tutorial_layer.visible
+
+## The save key: opens the menu straight on the slot list so the player picks a save file before anything is written
+func open_save_slots() -> void:
+	open()
+	if _menu.visible:
+		_open_slots(true)
 
 func close() -> void:
 	_save_settings()
@@ -584,14 +591,15 @@ func _update_value_labels() -> void:
 	%SensitivityValue.text = "%.2fx" % _sensitivity
 
 func _snapshot_default_keybinds() -> void:
-	_default_keybinds.clear()
+	if not _project_default_keybinds.is_empty():
+		return
 	for row in REBIND_ROWS:
 		var action: StringName = row[1]
 		var saved: Array[InputEvent] = []
 		if InputMap.has_action(action):
 			for ev in InputMap.action_get_events(action):
 				saved.append(ev.duplicate())
-		_default_keybinds[action] = saved
+		_project_default_keybinds[action] = saved
 
 func _build_keybinds_ui() -> void:
 	for child in _keybinds_list.get_children():
@@ -674,9 +682,9 @@ func _apply_rebind(action: StringName, new_event: InputEvent) -> void:
 
 func _reset_all_keybinds() -> void:
 	_listening_action = &""
-	for action in _default_keybinds:
+	for action in _project_default_keybinds:
 		InputMap.action_erase_events(action)
-		for ev in _default_keybinds[action]:
+		for ev in _project_default_keybinds[action]:
 			InputMap.action_add_event(action, ev.duplicate())
 	_dirty = true
 	_save_settings()

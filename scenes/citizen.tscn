@@ -14,40 +14,7 @@ material = SubResource("ORMMaterial3D_3aquc")
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_fhwll"]
 
-[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_citizen"]
-properties/0/path = NodePath(".:net_position")
-properties/0/spawn = true
-properties/0/replication_mode = 1
-properties/1/path = NodePath(".:net_name")
-properties/1/spawn = true
-properties/1/replication_mode = 2
-properties/2/path = NodePath(".:net_id")
-properties/2/spawn = true
-properties/2/replication_mode = 2
-properties/3/path = NodePath(".:net_age")
-properties/3/spawn = true
-properties/3/replication_mode = 2
-properties/4/path = NodePath(".:net_job")
-properties/4/spawn = true
-properties/4/replication_mode = 2
-properties/5/path = NodePath(".:net_happiness")
-properties/5/spawn = true
-properties/5/replication_mode = 2
-properties/6/path = NodePath(".:net_energy")
-properties/6/spawn = true
-properties/6/replication_mode = 2
-properties/7/path = NodePath(".:net_health")
-properties/7/spawn = true
-properties/7/replication_mode = 2
-properties/8/path = NodePath(".:net_hostile")
-properties/8/spawn = true
-properties/8/replication_mode = 2
-properties/9/path = NodePath(".:net_hunger")
-properties/9/spawn = true
-properties/9/replication_mode = 2
-properties/10/path = NodePath(".:net_approval")
-properties/10/spawn = true
-properties/10/replication_mode = 2
+
 
 [node name="Citizen" type="CharacterBody3D" unique_id=408327407]
 collision_layer = 4
@@ -75,6 +42,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
 
 [node name="Sync" type="Node" parent="." unique_id=915472416]
 script = ExtResource("3_propsync")
-refresh_rate = 20
+refresh_rate = 10
 node_path = NodePath("..")
-properties = PackedStringArray("net_position", "net_name", "net_id", "net_age", "net_job", "net_happiness", "net_energy", "net_health", "net_hostile", "net_hunger", "net_approval")
+properties = PackedStringArray("net_position", "net_name", "net_id", "net_age", "net_job", "net_happiness", "net_energy", "net_health", "net_hostile", "net_hunger", "net_approval", "net_uninformed")

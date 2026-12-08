@@ -39,6 +39,7 @@ var _active := false # the tab is showing (the selected zone's outline marches o
 var _connected_to: ZoneMap = null
 var _root_group: PolicyGroupRow = null
 var _zone_conditions: Dictionary = {} # zone type -> Condition, remembered while the session is open
+var _read_only := false
 
 
 func _ready() -> void:
@@ -55,7 +56,9 @@ func _ready() -> void:
 	_delete_button.pressed.connect(_on_delete_pressed)
 	_name_edit.text_changed.connect(_on_name_changed)
 	_color_button.color_changed.connect(_on_color_changed)
-	_pick_button.pressed.connect(func() -> void: pick_requested.emit(_selected))
+	_pick_button.pressed.connect(func() -> void:
+		if not _read_only:
+			pick_requested.emit(_selected))
 	_clear_button.pressed.connect(_on_clear_pressed)
 	_apply_button.pressed.connect(_on_apply_pressed)
 
@@ -179,6 +182,8 @@ func _load_form() -> void:
 
 	_loading = false
 	_update_tile_count()
+	if _read_only:
+		set_read_only(true)
 
 
 func _clear_conditions() -> void:
@@ -200,12 +205,14 @@ func _update_tile_count() -> void:
 		return
 	var count := builder.zones.cells_of(_selected).size()
 	_tile_count.text = "%d tile%s" % [count, "" if count == 1 else "s"]
-	_clear_button.disabled = count == 0
+	_clear_button.disabled = _read_only or count == 0
 
 
 # --- Making, changing and deleting zones -------------------------------------------------------------------------
 
 func _on_new_pressed() -> void:
+	if _read_only:
+		return
 	var builder := _builder()
 	if builder == null:
 		return
@@ -218,6 +225,8 @@ func _on_new_pressed() -> void:
 
 
 func _on_delete_pressed() -> void:
+	if _read_only:
+		return
 	var builder := _builder()
 	if builder == null or not ZoneMap.is_custom(_selected):
 		return
@@ -234,6 +243,8 @@ func _on_delete_pressed() -> void:
 
 
 func _on_name_changed(text: String) -> void:
+	if _read_only:
+		return
 	var builder := _builder()
 	if _loading or builder == null or not ZoneMap.is_custom(_selected):
 		return
@@ -241,6 +252,8 @@ func _on_name_changed(text: String) -> void:
 
 
 func _on_color_changed(color: Color) -> void:
+	if _read_only:
+		return
 	var builder := _builder()
 	if _loading or builder == null or _selected == ZoneMap.Type.NONE:
 		return
@@ -248,6 +261,8 @@ func _on_color_changed(color: Color) -> void:
 
 
 func _on_clear_pressed() -> void:
+	if _read_only:
+		return
 	var builder := _builder()
 	if builder == null or _selected == ZoneMap.Type.NONE:
 		return
@@ -260,6 +275,8 @@ func _on_clear_pressed() -> void:
 # --- Choosing tiles by condition ---------------------------------------------------------------------------------
 
 func _on_apply_pressed() -> void:
+	if _read_only:
+		return
 	var builder := _builder()
 	if builder == null or _selected == ZoneMap.Type.NONE or _root_group == null:
 		return
@@ -319,3 +336,29 @@ static func _eval_leaf(c: Condition, tile_type: String) -> bool:
 		"!=":
 			return absf(value - limit) > EPSILON
 	return false
+
+
+func set_read_only(ro: bool) -> void:
+	_read_only = ro
+	_new_button.disabled = ro
+	_delete_button.disabled = ro or _selected == ZoneMap.Type.NONE or not ZoneMap.is_custom(_selected)
+	_name_edit.editable = not ro and ZoneMap.is_custom(_selected)
+	_color_button.disabled = ro
+	_pick_button.disabled = ro
+	var builder := _builder()
+	var has_tiles := builder != null and _selected != ZoneMap.Type.NONE and not builder.zones.cells_of(_selected).is_empty()
+	_clear_button.disabled = ro or not has_tiles
+	_apply_button.disabled = ro
+	_override_check.disabled = ro
+	_set_controls_disabled(_condition_holder, ro)
+
+
+func _set_controls_disabled(node: Node, disabled: bool) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).disabled = disabled
+		elif child is LineEdit:
+			(child as LineEdit).editable = not disabled
+		elif child is SpinBox:
+			(child as SpinBox).editable = not disabled
+		_set_controls_disabled(child, disabled)

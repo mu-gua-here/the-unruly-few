@@ -13,6 +13,17 @@ extends AudioStreamPlayer
 ## Distance (m) inland from the shoreline at which volume reaches `sea_far_db`.
 @export var sea_fade_distance := 25.0
 
+@export_category("Ocean & Wind Layers")
+@export var ocean_near_db := -8.0
+@export var ocean_far_db := -40.0
+@export var wind_sea_db := -20.0
+@export var wind_land_db := -12.0
+@export var wind_high_db := -6.0
+@export var wind_high_elevation := 25.0
+
+var _ocean_player: AudioStreamPlayer
+var _wind_player: AudioStreamPlayer
+
 var bus_idx: int
 var eq: AudioEffectEQ10
 var reverb: AudioEffectReverb
@@ -40,6 +51,26 @@ func _ready():
 	if eq == null or reverb == null or chorus == null:
 		push_error("Bus needs EQ10 (0), Reverb (1), Chorus (2)")
 		set_process(false)
+		return
+	_ocean_player = _add_ambience_layer("res://sounds/ocean_ambience.wav", ocean_far_db)
+	_wind_player = _add_ambience_layer("res://sounds/wind_ambience.wav", wind_sea_db)
+
+func _add_ambience_layer(path: String, initial_db: float) -> AudioStreamPlayer:
+	var _stream := load(path)
+	if _stream == null:
+		return null
+	if _stream is AudioStreamWAV:
+		var wav := _stream as AudioStreamWAV
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = int(wav.get_length() * wav.mix_rate)
+	var player := AudioStreamPlayer.new()
+	player.stream = _stream
+	player.bus = bus_name
+	player.volume_db = initial_db
+	add_child(player)
+	player.play()
+	return player
 
 func _ensure_sea_cache() -> void:
 	if _sea_cache_built:
@@ -147,5 +178,16 @@ func _process(delta):
 	var surface_db := lerpf(sea_far_db, sea_near_db, _sea_proximity)
 	volume_db = surface_db + _sub * lerp(-4.0, -14.0, _depth)
 
+	if _ocean_player != null:
+		_ocean_player.volume_db = lerpf(ocean_far_db, ocean_near_db, _sea_proximity) + _sub * -12.0
+	if _wind_player != null:
+		var elev_t := clampf(maxf(listener_pos.y - water_level, 0.0) / maxf(wind_high_elevation, 0.1), 0.0, 1.0)
+		var base_wind_db := lerpf(wind_sea_db, wind_land_db, 1.0 - _sea_proximity)
+		_wind_player.volume_db = lerpf(base_wind_db, wind_high_db, elev_t) + _sub * -24.0
+
 func _exit_tree() -> void:
 	stop()
+	if _ocean_player != null:
+		_ocean_player.stop()
+	if _wind_player != null:
+		_wind_player.stop()

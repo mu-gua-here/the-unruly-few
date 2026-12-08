@@ -59,10 +59,11 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/research_window.tscn" id="112_research_window"]
 [ext_resource type="Texture2D" uid="uid://b7xcu4jhpjpmd" path="res://scenes/ui/research_icon.svg" id="113_research_icon"]
 [ext_resource type="PackedScene" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
-[ext_resource type="PackedScene" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
+[ext_resource type="PackedScene" uid="uid://33tjcvllqawm" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
 [ext_resource type="Script" uid="uid://xe2loijthdk6" path="res://addons/GD-Sync/Scripts/Types/NodeInstantiator.gd" id="116_node_instantiator"]
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="117_loading_screen"]
 [ext_resource type="PackedScene" path="res://scenes/ui/build_menu.tscn" id="118_build_menu"]
+[ext_resource type="Texture2D" uid="uid://p08tog3pedtn" path="res://sprites/hut_icon.svg" id="119_hut_icon"]
 
 [sub_resource type="Resource" id="Resource_nvyfr"]
 script = ExtResource("2_54v6r")
@@ -72,6 +73,9 @@ resource_type = "wood"
 resource_yield = 1
 resource_yield_max = 3
 food_chance = 0.05
+min_arability = null
+min_solidity = null
+min_calmness = null
 
 [sub_resource type="Resource" id="Resource_ty1g6"]
 script = ExtResource("2_54v6r")
@@ -81,6 +85,9 @@ resource_type = "wood"
 resource_yield = 1
 resource_yield_max = 3
 food_chance = 0.05
+min_arability = null
+min_solidity = null
+min_calmness = null
 
 [sub_resource type="Resource" id="Resource_tree"]
 script = ExtResource("2_54v6r")
@@ -90,6 +97,9 @@ resource_type = "wood"
 resource_yield = 1
 resource_yield_max = 3
 food_chance = 0.05
+min_arability = null
+min_solidity = null
+min_calmness = null
 
 [sub_resource type="Resource" id="Resource_j2jfr"]
 script = ExtResource("2_54v6r")
@@ -99,6 +109,9 @@ resource_type = "food"
 secondary_resource_type = "food"
 gather_time = 2.0
 food_chance = 0.0
+min_arability = null
+min_solidity = null
+min_calmness = null
 
 [sub_resource type="Resource" id="Resource_fruit_tree"]
 script = ExtResource("2_54v6r")
@@ -108,6 +121,9 @@ resource_type = "food"
 secondary_resource_type = "food"
 gather_time = 2.0
 food_chance = 0.0
+min_arability = null
+min_solidity = null
+min_calmness = null
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_020yl"]
 render_priority = -5
@@ -164,6 +180,7 @@ size = Vector2(6000, 6000)
 script = ExtResource("2_54v6r")
 display_name = "hut"
 item_name = "hut"
+icon = ExtResource("119_hut_icon")
 type = 1
 capacity = 2
 job_title = "Builder"
@@ -173,6 +190,9 @@ food_chance = 0.0
 build_cost = {
 "wood": 3
 }
+min_arability = 0.0
+min_solidity = 0.3
+min_calmness = 0.0
 metadata/_custom_type_script = "uid://b4i7dfy6u3e8w"
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_2f3dj"]
@@ -1455,23 +1475,21 @@ environment = ExtResource("3_gqmmt")
 
 [node name="DayNightCycle" type="Node3D" parent="." unique_id=1613808279 node_paths=PackedStringArray("sun", "world_environment", "cloud_layer")]
 script = ExtResource("29_fv21b")
-time_of_day = 0.255
 start_time = 0.35
 sun = NodePath("../Sun")
 world_environment = NodePath("../WorldEnvironment")
-night_light_energy = 0.5
 moon_light_color = Color(0.10747395, 0.15688983, 0.42612538, 1)
-moon_light_energy = 3.0
 horizon_ambient_energy_bonus = 1.0
 compat_ambient_boost = 3.0
 night_sky_top_color = Color(0.1599277, 0.16012424, 0.29830307, 1)
 night_sky_horizon_color = Color(0.11185122, 0.11358113, 0.18917766, 1)
 night_fog_color = Color(0.11185122, 0.11358113, 0.18917766, 1)
-night_fog_density = 0.9
+noon_fog_density = 0.9
+night_fog_density = 1.0
 noon_fog_depth_begin = 0.0
-noon_fog_depth_end = 750.0
+noon_fog_depth_end = 400.0
 night_fog_depth_begin = 0.0
-night_fog_depth_end = 100.0
+night_fog_depth_end = 300.0
 ocean_material = SubResource("ShaderMaterial_020yl")
 cloud_layer = NodePath("../CloudLayer")
 
@@ -1529,10 +1547,6 @@ mesh = SubResource("PlaneMesh_clouds")
 [node name="Builder" type="Node3D" parent="." unique_id=837941451 node_paths=PackedStringArray("world_scene", "selector", "preview", "view_camera", "objects_root", "zone_overlay", "build_info_label", "build_hint_label", "cursor_sprite")]
 script = ExtResource("1_jybm7")
 structures = Array[ExtResource("2_54v6r")]([SubResource("Resource_2f3dj")])
-starting_citizens = null
-birth_min_stat = null
-birth_interval_days = null
-birth_chance = null
 world_scene = NodePath("../NavigationRegion3D")
 selector = NodePath("Selector")
 preview = NodePath("Selector/Preview")
@@ -1545,41 +1559,17 @@ resource_prop_meshes = Dictionary[String, PackedScene]({
 })
 build_layer = 1
 pick_plane_y = 6.0
-ground_item_name = null
-construction_item_name = null
-ground_collision_mask = null
-pick_collision_mask = null
-object_pick_layer = null
 zone_overlay = NodePath("../Zones")
 build_info_label = NodePath("../BuilderHUD/BuildInfoLabel")
 build_hint_label = NodePath("../BuilderHUD/BuildHintLabel")
 popup_scene = ExtResource("49_pickup_popup")
 cursor_sprite = NodePath("Selector/Sprite")
 demolish_ring_scene = ExtResource("47_demolish_ring")
-stack_columns = null
 stack_rows = 3
-stack_spacing = null
-stack_rotation_degrees = null
-stacked_resource_types = null
-piled_resource_types = null
-food_stack_base = null
-food_stack_spacing = null
 resource_prop_scenes = Dictionary[String, PackedScene]({
 "food": ExtResource("98_fruit_prop"),
 "hay": ExtResource("112_hay_prop")
 })
-food_stack_lift = null
-food_hunger = null
-seconds_per_year = null
-hungry_below = null
-eat_until = null
-eat_reach = null
-tree_regrow_days = null
-night_starts = null
-night_ends = null
-shelter_reach = null
-site_pick_height = null
-site_pick_padding_px = null
 
 [node name="Selector" type="Node3D" parent="Builder" unique_id=1038239160]
 
@@ -1954,16 +1944,16 @@ name_confirm = NodePath("../NameDialog/Center/Panel/Margin/VBox/ConfirmButton")
 
 [node name="Spawner" type="Node" parent="Network" unique_id=700000003]
 script = ExtResource("116_node_instantiator")
-target_location = NodePath("")
-scene = null
+target_location = NodePath("../NetPlayers")
+scene = ExtResource("45_net_player")
 replicate_on_join = true
 sync_starting_changes = true
 excluded_properties = PackedStringArray()
 
 [node name="CitizenSpawner" type="Node" parent="Network" unique_id=700000030]
 script = ExtResource("116_node_instantiator")
-target_location = NodePath("")
-scene = null
+target_location = NodePath("../../Builder")
+scene = ExtResource("18_og1vs")
 replicate_on_join = true
 sync_starting_changes = true
 excluded_properties = PackedStringArray()
@@ -2004,7 +1994,6 @@ debug_color = Color(0.4268808, 0.8921722, 0.9999998, 1)
 
 [node name="PlayerHUD" type="CanvasLayer" parent="." unique_id=1851072183 node_paths=PackedStringArray("vignette", "energy_vignette", "health_bar", "health_label", "hunger_bar", "hunger_label", "energy_bar", "energy_label", "citizen_stats_bar", "clock_label", "day_night")]
 layer = 5
-visible = false
 script = ExtResource("35_player_hud")
 vignette = NodePath("Vignette")
 energy_vignette = NodePath("EnergyVignette")
@@ -2345,7 +2334,6 @@ speed_label = NodePath("../PlayerHUD/SpeedLabel")
 
 [node name="GameOver" type="CanvasLayer" parent="." unique_id=1492971480 node_paths=PackedStringArray("title_label", "reason_label", "restart_button", "quit_button")]
 layer = 30
-visible = false
 script = ExtResource("103_game_over")
 title_label = NodePath("Center/VBox/Title")
 reason_label = NodePath("Center/VBox/Reason")
@@ -2366,6 +2354,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("34_dgi5k")
 
 [node name="VBox" type="VBoxContainer" parent="GameOver/Center" unique_id=535087865]
 layout_mode = 2
@@ -2394,7 +2383,6 @@ text = "Quit to menu"
 
 [node name="SleepOverlay" type="CanvasLayer" parent="." unique_id=1066679907 node_paths=PackedStringArray("black", "label")]
 layer = 4
-visible = false
 script = ExtResource("102_sleep_overlay")
 black = NodePath("Black")
 label = NodePath("Label")
@@ -2421,7 +2409,6 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="BuilderHUD" type="CanvasLayer" parent="." unique_id=544195863]
-visible = false
 
 [node name="BuildInfoLabel" type="Label" parent="BuilderHUD" unique_id=1332177076]
 offset_left = 20.0
@@ -2443,7 +2430,6 @@ label_settings = SubResource("LabelSettings_hint")
 layer = 7
 
 [node name="Crosshair" type="Label" parent="ShiftLockHUD" unique_id=700000033]
-visible = false
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
@@ -2458,7 +2444,6 @@ vertical_alignment = 1
 
 [node name="NetworkHUD" type="CanvasLayer" parent="." unique_id=700000004]
 layer = 6
-visible = false
 
 [node name="Panel" type="PanelContainer" parent="NetworkHUD" unique_id=700000005]
 propagate_maximum_size = false
@@ -2482,7 +2467,6 @@ text = "Offline"
 horizontal_alignment = 1
 
 [node name="NameDialog" parent="." unique_id=1153707860 instance=ExtResource("44_txyw0")]
-visible = false
 
 [node name="PauseMenu" parent="." unique_id=1295153958 node_paths=PackedStringArray("sun", "camera", "view", "save_manager", "name_dialog", "save_dialog") instance=ExtResource("46_nvyfr")]
 sun = NodePath("../Sun")
@@ -2507,7 +2491,6 @@ script = ExtResource("105_innovation")
 discoveries = Array[ExtResource("111_discovery_script")]([ExtResource("107_disc_oral"), ExtResource("108_disc_farming"), ExtResource("109_disc_storage"), ExtResource("110_disc_writing")])
 
 [node name="ResearchHUD" type="CanvasLayer" parent="." unique_id=1772407473 node_paths=PackedStringArray("innovation", "window", "icon_button", "toast_panel", "toast_label")]
-visible = false
 script = ExtResource("106_research_hud")
 innovation = NodePath("../Innovation")
 window = NodePath("../ResearchWindow")
@@ -2542,7 +2525,6 @@ grow_vertical = 0
 text = "G"
 
 [node name="Toast" type="PanelContainer" parent="ResearchHUD" unique_id=54483541]
-visible = false
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
@@ -2563,7 +2545,6 @@ theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 12
 
 [node name="Label" type="RichTextLabel" parent="ResearchHUD/Toast/Margin" unique_id=1319939611]
-visible = false
 custom_minimum_size = Vector2(560, 0)
 layout_mode = 2
 mouse_filter = 2
@@ -2649,7 +2630,6 @@ layer = 12
 
 [node name="FpsLabel" type="Label" parent="FpsLayer" unique_id=311253815]
 unique_name_in_owner = true
-visible = false
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0

@@ -23,7 +23,7 @@ const PAUSE_ACTION := &"pause_menu" # project.godot input map
 const TOGGLE_ACTION := &"open_policy_editor" # project.godot input map (Tab): opens and closes the editor
 const REFRESH_EVERY := 0.5 # seconds between live-preview / Data Hub refreshes
 const MAX_NAMES_SHOWN := 6
-const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Task", "Job"]
+const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Informed", "Task", "Job"]
 const STAT_WARN_BELOW := 60.0
 const STAT_BAD_BELOW := 30.0
 ## The whole editor window is drawn at this fraction of its authored size (on top of the game's UI scale)
@@ -33,7 +33,7 @@ const URGENCY_LABELS := ["Routine: at the next gathering", "Urgent: idle citizen
 const URGENCY_TIPS := [
 	"Free. Citizens only learn of the rule when they gather at the notice board (dawn and dusk).",
 	"Idle citizens walk to the notice board now and hear it. Anyone busy carries on and hears it at a later gathering.",
-	"Everyone not asleep or eating drops what they are doing and runs to the board. The rule spreads at once, but work is lost.",
+	"Everyone not asleep or eating drops what they are doing and runs to the board. The rule spreads at once, but work is lost and citizens lose happiness and approval.",
 ]
 
 ## One condition of a rule's WHEN sentence (policy_clause_row.tscn)
@@ -51,7 +51,6 @@ const URGENCY_TIPS := [
 @onready var _online_note: Label = %OnlineNote
 @onready var _tabs: TabContainer = %Tabs
 @onready var _subtitle: Label = %Subtitle
-@onready var _zone_tab: ZonePolicyTab = %Zones
 
 @onready var _rule_list: ItemList = %RuleList
 @onready var _new_button: Button = %NewButton
@@ -97,7 +96,6 @@ var _urgency: int = PolicyEngine.Urgency.ROUTINE # how fast the draft will sprea
 var _rules_subtitle := "" # the Subtitle text as authored in the scene: it belongs to the Rules category
 
 ## What the subtitle says for each category (tab). Rules keeps the scene's own text.
-const ZONES_SUBTITLE := "Zones are named areas of the settlement. Give one a colour and some tiles, then use it in your rules."
 const HUB_SUBTITLE := "Every citizen's vital signs, at a glance."
 
 
@@ -130,7 +128,6 @@ func _ready() -> void:
 	_dim.gui_input.connect(_on_dim_gui_input)
 	_close_button.pressed.connect(request_close)
 	_tabs.tab_changed.connect(_on_tab_changed)
-	_zone_tab.pick_requested.connect(_on_zone_pick_requested)
 	_rules_subtitle = _subtitle.text
 	_hub_tree.item_selected.connect(_on_hub_row_selected)
 
@@ -199,32 +196,19 @@ func open() -> void:
 func request_close() -> void:
 	_guard(close)
 
-## Each tab is a category of policy: the rules citizens follow, the zones those rules can refer to, and the Data Hub.
-## Switching tabs changes the subtitle and tells the Zones tab whether it is showing (its selected zone's outline only marches then).
+## Each tab is a category: the rules citizens follow and the Data Hub.
 func _on_tab_changed(_index: int) -> void:
 	var current := _tabs.get_current_tab_control()
-	_zone_tab.set_active(is_open() and current == _zone_tab)
-	if current == _zone_tab:
-		_subtitle.text = ZONES_SUBTITLE
-	elif current == _hub_tree.get_parent():
+	if current == _hub_tree.get_parent():
 		_subtitle.text = HUB_SUBTITLE
 	else:
 		_subtitle.text = _rules_subtitle
 	_refresh_hub()
 
-## The Zones tab asked to pick a zone's tiles in the world: close the editor (asking first about unpassed changes), then start picking
-func _on_zone_pick_requested(zone: int) -> void:
-	_guard(func() -> void:
-		close()
-		var builder := Globals.builder as Builder
-		if builder != null:
-			builder.begin_zone_edit(zone))
-
 ## Closes at once. An unpassed draft is thrown away.
 func close() -> void:
 	if not is_open():
 		return
-	_zone_tab.set_active(false)
 	_new_draft = false
 	_dirty = false
 	_layer.visible = false
@@ -268,8 +252,6 @@ func _tab_index_for_key(event: InputEventKey) -> int:
 			return 0
 		KEY_2, KEY_KP_2:
 			return 1
-		KEY_3, KEY_KP_3:
-			return 2
 	return -1
 
 ## Opens or closes the editor like the toggle key (Tab) does. The mobile HUD's Policy button calls this: it cannot send a key event.
@@ -305,7 +287,6 @@ func _process(delta: float) -> void:
 	_refresh_timer = REFRESH_EVERY
 	_refresh_preview()
 	_refresh_hub()
-	_zone_tab.refresh_counts()
 	_update_pass_state() # keeps "N of M citizens have heard" current while the editor is open
 
 
@@ -741,11 +722,14 @@ func _refresh_hub() -> void:
 			totals[field] += value
 			item.set_text(i, str(roundi(value)))
 			item.set_custom_color(i, _stat_color(value))
-		item.set_text(7, str(PolicyEngine.get_field(citizen, "task")))
-		item.set_custom_color(7, PolicyCatalog.COLOR_ACTION)
+		var informed: bool = citizen.data.known_policy_version >= PolicyEngine.board_version
+		item.set_text(7, "Yes" if informed else "No")
+		item.set_custom_color(7, PolicyCatalog.COLOR_GOOD if informed else PolicyCatalog.COLOR_WARN)
+		item.set_text(8, str(PolicyEngine.get_field(citizen, "task")))
+		item.set_custom_color(8, PolicyCatalog.COLOR_ACTION)
 		var job := str(PolicyEngine.get_field(citizen, "job"))
-		item.set_text(8, job if job != "" else "-")
-		item.set_custom_color(8, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
+		item.set_text(9, job if job != "" else "-")
+		item.set_custom_color(9, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
 		item = item.get_next()
 	if citizens.is_empty():
 		_hub_summary.text = PolicyCatalog.paint("Nobody lives here yet.", PolicyCatalog.COLOR_MUTED, true)

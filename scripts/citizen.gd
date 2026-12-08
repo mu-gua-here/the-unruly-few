@@ -13,7 +13,6 @@ var chase_repath_timer := 0.0
 const CHASE_REPATH_INTERVAL := 0.25
 
 # Distance a citizen needs to be from a gatherable/build cell to start contributing
-const WORK_REACH := 1.5
 const WORK_UPDATE_INTERVAL := 0.1
 var _work_update_timer := randf() * WORK_UPDATE_INTERVAL
 var _work_elapsed := 0.0
@@ -34,9 +33,9 @@ var _wanted_velocity := Vector3.ZERO
 @export var data: CitizenData
 
 # --- Multiplayer (see network.gd) ---
-# Only the SERVER runs a citizen's AI. On a client the copy spawned by the MultiplayerSpawner is a PUPPET: it
-# skips all the AI below and just follows the net_* values, which the server fills in every physics frame and
-# the "Sync" MultiplayerSynchronizer (citizen.tscn) replicates. The puppet copies them into `data` / `health`,
+# Only the HOST runs a citizen's AI. On a client the copy spawned by Network/CitizenSpawner (NodeInstantiator) is a
+# PUPPET: it skips all the AI below and just follows the net_* values, which the host fills in every physics frame
+# and the "Sync" PropertySynchronizer (citizen.tscn) replicates. The puppet copies them into `data` / `health`,
 # so everything that reads a citizen (the selection panel, happiness colour) works unchanged.
 var is_puppet := false
 var net_position := Vector3.ZERO # Vector3.ZERO = nothing received yet
@@ -50,10 +49,11 @@ var net_hunger := 100.0
 var net_energy := 100.0
 var net_health := 100.0
 var net_hostile := false
+var net_uninformed := false
 const PUPPET_SMOOTHING := 15.0
 const ATTACK_RANGE := 1.8 # flat distance at which a chasing citizen hits a player (capsule radii + avoidance margin)
 const PUSH_RPC_INTERVAL := 0.1 # a client's player shoving a puppet reports it to the server at most this often
-const NET_PUBLISH_INTERVAL := 0.05 # matches the citizen synchronizer's replication interval
+const NET_PUBLISH_INTERVAL := 0.1 # matches the citizen PropertySynchronizer's replication interval (refresh_rate 10 in citizen.tscn)
 var _push_rpc_cooldown := 0.0
 var _net_publish_timer := 0.0
 
@@ -106,7 +106,6 @@ var _bush_pick_timer := 0.0
 var _fruit_bush_search_timer := 0.0
 var _resource_search_timer := 0.0
 var _fruit_run_bush: FruitBush = null
-var _fruit_run := false # the current task is a carrying run (fruit, logs, hay)
 var _log_run := false # ...and what it carries is a log: just MAX_CARRY_LOGS at a time, and it slows the citizen down
 var _manual_foraging := false # a direct fruit-bush order repeats until another order or a policy takes over
 var _forage_target_id := ""
@@ -199,6 +198,8 @@ func _init() -> void:
 	# lag had sent tumbling flung them away with it.
 	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 
+var _uninformed_marker: Label3D = null
+
 func _ready():
 	if data == null:
 		data = CitizenData.new()
@@ -207,6 +208,15 @@ func _ready():
 	GDSync.expose_func(request_push)
 	add_to_group("citizen")
 	nameplate.set_shown(false) # a citizen's nameplate only shows while the mouse is on them (see CitizenSelector)
+	_uninformed_marker = Label3D.new()
+	_uninformed_marker.text = "!"
+	_uninformed_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_uninformed_marker.modulate = Color(1.0, 0.85, 0.2)
+	_uninformed_marker.font_size = 64
+	_uninformed_marker.outline_size = 10
+	_uninformed_marker.position = Vector3(0.0, 2.05, 0.0)
+	_uninformed_marker.visible = false
+	add_child(_uninformed_marker)
 	_carrier_ready() # sets `builder` (see carrier.gd)
 	if _water_probe != null and _water_probe.shape is CapsuleShape3D:
 		_feet_offset = (_water_probe.shape as CapsuleShape3D).height * 0.5 - _water_probe.position.y # the capsule is centred on the origin, not standing on it
@@ -219,13 +229,14 @@ func _ready():
 	update_happiness_color()
 	
 	if is_puppet:
-		# No AI / navigation here: wait for the server's first position, then follow it (see _puppet_process)
+		# No AI / navigation here: wait for the host's first position, then follow it (see _puppet_process)
 		visible = net_position != Vector3.ZERO
 		if visible:
 			global_position = net_position
+		_update_uninformed_marker()
 		return
 	
-	# Spawners set global_position after add_child(), so choose the first target only after that has happened.
+	# NodeInstantiator sets global_position after add_child(), so choose the first target only after that has happened.
 	_initial_navigation_pending = true
 	call_deferred("_request_initial_wander")
 
@@ -285,6 +296,7 @@ func _physics_process(delta):
 		_refresh_housing_status()
 	
 	_update_policies(delta)
+	_update_reading_board(delta)
 	_update_going_to_position(delta)
 	_update_going_to_zone(delta)
 	_update_wandering(delta)
@@ -431,7 +443,7 @@ func _physics_process(delta):
 		_unstick_detour_time = maxf(_unstick_detour_time - delta, 0.0)
 		if wanted.length() > 0.01:
 			wanted = wanted.rotated(Vector3.UP, _unstick_detour_sign * UNSTICK_DETOUR_ANGLE)
-	if _is_at_stump_target():
+	if _is_at_stump_target() or is_reading_board:
 		wanted = Vector3.ZERO
 	
 	steer_horizontal(wanted, delta)
@@ -793,7 +805,6 @@ func _begin_pushing(prop: RigidBody3D) -> void:
 	push_target = prop
 	push_repath_timer = 0.0
 	_log_run = builder.is_stacked_type(String(prop.get_meta("resource_type", "")))
-	_fruit_run = true # everything is carried now, never shoved
 	_fruit_delivering = false
 	_fruit_leg_time = 0.0
 	_resource_search_timer = RESOURCE_SEARCH_INTERVAL
@@ -822,7 +833,6 @@ func _start_fruit_run(target_id := "") -> bool:
 	var loose_fruit := _nearest_pushable_prop(true)
 	if bush == null and loose_fruit == null:
 		is_pushing = false
-		_fruit_run = false
 		_fruit_delivering = false
 		push_target = null
 		return false
@@ -832,7 +842,6 @@ func _start_fruit_run(target_id := "") -> bool:
 	is_going_to_zone = false
 	is_wandering = false
 	is_pushing = true
-	_fruit_run = true
 	_log_run = false
 	_fruit_delivering = false
 	push_target = loose_fruit
@@ -978,7 +987,6 @@ func _update_fruit_run(delta: float) -> void:
 func _finish_fruit_run() -> void:
 	is_pushing = false
 	push_target = null
-	_fruit_run = false
 	_log_run = false
 	_fruit_delivering = false
 	_fruit_run_bush = null
@@ -996,7 +1004,7 @@ func _hold_carried() -> void:
 		var held_prop := _carried[i] as ResourceProp
 		if not is_instance_valid(held_prop) or held_prop.collected:
 			_carried.remove_at(i)
-	if not (is_pushing and _fruit_run) and not (is_building and _building_courier):
+	if not is_pushing and not (is_building and _building_courier):
 		_drop_carried()
 		return
 	var flat_velocity := Vector3(velocity.x, 0.0, velocity.z)
@@ -1296,13 +1304,10 @@ func _swim_wanted(delta: float) -> Vector3:
 const NAV_FAIL_COOLDOWN_MS := 750
 var _unreachable_general := 0.0
 var _nav_cooldown_until_ms := 0
-var _nav_warn_ms := -100000
 var _has_nav_target := false
 
 func _abandon_unreachable_path() -> void:
 	var now := Time.get_ticks_msec()
-	if not is_wandering and now - _nav_warn_ms > 10000: # (a wander target across the water is normal and not worth a warning)
-		_nav_warn_ms = now
 	_has_nav_target = false
 	nav_agent.target_position = global_position
 	_nav_cooldown_until_ms = now + NAV_FAIL_COOLDOWN_MS
@@ -1605,7 +1610,7 @@ func stand_still(seconds: float) -> void:
 # Situation getters read by PolicyEngine's citizen fields, and the actions its default traditions run.
 
 func is_busy() -> bool:
-	return is_gathering or is_building or is_pushing or is_eating or is_foraging or is_burying or is_clearing_stump or is_heading_to_rest or is_resting \
+	return is_gathering or is_building or is_pushing or is_eating or is_foraging or is_burying or is_clearing_stump or is_reading_board or is_heading_to_rest or is_resting \
 			or is_going_to_position or is_going_to_zone or is_chasing_player
 
 func task_name() -> String:
@@ -1613,6 +1618,7 @@ func task_name() -> String:
 	if is_foraging: return "foraging"
 	if is_burying: return "burying"
 	if is_clearing_stump: return "clearing a stump"
+	if is_reading_board: return "reading notices"
 	if is_going_to_position: return "walking"
 	if is_going_to_zone: return "walking to zone"
 	if is_resting or is_heading_to_rest: return "resting"
@@ -1823,9 +1829,42 @@ func _update_going_to_position(delta: float) -> void:
 		nav_agent.target_position = global_position # stand here; the idle timer decides when wandering resumes
 		idle_timer = clamp(randf_range(0.0, data.happiness * 0.2), 5.0, 20.0)
 
+const BOARD_READ_TIME := 2.0
+var is_reading_board := false
+var _board_read_timer := 0.0
+var _board_look_pos := Vector3.ZERO
+
+func start_reading_board(board_pos: Vector3) -> void:
+	if is_reading_board or is_puppet or is_dead or is_corpse or collapsed or is_in_hut or is_chasing_player or is_eating or is_resting or is_heading_to_rest:
+		return
+	is_reading_board = true
+	_board_read_timer = BOARD_READ_TIME
+	_board_look_pos = board_pos
+	is_going_to_position = false
+	is_going_to_zone = false
+	is_wandering = false
+
+func _update_reading_board(delta: float) -> void:
+	if not is_reading_board:
+		return
+	if is_chasing_player or collapsed or is_eating or is_resting or is_heading_to_rest:
+		is_reading_board = false
+		return
+	var to_board := Vector3(_board_look_pos.x - global_position.x, 0.0, _board_look_pos.z - global_position.z)
+	if to_board.length_squared() > 0.01:
+		var target_yaw := atan2(-to_board.x, -to_board.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-10.0 * delta))
+	_board_read_timer -= delta
+	if _board_read_timer <= 0.0:
+		is_reading_board = false
+		PolicyEngine.complete_reading_notices(self)
+		_update_uninformed_marker()
+
 func _update_policies(delta: float) -> void:
 	if manual_task and not (is_gathering or is_building or is_pushing or is_hauling or is_eating or is_heading_to_rest or is_resting or is_going_to_position or is_going_to_zone):
 		manual_task = false # the task the player gave them is finished
+	if is_reading_board:
+		return
 	_policy_timer -= delta
 	if _policy_timer > 0.0:
 		return
@@ -1989,6 +2028,7 @@ func _update_foraging(delta: float) -> void:
 ## Whatever they were doing on their own account (foraging, burying, clearing a stump) is dropped: the player gave an order
 func cancel_innate_tasks() -> void:
 	_nav_cooldown_until_ms = 0 # an order is never swallowed by the path-failure cooldown
+	is_reading_board = false
 	if is_foraging:
 		is_foraging = false
 		_forage_prop = null
@@ -2002,7 +2042,6 @@ func cancel_innate_tasks() -> void:
 func _drop_tasks_for_food() -> void:
 	is_pushing = false
 	push_target = null
-	_fruit_run = false
 	_log_run = false
 	_fruit_delivering = false
 	is_gathering = false
@@ -2180,7 +2219,7 @@ func _on_death() -> void:
 	is_wandering = false
 	is_hauling = false
 	is_burying = false
-	_fruit_run = false
+	is_reading_board = false
 	_log_run = false
 	is_chasing_player = false
 	remove_from_group("citizen")
@@ -2404,8 +2443,9 @@ var _shown_energy := -1
 ## Keeps the floating nameplate in step with the citizen. Only touches it when a value actually changed
 ## (each bar is a small viewport, so redrawing them every frame for every citizen would be wasteful).
 func _update_nameplate() -> void:
+	_update_uninformed_marker()
 	if DisplayServer.get_name() == "headless":
-		return # dedicated server: nothing to draw
+		return # headless host: nothing to draw
 	if data.citizen_name != _shown_name:
 		_shown_name = data.citizen_name
 		nameplate.set_player_name(_shown_name if _shown_name != "" else "Unnamed")
@@ -2417,6 +2457,17 @@ func _update_nameplate() -> void:
 		_shown_hunger = hunger_pct
 		_shown_energy = energy_pct
 		nameplate.set_stats(health_pct, hunger_pct, energy_pct)
+
+func _update_uninformed_marker() -> void:
+	if _uninformed_marker == null:
+		return
+	if is_dead or is_corpse or is_in_hut:
+		_uninformed_marker.visible = false
+		return
+	if is_puppet:
+		_uninformed_marker.visible = net_uninformed
+	else:
+		_uninformed_marker.visible = data != null and data.known_policy_version < PolicyEngine.board_version
 
 # --- Mood: happiness and approval --------------------------------------------------------------------------------------
 # Happiness is how the citizen feels right now. It chases a target built from how they are doing (health, hunger, energy, home,
@@ -2574,7 +2625,6 @@ func _stop_working() -> void:
 	is_hauling = false
 	is_going_to_position = false
 	is_going_to_zone = false
-	_fruit_run = false
 	_log_run = false
 	_fruit_delivering = false
 	manual_task = false
@@ -2664,6 +2714,10 @@ func _nearest_player() -> NetPlayer:
 
 # Server: copy what clients need to see into the replicated net_* values
 func _publish_net_state(delta: float) -> void:
+	# Alone on the server: nobody to show it to, so the synchronizer sees no change and sends nothing (saves GD-Sync data)
+	if Globals.world_sync != null and not (Globals.world_sync as WorldSync).others_present:
+		_net_publish_timer = 0.0 # publish at once when somebody joins
+		return
 	_net_publish_timer -= delta
 	if _net_publish_timer > 0.0:
 		return
@@ -2679,11 +2733,12 @@ func _publish_net_state(delta: float) -> void:
 	net_energy = snappedf(energy, 0.1)
 	net_health = snappedf(health, 0.1)
 	net_hostile = is_chasing_player
+	net_uninformed = data.known_policy_version < PolicyEngine.board_version
 
-# Client: follow the server's copy of this citizen
+# Client: follow the host's copy of this citizen
 func _puppet_process(delta: float) -> void:
 	if net_position == Vector3.ZERO:
-		_set_hidden_inside(true) # nothing received yet, or the server has this citizen asleep in a hut
+		_set_hidden_inside(true) # nothing received yet, or the host has this citizen asleep in a hut
 		return
 	if is_in_hut or not visible:
 		_set_hidden_inside(false)
@@ -2697,13 +2752,13 @@ func _puppet_process(delta: float) -> void:
 	data.approval = net_approval
 	hunger = net_hunger
 	energy = net_energy
-	health = maxf(net_health, 0.01) # not 0: that would run the death logic here, the server decides who dies
+	health = maxf(net_health, 0.01) # not 0: that would run the death logic here, the host decides who dies
 	is_chasing_player = net_hostile
 	update_happiness_color()
 	_update_nameplate()
 	_push_rpc_cooldown -= delta
 
-# A shove (see Carrier._push_colliding_bodies). On a client the real citizen is on the server, so pass it on.
+# A shove (see Carrier._push_colliding_bodies). On a client the real citizen is on the host, so pass it on.
 func receive_push(dv: Vector3) -> void:
 	if is_puppet:
 		if _push_rpc_cooldown <= 0.0:
@@ -2718,7 +2773,7 @@ func receive_push(dv: Vector3) -> void:
 func request_push(dv: Vector3) -> void:
 	if not GDSync.is_host() or Globals.network == null or not dv.is_finite() or dv.length() > MAX_IMPACT_SPEED + 0.5:
 		return
-	var avatar := Globals.network.net_players.get_node_or_null(str(GDSync.get_sender_id())) as NetPlayer
+	var avatar: NetPlayer = Globals.network.find_avatar(GDSync.get_sender_id())
 	if avatar == null or avatar.net_position.distance_to(global_position) > 4.0:
 		return # not actually next to this citizen
 	receive_push(dv)

@@ -14,25 +14,7 @@ backlight = Color(1, 1, 1, 1)
 [sub_resource type="CapsuleMesh" id="CapsuleMesh_remote"]
 material = SubResource("ORMMaterial3D_remote")
 
-[sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_net"]
-properties/0/path = NodePath(".:net_position")
-properties/0/spawn = true
-properties/0/replication_mode = 1
-properties/1/path = NodePath(".:player_name")
-properties/1/spawn = true
-properties/1/replication_mode = 2
-properties/2/path = NodePath(".:net_health")
-properties/2/spawn = true
-properties/2/replication_mode = 2
-properties/3/path = NodePath(".:net_energy")
-properties/3/spawn = true
-properties/3/replication_mode = 2
-properties/4/path = NodePath(".:player_color")
-properties/4/spawn = true
-properties/4/replication_mode = 2
-properties/5/path = NodePath(".:net_hunger")
-properties/5/spawn = true
-properties/5/replication_mode = 2
+
 
 [node name="NetPlayer" type="CharacterBody3D" unique_id=1705756060 node_paths=PackedStringArray("nameplate", "body_mesh")]
 collision_layer = 0
@@ -52,6 +34,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
 
 [node name="Sync" type="Node" parent="." unique_id=2041046876]
 script = ExtResource("3_propsync")
-refresh_rate = 20
+refresh_rate = 10
 node_path = NodePath("..")
-properties = PackedStringArray("net_position", "player_name", "net_health", "net_energy", "player_color", "net_hunger")
+properties = PackedStringArray("owner_id", "net_position", "player_name", "net_health", "net_energy", "player_color", "net_hunger")

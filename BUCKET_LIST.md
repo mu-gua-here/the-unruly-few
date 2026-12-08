@@ -19,9 +19,7 @@ Major things that have yet to be added to the game
 
 ### LOW PRIORITY
 
-1. Set up the GD-Sync side before pushing to itch (project key, lobby limits); no rented server needed any more
-2. Hotbar fade when inactive (the bar itself is done: 10 rounded slots, scenes/ui/inventory_bar.tscn)
-3. "Back to main menu" button in the pause menu (leaving a server currently means closing the game)
+1.
 
 ## BUGS
 

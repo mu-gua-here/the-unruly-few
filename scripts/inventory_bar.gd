@@ -16,8 +16,12 @@ const SLOT_COUNT := 10
 @onready var _zone_actions: HBoxContainer = %ZoneEditActions
 @onready var _confirm_button: Button = %ConfirmButton
 @onready var _cancel_button: Button = %CancelButton
+@onready var _add_button: Button = %AddButton
+@onready var _erase_button: Button = %EraseButton
 
 var _slots: Array[InventorySlot] = []
+var _zone_page := 0 # which page of 10 zones the slots show while zone tiles are being picked
+var _was_zone_editing := false
 var _carried_slots: Array = [] # fixed-index slots (ResourceProp or null) so removing an item leaves its slot empty instead of shifting later items forward
 var _last_signature := ""
 var _active_slot := 0 # outside build mode: which slot is active, filled or not (build mode uses builder.index instead)
@@ -32,6 +36,8 @@ func _ready() -> void:
 		_slots.append(slot)
 	_confirm_button.pressed.connect(_on_zone_confirm_pressed)
 	_cancel_button.pressed.connect(_on_zone_cancel_pressed)
+	_add_button.pressed.connect(_on_zone_brush_pressed.bind(false))
+	_erase_button.pressed.connect(_on_zone_brush_pressed.bind(true))
 
 
 func _process(_delta: float) -> void:
@@ -46,6 +52,11 @@ func _process(_delta: float) -> void:
 	var carried: Array[String] = _sync_carried_slots(player if (not building and not zone_editing and held_tool == "") else null)
 	var has_carried := carried.any(func(t: String) -> bool: return t != "")
 	_zone_actions.visible = zone_editing
+	if zone_editing:
+		_update_zone_page(builder)
+		_add_button.set_pressed_no_signal(not builder.zone_edit_erase)
+		_erase_button.set_pressed_no_signal(builder.zone_edit_erase)
+	_was_zone_editing = zone_editing
 	visible = zone_editing or building or held_tool != "" or has_carried or not hide_when_empty
 
 	# Number keys 1-9 and 0 pick a slot. In build mode the builder already handles them (structure selection).
@@ -63,7 +74,10 @@ func _process(_delta: float) -> void:
 
 func _signature(builder: Builder, building: bool, held_tool: String, carried: Array[String]) -> String:
 	if builder != null and builder.zone_edit_type != ZoneMap.Type.NONE:
-		return "zone|%d|%s|%s" % [builder.zone_edit_type, builder.zone_edit_erase, ZoneMap.label(builder.zone_edit_type)]
+		var labels := ""
+		for t in ZoneMap.zone_types():
+			labels += "%d:%s:%s;" % [t, ZoneMap.label(t), ZoneMap.color(t).to_html()]
+		return "zone|%d|%d|%s" % [builder.zone_edit_type, _zone_page, labels]
 	if building:
 		var start := builder.hotbar_page * SLOT_COUNT
 		var unlocked := ""
@@ -114,13 +128,18 @@ func _sync_carried_slots(player) -> Array[String]:
 
 
 func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Array[String]) -> void:
-	# Picking a zone's tiles by hand: Add / Erase, and which zone it is (Confirm / Cancel sit above the bar)
+	# Picking a zone's tiles by hand: the slots are the zones (like structures when building); Add / Erase / Confirm / Cancel
+	# are the buttons above the bar
 	if builder != null and builder.zone_edit_type != ZoneMap.Type.NONE:
+		var types := ZoneMap.zone_types()
+		var zone_start := _zone_page * SLOT_COUNT
 		for i in SLOT_COUNT:
-			_slots[i].show_empty((i + 1) % 10, false)
-		_slots[0].show_item(1, "Add", 0, not builder.zone_edit_erase)
-		_slots[1].show_item(2, "Erase", 0, builder.zone_edit_erase)
-		_slots[3].show_item(4, ZoneMap.label(builder.zone_edit_type), 0, false, true)
+			var number := (i + 1) % 10
+			if zone_start + i >= types.size():
+				_slots[i].show_empty(number, false)
+			else:
+				var zone: int = types[zone_start + i]
+				_slots[i].show_item(number, ZoneMap.label(zone), 0, zone == builder.zone_edit_type, false, null, ZoneMap.color(zone))
 		return
 	if building:
 		var start := builder.hotbar_page * SLOT_COUNT
@@ -129,7 +148,7 @@ func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Arra
 			if s >= builder._hotbar_count:
 				_slots[i].show_empty((i + 1) % 10, false)
 			else:
-				_slots[i].show_item((i + 1) % 10, builder.structures[s].get_display_name().capitalize(), 0, s == builder.index, not builder.is_unlocked(s))
+				_slots[i].show_item((i + 1) % 10, builder.structures[s].get_display_name().capitalize(), 0, s == builder.index, not builder.is_unlocked(s), builder.structures[s].icon)
 		return
 
 	for i in SLOT_COUNT:
@@ -152,14 +171,40 @@ func _on_slot_pressed(slot_index: int) -> void:
 func _select(slot_index: int) -> void:
 	var builder := Globals.builder as Builder
 	if builder != null and builder.zone_edit_type != ZoneMap.Type.NONE:
-		if slot_index == 0 or slot_index == 1:
-			builder.zone_edit_erase = slot_index == 1
+		var types := ZoneMap.zone_types()
+		var zone_index := _zone_page * SLOT_COUNT + slot_index
+		if zone_index < types.size() and types[zone_index] != builder.zone_edit_type:
+			builder.switch_zone_edit(types[zone_index])
 			Audio.play("sounds/toggle.ogg", -30)
 		return
 	if builder != null and builder.build_mode and not builder.delete_mode:
 		builder.select_structure(builder.hotbar_page * SLOT_COUNT + slot_index)
 	elif slot_index != _active_slot:
 		_active_slot = slot_index
+		Audio.play("sounds/toggle.ogg", -30)
+
+
+# Zone slots are paged like the structure hotbar: the zone being edited decides the page when picking starts, then the
+# page keys flip through more than 10 zones
+func _update_zone_page(builder: Builder) -> void:
+	var types := ZoneMap.zone_types()
+	var page_count := maxi(ceili(float(types.size()) / SLOT_COUNT), 1)
+	if not _was_zone_editing:
+		@warning_ignore("integer_division")
+		_zone_page = maxi(types.find(builder.zone_edit_type), 0) / SLOT_COUNT
+	if Input.is_action_just_pressed("hotbar_page_next"):
+		_zone_page = wrapi(_zone_page + 1, 0, page_count)
+		Audio.play("sounds/toggle.ogg", -30)
+	if Input.is_action_just_pressed("hotbar_page_prev"):
+		_zone_page = wrapi(_zone_page - 1, 0, page_count)
+		Audio.play("sounds/toggle.ogg", -30)
+	_zone_page = clampi(_zone_page, 0, page_count - 1)
+
+
+func _on_zone_brush_pressed(erase: bool) -> void:
+	var builder := Globals.builder as Builder
+	if builder != null and builder.zone_edit_type != ZoneMap.Type.NONE:
+		builder.zone_edit_erase = erase
 		Audio.play("sounds/toggle.ogg", -30)
 
 

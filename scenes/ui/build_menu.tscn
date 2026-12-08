@@ -4,6 +4,15 @@
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/zone_policy_tab.tscn" id="3_zone_tab"]
 
+[sub_resource type="World3D" id="World3D_preview"]
+
+[sub_resource type="Environment" id="Environment_preview"]
+background_mode = 1
+background_color = Color(0.1, 0.12, 0.16, 0)
+ambient_light_source = 2
+ambient_light_color = Color(0.85, 0.88, 0.95, 1)
+ambient_light_energy = 0.85
+
 [node name="BuildMenu" type="Node"]
 process_mode = 3
 script = ExtResource("1_build_menu")
@@ -42,7 +51,7 @@ theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 18
 
 [node name="Root" type="VBoxContainer" parent="Layer/Center/Panel/Margin"]
-custom_minimum_size = Vector2(980, 540)
+custom_minimum_size = Vector2(1040, 620)
 layout_mode = 2
 theme_override_constants/separation = 10
 
@@ -81,20 +90,27 @@ current_tab = 0
 [node name="Buildings" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs"]
 unique_name_in_owner = true
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 16
 metadata/_tab_index = 0
 
-[node name="BuildingList" type="ItemList" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(300, 0)
+[node name="GridScroll" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings"]
+custom_minimum_size = Vector2(390, 0)
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 20
+horizontal_scroll_mode = 0
+
+[node name="BuildingGrid" type="GridContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/GridScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 3
 
 [node name="Right" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="BuildingName" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right"]
 unique_name_in_owner = true
@@ -102,15 +118,121 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "Hut"
 
-[node name="BuildingDetails" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right"]
+[node name="PreviewBox" type="PanelContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right"]
+custom_minimum_size = Vector2(0, 200)
+layout_mode = 2
+
+[node name="PreviewTexture" type="TextureRect" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox"]
 unique_name_in_owner = true
 layout_mode = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="PreviewViewport" type="SubViewport" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox"]
+unique_name_in_owner = true
+own_world_3d = true
+world_3d = SubResource("World3D_preview")
+transparent_bg = true
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(1120, 400)
+render_target_update_mode = 4
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox/PreviewViewport"]
+environment = SubResource("Environment_preview")
+
+[node name="PreviewCamera" type="Camera3D" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox/PreviewViewport"]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 0.92388, 0.382683, 0, -0.382683, 0.92388, 0, 1.8, 3.6)
+
+[node name="PreviewLight" type="DirectionalLight3D" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox/PreviewViewport"]
+transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.707107, 0.707107, -0.707107, -0.5, 0.5, 0, 5, 5)
+light_energy = 1.4
+
+[node name="PreviewPivot" type="Node3D" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox/PreviewViewport"]
+unique_name_in_owner = true
+
+[node name="PreviewMesh" type="MeshInstance3D" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox/PreviewViewport/PreviewPivot"]
+unique_name_in_owner = true
+
+[node name="LockedPreviewLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/PreviewBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 72
+text = "?"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="DetailsScroll" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right"]
+layout_mode = 2
 size_flags_vertical = 3
-theme_override_font_sizes/normal_font_size = 20
-theme_override_font_sizes/bold_font_size = 20
-bbcode_enabled = true
-fit_content = true
-scroll_active = false
+horizontal_scroll_mode = 0
+
+[node name="DetailsBox" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+
+[node name="MaterialsHeader" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Materials"
+
+[node name="MaterialsFlow" type="HFlowContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 6
+
+[node name="PlacementHeader" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Placement"
+
+[node name="PlacementRow" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="PlacementGraphicBox" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox/PlacementRow"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="PlacementDiagram" type="Control" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox/PlacementRow/PlacementGraphicBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(78, 78)
+layout_mode = 2
+
+[node name="PlacementCaption" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox/PlacementRow/PlacementGraphicBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.84, 0.9, 1)
+theme_override_font_sizes/font_size = 14
+text = "Land  •  ≤5 tiles"
+horizontal_alignment = 1
+
+[node name="PlacementBars" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox/PlacementRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = 8
+
+[node name="StatsHeader" type="Label" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Stats"
+
+[node name="StatsGrid" type="GridContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 8
+columns = 2
 
 [node name="Actions" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right"]
 layout_mode = 2

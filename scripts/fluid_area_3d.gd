@@ -5,8 +5,6 @@ class_name FluidArea3D
 ## The surface height comes from WaterSurface.height_at() -- the same function that drives the
 ## rendered waves -- so buoyancy, the underwater-camera check and the visible water agree.
 
-@export var density: float = 1.0
-
 @export var water_surface : WaterSurface
 ## How far below the VISIBLE surface the effective water starts for things that use get_height()
 ## (player, citizens). A body only feels the water once it's roughly half submerged, so you

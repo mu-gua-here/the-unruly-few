@@ -16,6 +16,7 @@ enum JobTask { NONE, GATHER, BUILD, HAUL, FORAGE }
 @export var display_name: String = "" # Shown in the build HUD. Falls back to the item name
 @export var item_name: String = "" # Name of this structure's item in the Structures GridMap's MeshLibrary (that mesh IS the structure; no scene is instantiated)
 @export var scene: PackedScene # Alternative to item_name: a free-standing object (e.g. a tree) planted at the mouse point instead of a GridMap cell. Assign in the Inspector.
+@export var icon: Texture2D # Shown in the build hotbar slot instead of the name. Use a vector (SVG) or large PNG so it stays sharp
 @export var depleted_item_name: String = "" # Gatherables: MeshLibrary item the cell turns into once used up. Empty = whatever was there before / the ground item
 
 @export_subgroup("Gameplay")
@@ -51,7 +52,12 @@ enum JobTask { NONE, GATHER, BUILD, HAUL, FORAGE }
 @export var build_cost: Dictionary = {} # resource_type (String) -> amount carried from the stockpile to the site by workers
 @export var build_time: float = 10.0 # Total builder-seconds of labor needed to finish (see ConstructionSite.progress)
 @export var build_energy_required: float = 1.0 # Energy cost per second of active labor spent building this structure (player or citizen)
-@export var demolish_time: float = 4.0 # Seconds of the player's labour (enter with Command+B, then click and hold the structure) to take it apart
+@export var demolish_time: float = 4.0 # Seconds of the player's labour (enter with X, then click and hold the structure) to take it apart
+
+@export_subgroup("Placement")
+@export_range(0.0, 1.0) var min_arability: float = 0.0 # Minimum tile arability (0.0 - 1.0) required to place
+@export_range(0.0, 1.0) var min_solidity: float = 0.0 # Minimum tile solidity (0.0 - 1.0) required to place
+@export_range(0.0, 1.0) var min_calmness: float = 0.0 # Minimum tile calmness (0.0 - 1.0) required to place
 
 @export_subgroup("Unlock")
 @export var unlock_requirements: Dictionary = {} # resource_type (String) -> cumulative lifetime amount gathered (DataMap.lifetime_gathered, not current stockpile) needed before this is buildable. Empty = unlocked from the start.
@@ -83,7 +89,7 @@ func get_job_title() -> String:
 
 # Hide the Inspector fields that don't apply (values stay stored; they just aren't shown)
 const _GATHERABLE_ONLY := ["depleted_item_name", "resource_type", "resource_yield", "resource_yield_max", "secondary_resource_type", "secondary_yield_min", "secondary_yield_max", "gather_time", "energy_required", "food_chance", "food_hunger_bonus"]
-const _BUILDING_ONLY := ["type", "happiness_bonus", "build_cost", "build_time", "build_energy_required", "demolish_time"]
+const _BUILDING_ONLY := ["type", "happiness_bonus", "build_cost", "build_time", "build_energy_required", "demolish_time", "min_arability", "min_solidity", "min_calmness"]
 
 func _validate_property(property: Dictionary) -> void:
 	var n: String = property.name

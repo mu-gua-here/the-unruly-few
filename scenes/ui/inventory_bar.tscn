@@ -1,78 +1,93 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://33tjcvllqawm"]
 
-[ext_resource type="Script" path="res://scripts/inventory_bar.gd" id="1_inv_bar"]
+[ext_resource type="Script" uid="uid://bs3jb1xtoxc6f" path="res://scripts/inventory_bar.gd" id="1_inv_bar"]
 [ext_resource type="PackedScene" path="res://scenes/ui/inventory_slot.tscn" id="2_slot"]
-[ext_resource type="Texture2D" path="res://sprites/log-icon.png" id="3_log"]
-[ext_resource type="Texture2D" path="res://sprites/fruit.png" id="4_fruit"]
+[ext_resource type="Texture2D" uid="uid://cq3ph17sfdegf" path="res://sprites/log-icon.png" id="3_log"]
+[ext_resource type="Texture2D" uid="uid://ddl8qdge7li66" path="res://sprites/fruit.png" id="4_fruit"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="5_theme"]
+[ext_resource type="Texture2D" path="res://sprites/zone_add_icon.svg" id="6_zone_add"]
+[ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="7_zone_erase"]
+[ext_resource type="Texture2D" path="res://sprites/zone_confirm_icon.svg" id="8_zone_confirm"]
+[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="9_zone_cancel"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_confirm"]
+content_margin_left = 24.0
+content_margin_top = 8.0
+content_margin_right = 24.0
+content_margin_bottom = 8.0
 bg_color = Color(0.486, 0.78, 0.498, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
-content_margin_left = 24.0
-content_margin_top = 8.0
-content_margin_right = 24.0
-content_margin_bottom = 8.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_confirm_hover"]
-bg_color = Color(0.6, 0.87, 0.62, 1)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-content_margin_left = 24.0
-content_margin_top = 8.0
-content_margin_right = 24.0
-content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_confirm_pressed"]
+content_margin_left = 24.0
+content_margin_top = 8.0
+content_margin_right = 24.0
+content_margin_bottom = 8.0
 bg_color = Color(0.4, 0.68, 0.42, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_confirm_hover"]
 content_margin_left = 24.0
 content_margin_top = 8.0
 content_margin_right = 24.0
 content_margin_bottom = 8.0
+bg_color = Color(0.6, 0.87, 0.62, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel"]
+content_margin_left = 22.0
+content_margin_top = 8.0
+content_margin_right = 22.0
+content_margin_bottom = 8.0
 bg_color = Color(0.32, 0.34, 0.36, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
-content_margin_left = 22.0
-content_margin_top = 8.0
-content_margin_right = 22.0
-content_margin_bottom = 8.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_hover"]
-bg_color = Color(0.42, 0.44, 0.47, 1)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-content_margin_left = 22.0
-content_margin_top = 8.0
-content_margin_right = 22.0
-content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_pressed"]
+content_margin_left = 22.0
+content_margin_top = 8.0
+content_margin_right = 22.0
+content_margin_bottom = 8.0
 bg_color = Color(0.24, 0.26, 0.28, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_hover"]
 content_margin_left = 22.0
 content_margin_top = 8.0
 content_margin_right = 22.0
 content_margin_bottom = 8.0
+bg_color = Color(0.42, 0.44, 0.47, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
-[node name="InventoryBar" type="CanvasLayer"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tool_on"]
+content_margin_left = 22.0
+content_margin_top = 8.0
+content_margin_right = 22.0
+content_margin_bottom = 8.0
+bg_color = Color(0.3, 0.6, 0.95, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="InventoryBar" type="CanvasLayer" unique_id=2044995512]
 layer = 8
 script = ExtResource("1_inv_bar")
 item_icons = {
@@ -80,7 +95,7 @@ item_icons = {
 "wood": ExtResource("3_log")
 }
 
-[node name="ZoneEditActions" type="HBoxContainer" parent="."]
+[node name="ZoneEditActions" type="HBoxContainer" parent="." unique_id=36968720]
 unique_name_in_owner = true
 visible = false
 anchors_preset = 7
@@ -88,9 +103,9 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -160.0
+offset_left = -300.0
 offset_top = -126.0
-offset_right = 160.0
+offset_right = 300.0
 offset_bottom = -82.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -98,39 +113,101 @@ theme = ExtResource("5_theme")
 theme_override_constants/separation = 12
 alignment = 1
 
-[node name="ConfirmButton" type="Button" parent="ZoneEditActions"]
+[node name="AddButton" type="Button" parent="ZoneEditActions" unique_id=153148301]
 unique_name_in_owner = true
 layout_mode = 2
+tooltip_text = "Paint tiles into the selected zone (Z)"
 focus_mode = 0
+theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_normal_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_hover_pressed_color = Color(1, 1, 1, 1)
+theme_override_constants/icon_max_width = 22
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_cancel")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_tool_on")
+theme_override_styles/hover = SubResource("StyleBoxFlat_cancel_hover")
+theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_tool_on")
+toggle_mode = true
+text = "Add  [Z]"
+icon = ExtResource("6_zone_add")
+expand_icon = true
+
+[node name="EraseButton" type="Button" parent="ZoneEditActions" unique_id=153148302]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Take tiles out of the selected zone (X)"
+focus_mode = 0
+theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_normal_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_hover_pressed_color = Color(1, 1, 1, 1)
+theme_override_constants/icon_max_width = 22
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_cancel")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_tool_on")
+theme_override_styles/hover = SubResource("StyleBoxFlat_cancel_hover")
+theme_override_styles/hover_pressed = SubResource("StyleBoxFlat_tool_on")
+toggle_mode = true
+text = "Erase  [X]"
+icon = ExtResource("7_zone_erase")
+expand_icon = true
+
+[node name="ConfirmButton" type="Button" parent="ZoneEditActions" unique_id=153148203]
+unique_name_in_owner = true
+layout_mode = 2
 tooltip_text = "Keep these zone tiles and return to play (Enter / B)"
+focus_mode = 0
+theme_override_colors/icon_normal_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_pressed_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_hover_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_constants/icon_max_width = 22
 theme_override_colors/font_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/font_focus_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_colors/font_pressed_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_colors/font_hover_color = Color(0.07, 0.14, 0.08, 1)
-theme_override_colors/font_focus_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_colors/font_hover_pressed_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_confirm")
-theme_override_styles/hover = SubResource("StyleBoxFlat_confirm_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_confirm_pressed")
-text = "Confirm"
+theme_override_styles/hover = SubResource("StyleBoxFlat_confirm_hover")
+text = "Confirm  [Enter]"
+icon = ExtResource("8_zone_confirm")
+expand_icon = true
 
-[node name="CancelButton" type="Button" parent="ZoneEditActions"]
+[node name="CancelButton" type="Button" parent="ZoneEditActions" unique_id=1657267068]
 unique_name_in_owner = true
 layout_mode = 2
-focus_mode = 0
 tooltip_text = "Discard tile changes made in this edit (Esc)"
+focus_mode = 0
+theme_override_colors/icon_normal_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_pressed_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_constants/icon_max_width = 22
 theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/font_focus_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_colors/font_pressed_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
-theme_override_colors/font_focus_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_colors/font_hover_pressed_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_cancel")
-theme_override_styles/hover = SubResource("StyleBoxFlat_cancel_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_cancel_pressed")
-text = "Cancel"
+theme_override_styles/hover = SubResource("StyleBoxFlat_cancel_hover")
+text = "Cancel  [Esc]"
+icon = ExtResource("9_zone_cancel")
+expand_icon = true
 
-[node name="Bar" type="HBoxContainer" parent="."]
+[node name="Bar" type="HBoxContainer" parent="." unique_id=2016184673]
 anchors_preset = 7
 anchor_left = 0.5
 anchor_top = 1.0
@@ -146,32 +223,32 @@ mouse_filter = 2
 theme_override_constants/separation = 5
 alignment = 1
 
-[node name="Slot0" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot0" parent="Bar" unique_id=1102619056 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot1" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot1" parent="Bar" unique_id=1690306126 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot2" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot2" parent="Bar" unique_id=755756026 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot3" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot3" parent="Bar" unique_id=520929677 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot4" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot4" parent="Bar" unique_id=742272336 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot5" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot5" parent="Bar" unique_id=72853627 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot6" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot6" parent="Bar" unique_id=2029142778 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot7" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot7" parent="Bar" unique_id=42396915 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot8" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot8" parent="Bar" unique_id=1858164411 instance=ExtResource("2_slot")]
 layout_mode = 2
 
-[node name="Slot9" parent="Bar" instance=ExtResource("2_slot")]
+[node name="Slot9" parent="Bar" unique_id=1208373827 instance=ExtResource("2_slot")]
 layout_mode = 2

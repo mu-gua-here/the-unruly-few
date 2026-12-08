@@ -16,7 +16,7 @@ signal opened
 ## How close the player must stand (flat distance from the board's centre) to read the notices
 @export var reach := 3.5
 ## How close a citizen must stand (flat distance) to read the notices and so learn the rules that were passed
-@export var hearing_radius := 7.0
+@export var hearing_radius := 4.5
 ## Within this flat distance of the player the "N citizens haven't heard" line is shown over the board
 @export var status_range := 16.0
 

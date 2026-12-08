@@ -7,9 +7,9 @@ class_name WorldSync
 ## - `props_state`: unreliable transforms for moving physics props.
 ## - `req_*`: validated client requests executed on the server.
 
-const STATE_INTERVAL := 0.1
+const STATE_INTERVAL := 0.2 # was 0.1: halves the reliable state traffic
 const SNAPSHOT_CHUNK := 40
-const CLIENT_SEND_INTERVAL := 0.1
+const CLIENT_SEND_INTERVAL := 0.15
 const MAX_CHOP_STEP := 0.35
 const REACH_SLACK := 3.0
 const MAX_PROP_IMPULSE := 40.0
@@ -30,6 +30,10 @@ signal snapshot_loaded
 
 @export var builder: Builder
 @export var day_night: DayNightCycle
+
+## True while at least one other player is in the lobby. Everything that only exists for other players' benefit (citizen/avatar
+## replication, state broadcasts) checks this, so a player alone on the server uses next to no GD-Sync data.
+var others_present := false
 
 # Server state
 var _log: Array = []
@@ -57,20 +61,24 @@ func _ready() -> void:
 	Globals.world_sync = self
 	GDSync.client_joined.connect(_on_peer_connected)
 	GDSync.client_left.connect(_on_peer_disconnected)
+	GDSync.client_joined.connect(func(_id: int): _refresh_peers.call_deferred())
+	GDSync.client_left.connect(func(_id: int): _refresh_peers.call_deferred())
+	GDSync.lobby_joined.connect(func(_n: String): _refresh_peers.call_deferred())
+	GDSync.host_changed.connect(func(_h: bool, _id: int): _refresh_peers.call_deferred())
+	GDSync.disconnected.connect(func(): others_present = false)
 	PolicyEngine.policies_changed.connect(_on_policies_changed)
-	GDSync.expose_func(evt)
-	GDSync.expose_func(evt_batch)
-	GDSync.expose_func(state)
-	GDSync.expose_func(props_state)
-	GDSync.expose_func(snapshot_complete)
-	GDSync.expose_func(grant_hunger)
-	GDSync.expose_func(answer_assign)
-	GDSync.expose_func(answer_prop_grab)
+	GDSync.expose_func(evt, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(evt_batch, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(state, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(props_state, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(snapshot_complete, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(grant_hunger, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(answer_assign, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(answer_prop_grab, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(_req_build)
 	GDSync.expose_func(_req_zones)
 	GDSync.expose_func(_req_assign_builder)
 	GDSync.expose_func(_req_release_builder)
-	GDSync.expose_func(_req_assign)
 	GDSync.expose_func(_req_go_to)
 	GDSync.expose_func(_req_prop_grab)
 	GDSync.expose_func(_req_pick_bush)
@@ -87,6 +95,7 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	if not _online():
+		others_present = false
 		_chop_pending.clear()
 		_demolish_pending.clear()
 		_prop_pending.clear()
@@ -102,14 +111,18 @@ func _online() -> bool:
 	return GDSync.is_active()
 
 
+func _refresh_peers() -> void:
+	others_present = GDSync.is_active() and GDSync.lobby_get_all_clients().size() > 1
+
+
 func _has_other_peers() -> bool:
-	return GDSync.lobby_get_all_clients().size() > 1
+	return others_present
 
 
 func _avatar(peer_id: int) -> NetPlayer:
 	if Globals.network == null:
 		return null
-	return Globals.network.net_players.get_node_or_null(str(peer_id)) as NetPlayer
+	return Globals.network.find_avatar(peer_id)
 
 
 # =====================================================================================================
@@ -173,12 +186,21 @@ func forget_prop(prop_name: String) -> void:
 
 
 func evt(event: String, args: Array) -> void:
+	if not GDSync.is_host():
+		_log.append([event, args])
+		if _log.size() > _compact_at:
+			_compact_log()
 	_apply(event, args)
 
 
 func evt_batch(events: Array) -> void:
 	for e in events:
-		_apply(e[0], e[1], true)
+		if e is Array and e.size() >= 2:
+			if not GDSync.is_host():
+				_log.append([e[0], e[1]])
+			_apply(e[0], e[1], true)
+	if not GDSync.is_host() and _log.size() > _compact_at:
+		_compact_log()
 
 
 func state(event: String, args: Array) -> void:
@@ -202,6 +224,8 @@ func state(event: String, args: Array) -> void:
 
 func props_state(props: Array) -> void:
 	for p in props:
+		if not (p is Array and p.size() >= 3 and p[1] is Vector3 and p[2] is Vector3 and p[1].is_finite() and p[2].is_finite()):
+			continue
 		var prop := builder.get_node_or_null(NodePath(p[0])) as ResourceProp
 		if prop != null:
 			prop.set_net_target(p[1], p[2])
@@ -214,6 +238,8 @@ func snapshot_complete() -> void:
 
 
 func grant_hunger(amount: float) -> void:
+	if not is_finite(amount) or amount <= 0.0:
+		return
 	if Globals.player != null:
 		Globals.player.hunger += amount
 
@@ -346,7 +372,7 @@ func _server_tick(delta: float) -> void:
 		GDSync.call_func(props_state, moved)
 
 	_time_timer += STATE_INTERVAL
-	if _time_timer >= 5.0 and day_night != null:
+	if _time_timer >= 15.0 and day_night != null: # was 5 s; clients run their own clock between syncs
 		_time_timer = 0.0
 		GDSync.call_func(state, "time", [day_night.time_of_day])
 
@@ -421,11 +447,6 @@ func req_assign_builder(site_id: String) -> void:
 func req_release_builder() -> void:
 	if _online():
 		GDSync.call_func_on(GDSync.get_host(), _req_release_builder)
-
-
-func req_assign(kind: int, citizen_id: String, target_id: String) -> void:
-	if _online():
-		GDSync.call_func_on(GDSync.get_host(), _req_assign, kind, citizen_id, target_id)
 
 
 func req_go_to(citizen_id: String, world_position: Vector3) -> void:
@@ -572,31 +593,6 @@ func _req_release_builder() -> void:
 	builder.release_builder("player_%d" % sender)
 
 
-func _req_assign(kind: int, citizen_id: String, target_id: String) -> void:
-	if not GDSync.is_host():
-		return
-	var sender: int = GDSync.get_sender_id()
-	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
-		return
-	var citizen = _find_citizen(citizen_id)
-	var ok := false
-	if citizen != null:
-		match kind:
-			Action.Kind.ASSIGN_BUILD_TASK:
-				ok = PolicyEngine.execute(Action.new_assign_build_task(), citizen, target_id)
-			Action.Kind.ASSIGN_GATHER:
-				ok = PolicyEngine.execute(Action.new_assign_gather(), citizen, target_id)
-			Action.Kind.ASSIGN_HAUL:
-				ok = PolicyEngine.execute(Action.new_assign_haul(), citizen, target_id)
-			Action.Kind.ASSIGN_HOUSING:
-				if builder.buildings.has(target_id):
-					ok = PolicyEngine.execute(Action.new_assign_housing(), citizen, builder.buildings[target_id])
-			Action.Kind.ASSIGN_JOB:
-				if builder.buildings.has(target_id):
-					ok = PolicyEngine.execute(Action.new_assign_job(), citizen, builder.buildings[target_id])
-	GDSync.call_func_on(sender, answer_assign, ok, PolicyEngine.last_failure)
-
-
 func _req_go_to(citizen_id: String, world_position: Vector3) -> void:
 	if not GDSync.is_host():
 		return
@@ -646,7 +642,17 @@ func _req_pick_bush(bush_path: String) -> void:
 		return
 	if Builder.flat_distance(avatar.net_position, bush.global_position) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
-	builder.pick_bush_fruit(bush)
+	var carried: Array = _held_by.get(sender, [])
+	if carried.size() >= ResourceProp.MAX_CARRY:
+		return
+	var fruit: ResourceProp = builder.pick_bush_fruit(bush)
+	if fruit == null:
+		return
+	if _has_room_for(carried, fruit) and not carried.has(fruit.name) and fruit.can_be_grabbed():
+		fruit.grab()
+		carried.append(fruit.name)
+		_held_by[sender] = carried
+		GDSync.call_func_on(sender, answer_prop_grab, String(fruit.name), true)
 
 
 func _req_clear_stump(tree_name: String, stump_path: String) -> void:

@@ -77,6 +77,8 @@ func log_in(username : String = "") -> void:
 	GDSync.account_logged_in.emit.call_deferred(username)
 
 func load_config() -> void:
+	if connection_controller._PRIVATE_KEY.is_empty():
+		return
 	var dir = DirAccess.open("user://")
 	if !dir.file_exists("user://GD-Sync/DataController.conf"): return
 	
@@ -98,7 +100,11 @@ func load_config() -> void:
 	save_config()
 
 func save_config() -> void:
+	if connection_controller._PRIVATE_KEY.is_empty():
+		return
 	var file = FileAccess.open_encrypted_with_pass("user://GD-Sync/DataController.conf", FileAccess.WRITE, connection_controller._PRIVATE_KEY)
+	if file == null:
+		return
 	file.store_buffer(var_to_bytes({
 		"LoginEmail" : login_email,
 		"LoginToken" : login_token,

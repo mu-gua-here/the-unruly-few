@@ -134,6 +134,19 @@ func _set_contact_monitoring(enabled: bool) -> void:
 		contact_monitor = false
 		max_contacts_reported = 0
 
+func become_authoritative() -> void:
+	if not is_puppet:
+		return
+	is_puppet = false
+	_has_target = false
+	var touches_carriers := (collision_layer & CARRIER_COLLISION_MASK) != 0 \
+			or (collision_mask & CARRIER_COLLISION_LAYER) != 0
+	_tracks_carrier_contacts = touches_carriers
+	_set_contact_monitoring(touches_carriers)
+	if not held and not in_pile and not collected:
+		freeze = false
+		sleeping = false
+
 func _exit_tree() -> void:
 	var sync := Globals.world_sync as WorldSync
 	if sync != null:

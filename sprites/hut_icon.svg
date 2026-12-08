@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Mud hut: round wall, thatched cone roof, dark doorway -->
+  <ellipse cx="128" cy="222" rx="92" ry="14" fill="#000000" fill-opacity="0.25"/>
+  <path d="M52 120 H204 V206 Q204 220 190 220 H66 Q52 220 52 206 Z" fill="#b98b5e"/>
+  <path d="M52 120 H204 V146 H52 Z" fill="#a47649"/>
+  <path d="M204 120 V206 Q204 220 190 220 H168 Q182 214 182 196 V120 Z" fill="#8f6339" fill-opacity="0.55"/>
+  <path d="M30 126 L128 30 L226 126 Q128 144 30 126 Z" fill="#e0b84f"/>
+  <path d="M128 30 L226 126 Q196 134 164 138 L128 30 Z" fill="#c99a33"/>
+  <path d="M62 118 L128 54 M92 124 L128 70 M194 118 L128 54 M164 124 L128 70" stroke="#a87a22" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M104 220 V176 Q104 152 128 152 Q152 152 152 176 V220 Z" fill="#3b2a1c"/>
+</svg>

@@ -54,6 +54,8 @@ func _start(offline: bool) -> void:
 	Globals.came_from_menu = true
 	Globals.menu_player_name = clean
 	Globals.menu_offline = offline
+	PolicyEngine.reset_for_new_game()
+	ZoneMap.load_custom_defs([])
 	_loading_scene = true
 	_loading.begin("Loading the world ...", 0.0)
 	_loading.show_cancel(false) # the scene load can't be taken back; Network shows Cancel once it is connecting

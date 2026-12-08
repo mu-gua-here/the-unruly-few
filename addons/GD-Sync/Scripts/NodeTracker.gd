@@ -55,7 +55,7 @@ func _ready() -> void:
 	
 	GDSync.expose_func(replicate_remote)
 	GDSync.expose_func(create_instantiator_remote)
-	GDSync.expose_func(multiplayer_queue_free_remote)
+	GDSync.expose_func(multiplayer_queue_free_remote, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.client_joined.connect(client_joined)
 
 func lobby_left() -> void:

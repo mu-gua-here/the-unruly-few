@@ -74,6 +74,7 @@ var camera_rotation: Vector3
 var current_rotation: Vector3
 
 var _springarm_collision_mask := 0
+var _ignoring_trees := false
 var _held_length := INF
 var _clear_time := 0.0
 var _last_zoom := 6.0
@@ -90,6 +91,7 @@ var _intro_skipping := false
 var _intro_tween: Tween
 var _touch_points: Dictionary = {}
 var _pinch_last_dist := 0.0
+var _third_person_zoom := 6.0
 
 @onready var spring_arm := $SpringArm3D as SpringArm3D
 @onready var copy_target := $SpringArm3D/CopyMe as Marker3D
@@ -144,6 +146,8 @@ func _process(delta: float) -> void:
 			_end_intro()
 
 	_sync_shift_lock_state()
+	if crosshair != null:
+		crosshair.visible = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED # only while the pointer is locked
 	var target_h_offset := shift_lock_shoulder * (1.0 - smoothstep(0.0, 1.0, _fp_blend)) if shift_locked else 0.0
 	camera.h_offset = lerpf(camera.h_offset, target_h_offset, minf(delta * 10.0, 1.0))
 
@@ -152,8 +156,19 @@ func _process(delta: float) -> void:
 	current_rotation.y = rad_to_deg(lerp_angle(deg_to_rad(current_rotation.y), deg_to_rad(camera_rotation.y), lerp_weight))
 	rotation_degrees = current_rotation
 
-	current_springarm_enabled = zoom < max_springarm_dist if springarm_enabled else false
-	spring_arm.collision_mask = _springarm_collision_mask if current_springarm_enabled else 0
+	current_springarm_enabled = springarm_enabled
+	# Zoomed out past max_springarm_dist: ignore trees (canopy_collision_mask layer) but keep colliding with ground.
+	var ignore_trees := zoom >= max_springarm_dist
+	if ignore_trees != _ignoring_trees:
+		_ignoring_trees = ignore_trees
+		_held_length = INF
+		_clear_time = 0.0
+	if not current_springarm_enabled:
+		spring_arm.collision_mask = 0
+	elif ignore_trees:
+		spring_arm.collision_mask = _springarm_collision_mask & ~canopy_collision_mask
+	else:
+		spring_arm.collision_mask = _springarm_collision_mask
 	if current_springarm_enabled:
 		_update_spring_length(delta)
 	else:
@@ -215,6 +230,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_shift_lock(not shift_locked)
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("toggle_pov") and not event.is_echo():
+		toggle_pov()
+		get_viewport().set_input_as_handled()
+		return
 
 	if event is InputEventMouseButton and event.pressed and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if web_auto_pointer_lock and OS.has_feature("web") and not shift_locked \
@@ -271,7 +290,7 @@ func _input(event: InputEvent) -> void:
 			camera_rotation.x -= event.relative.y * drag_sensitivity
 			_clamp_pitch()
 
-	if shift_locked and event is InputEventMouseMotion:
+	if (shift_locked or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and event is InputEventMouseMotion:
 		camera_rotation.y -= event.relative.x * shift_lock_sensitivity
 		camera_rotation.x -= event.relative.y * shift_lock_sensitivity
 		_clamp_pitch()
@@ -329,6 +348,21 @@ func skip_intro() -> void:
 	_intro_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_intro_tween.tween_property(self, "intro_blend", 1.0, intro_skip_duration)
 	_intro_tween.finished.connect(_end_intro)
+
+
+func toggle_pov() -> void:
+	var min_tp := first_person_distance + first_person_hysteresis + 0.5
+	if _first_person:
+		zoom = clampf(_third_person_zoom, min_tp, max_zoom)
+		_held_length = INF
+		spring_arm.spring_length = zoom
+		_first_person = false
+	else:
+		if zoom >= min_tp:
+			_third_person_zoom = zoom
+		zoom = min_zoom
+		spring_arm.spring_length = zoom
+		_first_person = true
 
 
 func set_shift_lock(on: bool) -> void:
@@ -467,10 +501,15 @@ func _clamp_pitch() -> void:
 
 
 func _sync_shift_lock_state() -> void:
-	if not shift_locked:
-		return
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_pointer_lock_pending_until_msec = 0
+		if not shift_locked:
+			shift_locked = true
+			if crosshair != null:
+				crosshair.visible = true
+			_drag_state = DragState.NONE
+		return
+	if not shift_locked:
 		return
 	if Time.get_ticks_msec() >= _pointer_lock_pending_until_msec:
 		set_shift_lock(false)

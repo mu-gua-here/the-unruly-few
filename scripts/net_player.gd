@@ -1,14 +1,13 @@
 extends CharacterBody3D
 class_name NetPlayer
 
-## One avatar per connected player, created by the server (see network.gd) and replicated to everybody by the
-## MultiplayerSpawner in main.tscn. The node is named after its owner's peer id.
+## One avatar per connected player, created by the host (see network.gd) and replicated to everybody by the
+## GD-Sync NodeInstantiator (`Network/Spawner` in main.tscn). `owner_id` identifies the owning peer.
 ##
-## The SERVER has authority over every avatar. The owning client reports its state (position, health, hunger, energy) to
-## the server with an RPC, the server stores it in the properties below, and the MultiplayerSynchronizer child
-## ("Sync", see net_player.tscn) sends them to ALL clients. (A client cannot send synchronizer data straight to
-## other clients -- clients only talk to the server.)
-## A client never draws its own avatar and it has no collision there: it already has the real Player.
+## The HOST has authority over every avatar. Clients report their state (position, health, hunger, energy) to
+## the host via `submit_state`, the host stores it (and its own Player state) in the properties below, and the
+## PropertySynchronizer child ("Sync", see net_player.tscn) replicates them to ALL clients.
+## Nobody draws their own avatar and it has no collision for its owner: they already have their real Player.
 ##
 ## Pushing works exactly like it does for citizens: an avatar is a solid CharacterBody3D that exposes `mass`,
 ## `velocity` and receive_push(), so Carrier._push_colliding_bodies() shoves it and you recoil. The shove is then
@@ -27,7 +26,7 @@ var player_color := Color(1.0, 0.55, 0.2) # this player's colour, chosen on thei
 ## How quickly remote avatars catch up with the received position (higher = snappier).
 @export var smoothing := 15.0
 ## Seconds between state reports sent by the owning client.
-@export var send_interval := 0.05
+@export var send_interval := 0.1
 ## Shoves are collected and sent this often, not every physics frame.
 @export var push_send_interval := 0.1
 @export var nameplate: Nameplate
@@ -41,6 +40,8 @@ const MAX_POS_COORD := 10000.0
 var owner_id := 0
 var _snapped := false
 var _send_timer := 0.0
+var _last_report: Array = []
+var _idle_report_left := 0.0
 var _push_timer := 0.0
 var _pending_push := Vector3.ZERO
 var _prev_position := Vector3.ZERO
@@ -52,8 +53,7 @@ var _shown_color := Color(0, 0, 0, 0) # impossible colour (alpha 0), so the firs
 var _last_push_msec := 0 # server side: when this avatar's owner last pushed somebody
 
 
-func _enter_tree() -> void:
-	owner_id = str(name).to_int() # Network names the avatar after its owner's peer id
+
 
 
 func _ready() -> void:
@@ -63,8 +63,8 @@ func _ready() -> void:
 	collision_mask = 0
 	GDSync.expose_func(submit_state)
 	GDSync.expose_func(request_push)
-	GDSync.expose_func(apply_push)
-	GDSync.expose_func(apply_damage)
+	GDSync.expose_func(apply_push, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(apply_damage, ENUMS.EXPOSE_PERMISSION.HOST)
 
 
 func _is_mine() -> bool:
@@ -116,7 +116,11 @@ func request_push(dv: Vector3) -> void:
 	var sender: int = GDSync.get_sender_id()
 	if sender == owner_id or not dv.is_finite() or dv.length() > MAX_PUSH_SPEED + 0.5:
 		return
-	var pusher := get_parent().get_node_or_null(str(sender)) as NetPlayer
+	var pusher: NetPlayer = null
+	for child in get_parent().get_children():
+		if child is NetPlayer and child.owner_id == sender:
+			pusher = child
+			break
 	if pusher == null or pusher.net_position.distance_to(net_position) > SERVER_PUSH_RANGE:
 		return # not actually next to each other
 	var now := Time.get_ticks_msec()
@@ -128,6 +132,8 @@ func request_push(dv: Vector3) -> void:
 
 # Runs on the pushed player's own client
 func apply_push(dv: Vector3) -> void:
+	if not dv.is_finite():
+		return
 	var player := Globals.player as Carrier
 	if _is_mine() and player != null:
 		player.receive_push(dv)
@@ -138,6 +144,8 @@ func apply_push(dv: Vector3) -> void:
 # A citizen hit this player. The host decides that (it runs the citizens), the victim's own client applies it
 # to their real Player, which is where health lives.
 func apply_damage(amount: float, source_position: Vector3, knockback_force: float) -> void:
+	if not is_finite(amount) or not source_position.is_finite() or not is_finite(knockback_force):
+		return
 	var player := Globals.player
 	if _is_mine() and player != null and player.has_method("take_damage"):
 		player.take_damage(amount, source_position, knockback_force)
@@ -147,6 +155,8 @@ func apply_damage(amount: float, source_position: Vector3, knockback_force: floa
 
 func _physics_process(delta: float) -> void:
 	if _is_mine():
+		if collision_layer != 0:
+			collision_layer = 0
 		_send_timer -= delta
 		if _send_timer > 0.0:
 			return
@@ -154,6 +164,7 @@ func _physics_process(delta: float) -> void:
 		var player := Globals.player as Carrier
 		if player != null:
 			if GDSync.is_host():
+				global_position = player.global_position
 				net_position = player.global_position
 				net_health = clampi(roundi(player.health), 0, 100)
 				net_hunger = clampi(roundi(player.hunger), 0, 100)
@@ -162,7 +173,13 @@ func _physics_process(delta: float) -> void:
 					player_name = Globals.network.player_name
 					player_color = Globals.network.player_color
 			else:
-				GDSync.call_func_on(GDSync.get_host(), submit_state, player.global_position, roundi(player.health), roundi(player.hunger), roundi(player.energy))
+				# Only report when something changed, plus a slow heartbeat so the host never thinks we vanished
+				var report := [player.global_position, roundi(player.health), roundi(player.hunger), roundi(player.energy)]
+				_idle_report_left -= send_interval
+				if report != _last_report or _idle_report_left <= 0.0:
+					_last_report = report
+					_idle_report_left = 2.0
+					GDSync.call_func_on(GDSync.get_host(), submit_state, report[0], report[1], report[2], report[3])
 		return
 
 	# Somebody else's avatar (on the host too): follow their reported position

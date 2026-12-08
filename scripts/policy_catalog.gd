@@ -92,12 +92,6 @@ const ACTIONS := [
 ]
 
 
-static func field_ids() -> Array[String]:
-	var ids: Array[String] = []
-	for id in FIELDS:
-		ids.append(id)
-	return ids
-
 ## Field ids of one category, in table order
 static func field_ids_in(category: String) -> Array[String]:
 	var ids: Array[String] = []

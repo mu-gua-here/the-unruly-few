@@ -453,8 +453,10 @@ signal awareness_changed
 ## Emitted when passing a rule calls an assembly
 signal assembly_called(urgency: int)
 
-const ASSEMBLY_SECONDS := 90.0 # how long an assembly keeps calling citizens to the board
+const ASSEMBLY_SECONDS := 45.0 # how long an assembly keeps calling citizens to the board
 const SUMMON_RETRY := 8.0 # seconds before a citizen who got distracted on the way is called again
+const EMERGENCY_HAPPINESS_COST := 10.0
+const EMERGENCY_APPROVAL_COST := 6.0
 
 var board_version := 0
 var assembly_urgency: int = Urgency.ROUTINE
@@ -464,7 +466,9 @@ var _summoned: Dictionary = {} # citizen instance id -> when (seconds) they were
 func _process(delta: float) -> void:
 	if assembly_left > 0.0:
 		assembly_left = maxf(assembly_left - delta, 0.0)
-		if assembly_left == 0.0:
+		var counts := awareness()
+		if assembly_left == 0.0 or (int(counts["total"]) > 0 and int(counts["informed"]) >= int(counts["total"])):
+			assembly_left = 0.0
 			assembly_urgency = Urgency.ROUTINE
 			_summoned.clear()
 			awareness_changed.emit()
@@ -483,6 +487,15 @@ func announce(policy: Policy, before: Policy = null, urgency: int = Urgency.ROUT
 	board_version += 1
 	policy.revision = board_version
 	policy.previous = before
+	if urgency == Urgency.EMERGENCY:
+		var b = _builder()
+		if b != null:
+			for citizen in b.citizens:
+				if is_instance_valid(citizen) and not citizen.get("is_dead") and citizen.data != null:
+					citizen.data.happiness = maxf(citizen.data.happiness - EMERGENCY_HAPPINESS_COST, 0.0)
+					citizen.data.approval = maxf(citizen.data.approval - EMERGENCY_APPROVAL_COST, 0.0)
+					if citizen.has_method("update_happiness_color"):
+						citizen.update_happiness_color()
 	if urgency != Urgency.ROUTINE:
 		assembly_urgency = maxi(urgency, assembly_urgency if assembly_left > 0.0 else Urgency.ROUTINE)
 		assembly_left = ASSEMBLY_SECONDS
@@ -521,13 +534,21 @@ func awareness() -> Dictionary:
 				informed += 1
 	return {"informed": informed, "total": total}
 
-## A citizen standing at the notice board reads it and learns every rule passed so far
+## A citizen standing at the notice board visibly reads it before learning the latest rules
 func _hear_the_notices(citizen) -> void:
 	if citizen.data == null or citizen.data.known_policy_version >= board_version:
 		return
 	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
 	if board != null and board.is_within_hearing(citizen.global_position):
-		_learn(citizen)
+		if citizen.has_method("start_reading_board"):
+			citizen.start_reading_board(board.global_position)
+		else:
+			_learn(citizen)
+
+func complete_reading_notices(citizen) -> void:
+	if citizen == null or citizen.data == null or citizen.data.known_policy_version >= board_version:
+		return
+	_learn(citizen)
 
 func _learn(citizen) -> void:
 	citizen.data.known_policy_version = board_version
@@ -615,6 +636,19 @@ func move_policy(policy: Policy, direction: int) -> void:
 ## Throws away every rule (including the player's own) and restores the starting traditions
 func reset_to_default_traditions() -> void:
 	policies.clear()
+	_install_default_traditions()
+	policies_changed.emit()
+
+
+## Resets the entire rule book, version, assembly state, and unlocked tiers for a fresh game.
+func reset_for_new_game() -> void:
+	policies.clear()
+	board_version = 0
+	assembly_urgency = Urgency.ROUTINE
+	assembly_left = 0.0
+	_summoned.clear()
+	unlocked_tiers = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+	last_failure = ""
 	_install_default_traditions()
 	policies_changed.emit()
 

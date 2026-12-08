@@ -13,6 +13,7 @@ const MAX_NAME_LENGTH := 16
 const MIN_NAME_LENGTH := 2
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot before showing the game anyway
+const MAX_LOBBY_PLAYERS := 16
 
 @export var lobby_name := "TheUnrulyFew"
 @export var retry_seconds := 5.0
@@ -20,7 +21,7 @@ const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot b
 @export var offline_fallback := true
 @export var connect_timeout := 20.0 # seconds before an attempt that neither succeeds nor fails is given up
 @export var net_player_scene: PackedScene
-## Parent of all avatars. The MultiplayerSpawner's spawn path points here.
+## Parent of all avatars. The GD-Sync Spawner NodeInstantiator targets here.
 @export var net_players: Node3D
 @export var status_label: Label
 ## Cover shown while connecting, joining the lobby and receiving the world (scenes/ui/loading_screen.tscn)
@@ -46,6 +47,9 @@ var _register_times := {} # server only: peer id -> last register_player msec
 var _awaiting_snapshot := false # joined as a client, the host's world snapshot has not arrived yet
 var _snapshot_received := false
 var _snapshot_left := -1.0
+
+@onready var spawner: NodeInstantiator = $Spawner
+@onready var citizen_spawner: NodeInstantiator = $CitizenSpawner
 
 
 func _ready() -> void:
@@ -247,7 +251,7 @@ func register_player(requested_name: String, requested_color: Color) -> void:
 	var b := clampf(requested_color.b, 0.0, 1.0) if is_finite(requested_color.b) else 0.2
 	var color := Color(r, g, b)
 	_colors[id] = color
-	var avatar := net_players.get_node_or_null(str(id)) as NetPlayer
+	var avatar := find_avatar(id)
 	if avatar != null:
 		avatar.player_name = clean
 		avatar.player_color = color
@@ -313,20 +317,41 @@ func _set_status(text: String) -> void:
 			status_label.text = text
 
 
-# --- Avatars (only the server creates/removes them; the spawner replicates that to everyone) ---
+# --- Avatars & replicated nodes (only the host creates/removes them; NodeInstantiator replicates to everyone) ---
+
+func can_replicate_nodes() -> bool:
+	return GDSync.is_active() and GDSync.is_host()
+
+
+func instantiate_citizen() -> Node:
+	return citizen_spawner.instantiate_node()
+
+
+func find_avatar(peer_id: int) -> NetPlayer:
+	for child in net_players.get_children():
+		var avatar := child as NetPlayer
+		if avatar != null and avatar.owner_id == peer_id:
+			return avatar
+	return null
+
 
 func _add_avatar(peer_id: int) -> void:
-	if net_players.has_node(str(peer_id)):
+	if find_avatar(peer_id) != null:
 		return
-	var avatar := net_player_scene.instantiate() as NetPlayer
-	avatar.name = str(peer_id) # must be set before it enters the tree: NetPlayer reads its owner from it
-	avatar.player_name = _names.get(peer_id, "")
-	avatar.player_color = _colors.get(peer_id, avatar.player_color)
-	net_players.add_child(avatar)
+	var avatar := (spawner.instantiate_node() if can_replicate_nodes() else net_player_scene.instantiate()) as NetPlayer
+	avatar.owner_id = peer_id
+	if peer_id == GDSync.get_client_id():
+		avatar.player_name = player_name
+		avatar.player_color = player_color
+	else:
+		avatar.player_name = _names.get(peer_id, "")
+		avatar.player_color = _colors.get(peer_id, avatar.player_color)
+	if not can_replicate_nodes():
+		net_players.add_child(avatar)
 
 
 func _remove_avatar(peer_id: int) -> void:
-	var avatar := net_players.get_node_or_null(str(peer_id))
+	var avatar := find_avatar(peer_id)
 	if avatar != null:
 		avatar.queue_free()
 	_names.erase(peer_id)
@@ -343,7 +368,7 @@ func _on_gdsync_connected() -> void:
 
 
 func _on_lobby_join_failed(_name: String, _error: int) -> void:
-	GDSync.lobby_create(lobby_name, "", true, 0)
+	GDSync.lobby_create(lobby_name, "", true, MAX_LOBBY_PLAYERS)
 
 
 func _on_lobby_created(_name: String) -> void:
@@ -385,6 +410,10 @@ func _on_host_changed(is_host: bool, _new_host_id: int) -> void:
 	if is_host:
 		for client_id in GDSync.lobby_get_all_clients():
 			_add_avatar(client_id)
+		for node in get_tree().get_nodes_in_group("resource_prop"):
+			var prop := node as ResourceProp
+			if prop != null:
+				prop.become_authoritative()
 		var builder := Globals.builder as Builder
 		if builder != null and not _snapshot_received and builder.citizens.is_empty():
 			builder.spawn_citizens(builder.starting_citizens)
