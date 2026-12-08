@@ -1,6 +1,6 @@
 [gd_resource type="Theme" format=3 uid="uid://5whm1igkt23h"]
 
-[ext_resource type="FontFile" uid="uid://bnjmhin4fqi2u" path="res://addons/GD-Sync/UI/Fonts/Outfit-Regular.ttf" id="1_15q4e"]
+[ext_resource type="FontFile" uid="uid://xhdrl6aq08q0" path="res://addons/GD-Sync/UI/Fonts/Outfit-Regular.ttf" id="1_15q4e"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_0vk81"]
 bg_color = Color(0.18431373, 0.18431373, 0.18431373, 0)

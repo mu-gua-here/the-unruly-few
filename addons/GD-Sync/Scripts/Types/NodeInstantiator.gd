@@ -28,6 +28,9 @@ class_name NodeInstantiator
 #SUCH DAMAGE.
 
 func instantiate_node() -> Node:
+	if _node_id_list.size() >= _MAX_REMOTE_INSTANCES:
+		push_warning("NodeInstantiator: instance cap (%d) reached, refusing to spawn." % _MAX_REMOTE_INSTANCES)
+		return null
 	var node : Node = scene.instantiate()
 	read_original_properties(node)
 	var id : int = _assign_instance_id(node)

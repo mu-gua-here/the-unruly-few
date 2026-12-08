@@ -82,6 +82,7 @@ const REBIND_ROWS := [
 	["Zoom out (key)", &"zoom_out_hold"],
 	["Drop carried item", &"drop"],
 	["Drop all carried items", &"drop_all_display"],
+	["Attack", &"attack"],
 	["Sleep in shelter", &"grab"],
 	["Sleep", &"sleep"],
 	["Build menu", &"build_toggle"],

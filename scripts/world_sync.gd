@@ -7,6 +7,8 @@ class_name WorldSync
 ## - `props_state`: unreliable transforms for moving physics props.
 ## - `req_*`: validated client requests executed on the server.
 
+const PlayerScript := preload("res://scripts/player.gd")
+
 const STATE_INTERVAL := 0.2 # was 0.1: halves the reliable state traffic
 const SNAPSHOT_CHUNK := 20
 const SNAPSHOT_PROP_CHUNK := 40
@@ -23,6 +25,9 @@ const MAX_ZONE_REQUEST_CELLS := 256
 const ZONE_PAINT_REACH := 50.0
 const MAX_LOG_ENTRIES := 10000
 const MAX_REL_POS := 10.0
+const MAX_CLIENT_EVENTS_PER_SEC := 250.0
+const MAX_CLIENT_EVENT_BURST := 1500.0
+const MAX_WORLD_OBJECTS := 4096
 
 signal assign_result(ok: bool, reason: String)
 signal grab_result(prop_name: String, ok: bool)
@@ -56,6 +61,8 @@ var _chop_pending := {}
 var _demolish_pending := {}
 var _prop_pending := {}
 var _send_timer := 0.0
+var _client_evt_tokens := MAX_CLIENT_EVENT_BURST
+var _client_evt_last_msec := 0
 
 
 func _ready() -> void:
@@ -88,6 +95,8 @@ func _ready() -> void:
 	GDSync.expose_func(req_chop)
 	GDSync.expose_func(req_prop_impulse)
 	GDSync.expose_func(_req_snapshot)
+	GDSync.expose_func(_req_attack_player)
+	GDSync.expose_func(_req_attack_citizen)
 
 
 func _exit_tree() -> void:
@@ -187,18 +196,36 @@ func forget_prop(prop_name: String) -> void:
 	_props_sent.erase(prop_name)
 
 
+func _allow_client_events(count: int) -> bool:
+	var now := Time.get_ticks_msec()
+	if _client_evt_last_msec == 0:
+		_client_evt_last_msec = now
+	var elapsed := maxf(0.0, float(now - _client_evt_last_msec) / 1000.0)
+	_client_evt_last_msec = now
+	_client_evt_tokens = minf(MAX_CLIENT_EVENT_BURST, _client_evt_tokens + elapsed * MAX_CLIENT_EVENTS_PER_SEC)
+	if _client_evt_tokens < float(count):
+		return false
+	_client_evt_tokens -= float(count)
+	return true
+
+
 func evt(event: String, args: Array) -> void:
 	if not GDSync.is_host():
-		_log.append([event, args])
+		if not _allow_client_events(1):
+			return
+		if _log.size() < MAX_LOG_ENTRIES:
+			_log.append([event, args])
 		if _log.size() > _compact_at:
 			_compact_log()
 	_apply(event, args)
 
 
 func evt_batch(events: Array) -> void:
+	if not GDSync.is_host() and not _allow_client_events(events.size()):
+		return
 	for e in events:
 		if e is Array and e.size() >= 2:
-			if not GDSync.is_host():
+			if not GDSync.is_host() and _log.size() < MAX_LOG_ENTRIES:
 				_log.append([e[0], e[1]])
 			_apply(e[0], e[1], true)
 	if not GDSync.is_host() and _log.size() > _compact_at:
@@ -258,12 +285,12 @@ func answer_prop_grab(prop_name: String, ok: bool) -> void:
 func _apply(event: String, a: Array, replay: bool = false) -> void:
 	match event:
 		"place":
-			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]) and builder.placed_structures.size() < MAX_WORLD_OBJECTS:
 				builder._place_structure(a[0], a[1], a[2])
 		"plant":
 			if a.size() >= 4 and a[0] >= 0 and a[0] < builder.structures.size():
 				var root: Node = builder.objects_root if builder.objects_root != null else builder
-				if root.get_node_or_null(NodePath(a[3])) == null:
+				if root.get_child_count() < MAX_WORLD_OBJECTS and root.get_node_or_null(NodePath(a[3])) == null:
 					builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
 		"site_start":
 			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]):
@@ -487,6 +514,16 @@ func req_clear_stump(tree_name: String, stump_path: String) -> void:
 		GDSync.call_func_on(GDSync.get_host(), _req_clear_stump, tree_name, stump_path)
 
 
+func req_attack_player(target_peer_id: int) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_attack_player, target_peer_id)
+
+
+func req_attack_citizen(citizen_id: String) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_attack_citizen, citizen_id)
+
+
 func _on_policies_changed() -> void:
 	if _online() and GDSync.is_host() and _has_other_peers():
 		GDSync.call_func(state, "policies", [PolicyEngine.serialize_policies()])
@@ -706,6 +743,38 @@ func req_prop_impulse(prop_name: String, impulse: Vector3, rel_position: Vector3
 		return
 	if avatar.net_position.distance_to(prop.global_position) <= PROP_PUSH_RANGE:
 		prop.apply_impulse(impulse, rel_position)
+
+
+func _req_attack_player(target_peer_id: int) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if sender == target_peer_id or not _allow_rpc(sender, "attack", 3.0, 2.0):
+		return
+	var attacker := _avatar(sender)
+	var target := _avatar(target_peer_id)
+	if attacker == null or target == null or attacker.net_position == Vector3.ZERO or target.net_position == Vector3.ZERO:
+		return
+	if absf(attacker.net_position.y - target.net_position.y) > 2.5:
+		return
+	if Builder.flat_distance(attacker.net_position, target.net_position) <= PlayerScript.ATTACK_REACH + REACH_SLACK:
+		GDSync.call_func_on(target_peer_id, target.apply_damage, PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK)
+
+
+func _req_attack_citizen(citizen_id: String) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "attack", 3.0, 2.0):
+		return
+	var attacker := _avatar(sender)
+	var citizen = _find_citizen(citizen_id)
+	if attacker == null or citizen == null or attacker.net_position == Vector3.ZERO or citizen.get("is_in_hut") == true:
+		return
+	if absf(attacker.net_position.y - citizen.global_position.y) > 2.5:
+		return
+	if Builder.flat_distance(attacker.net_position, citizen.global_position) <= PlayerScript.ATTACK_REACH + REACH_SLACK and citizen.has_method("hit_by_player"):
+		citizen.hit_by_player(PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK)
 
 
 func _find_citizen(citizen_id: String):

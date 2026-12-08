@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://bs3jb1xtoxc6f" path="res://scripts/inventory_bar.gd" id="1_inv_bar"]
 [ext_resource type="PackedScene" path="res://scenes/ui/inventory_slot.tscn" id="2_slot"]
 [ext_resource type="Texture2D" uid="uid://cq3ph17sfdegf" path="res://sprites/log-icon.png" id="3_log"]
-[ext_resource type="Texture2D" uid="uid://ddl8qdge7li66" path="res://sprites/fruit.png" id="4_fruit"]
+[ext_resource type="Texture2D" uid="uid://uvb87nk2w6rg" path="res://sprites/fruit.png" id="4_fruit"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="5_theme"]
 [ext_resource type="Texture2D" path="res://sprites/zone_add_icon.svg" id="6_zone_add"]
 [ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="7_zone_erase"]

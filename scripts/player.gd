@@ -287,24 +287,58 @@ func _update_eating(delta: float) -> void:
 	_eat_bite_timer = EAT_BITE_INTERVAL
 	hunger += builder.take_food()
 
-# --- Fighting back: V swings at the nearest citizen within reach. Offline / hosting only (citizens live on the server). ---
-const ATTACK_KEY := KEY_V
+# --- Fighting back: swings at the nearest citizen or remote player within reach, with a forward lunge. ---
+const ATTACK_ACTION := &"attack"
 const ATTACK_REACH := 2.5 # flat metres
 const ATTACK_DAMAGE := 5.0 # same as a citizen's hit on you (Citizen.attack_damage)
 const ATTACK_KNOCKBACK := 5.0
+const ATTACK_LUNGE := 7.0
 const ATTACK_COOLDOWN_MS := 500
 var _last_attack_ms := -ATTACK_COOLDOWN_MS
 
 func _try_attack() -> void:
-	if Globals.online_client or builder == null:
+	if builder == null:
 		return
 	var now := Time.get_ticks_msec()
 	if now - _last_attack_ms < ATTACK_COOLDOWN_MS:
 		return
 	_last_attack_ms = now # a swing that misses still costs the cooldown
-	var best := _nearest_attackable()
-	if best != null:
-		best.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+	var forward := (Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else -global_transform.basis.z).normalized()
+	knockback += forward * ATTACK_LUNGE
+	if is_on_floor():
+		velocity.y = maxf(velocity.y, 1.8)
+	var target_player := _nearest_attackable_player()
+	var target_citizen := _nearest_attackable()
+	var player_dist := Builder.flat_distance(target_player.global_position, global_position) if target_player != null else INF
+	var citizen_dist := Builder.flat_distance(target_citizen.global_position, global_position) if target_citizen != null else INF
+	if target_player != null and player_dist <= citizen_dist:
+		if Globals.online_client:
+			if Globals.world_sync != null:
+				Globals.world_sync.req_attack_player(target_player.owner_id)
+		else:
+			GDSync.call_func_on(target_player.owner_id, target_player.apply_damage, ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+	elif target_citizen != null:
+		if Globals.online_client:
+			var c_data = target_citizen.get("data")
+			if Globals.world_sync != null and c_data != null:
+				Globals.world_sync.req_attack_citizen(c_data.id)
+		else:
+			target_citizen.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+
+func _nearest_attackable_player() -> NetPlayer:
+	if Globals.network == null or Globals.network.net_players == null:
+		return null
+	var best: NetPlayer = null
+	var best_dist := ATTACK_REACH
+	for child in Globals.network.net_players.get_children():
+		var avatar := child as NetPlayer
+		if avatar == null or avatar._is_mine() or avatar.net_position == Vector3.ZERO or absf(avatar.global_position.y - global_position.y) > 1.8:
+			continue
+		var d := Builder.flat_distance(avatar.global_position, global_position)
+		if d < best_dist:
+			best_dist = d
+			best = avatar
+	return best
 
 ## The citizen a swing would hit right now (null = nobody in reach)
 func _nearest_attackable() -> Node3D:
@@ -351,7 +385,7 @@ func _on_death() -> void:
 ## carry up to ResourceProp.MAX_CARRY at once, and Q drops the top one. Fruit counts once it lies in the food stockpile. Offline / on the host the props are simulated here and
 ## moved directly; an online client asks the server instead (WorldSync.req_prop_grab) and sees the props follow it.
 func _update_grab() -> void:
-	if builder == null or Globals.is_gameplay_input_blocked():
+	if builder == null:
 		_set_grab_hint("")
 		return
 	if Globals.online_client:
@@ -364,6 +398,9 @@ func _update_grab() -> void:
 	var carry_forward := Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else Vector3.FORWARD # carried in front of the player (the way the camera looks)
 	for i in _held_props.size():
 		(_held_props[i] as ResourceProp).carry_to(global_position + ResourceProp.carry_offset(i, carry_forward), carry_forward, self)
+	if Globals.is_gameplay_input_blocked():
+		_set_grab_hint("")
+		return
 	_auto_drop_in_stockpile()
 	_auto_deliver_to_site()
 	_eat_held_fruit()
@@ -990,7 +1027,7 @@ func _toggle_sleep() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked() or collapsed or is_resting:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == ATTACK_KEY:
+	if event.is_action_pressed(ATTACK_ACTION) and not event.is_echo():
 		_try_attack()
 		return
 	# Click-AND-HOLD to gather a resource OR help build a construction site --
