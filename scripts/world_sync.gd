@@ -23,11 +23,11 @@ const MAX_CELL_COORD := 1000
 const MAX_ZONE_REQUEST_CELLS := 256
 ## How far (flat metres) from a peer's avatar a zone tile may be for that peer to paint or erase it (Builder._zone_paint_step applies the same limit client-side)
 const ZONE_PAINT_REACH := 50.0
+## Log size that first triggers compaction (see _compact_log). The log is never cut off at this size: a joining player must get every permanent change.
 const MAX_LOG_ENTRIES := 10000
 const MAX_REL_POS := 10.0
 const MAX_CLIENT_EVENTS_PER_SEC := 250.0
 const MAX_CLIENT_EVENT_BURST := 1500.0
-const MAX_WORLD_OBJECTS := 4096
 
 signal assign_result(ok: bool, reason: String)
 signal grab_result(prop_name: String, ok: bool)
@@ -63,6 +63,8 @@ var _prop_pending := {}
 var _send_timer := 0.0
 var _client_evt_tokens := MAX_CLIENT_EVENT_BURST
 var _client_evt_last_msec := 0
+## False until the host's snapshot has fully arrived. Snapshot batches are not charged against the client event allowance (a big world would exhaust it and drop permanent changes).
+var _snapshot_done := false
 
 
 func _ready() -> void:
@@ -71,12 +73,15 @@ func _ready() -> void:
 	GDSync.client_left.connect(_on_peer_disconnected)
 	GDSync.client_joined.connect(func(_id: int): _refresh_peers.call_deferred())
 	GDSync.client_left.connect(func(_id: int): _refresh_peers.call_deferred())
-	GDSync.lobby_joined.connect(func(_n: String): _refresh_peers.call_deferred())
+	GDSync.lobby_joined.connect(func(_n: String):
+		_snapshot_done = false
+		_refresh_peers.call_deferred())
 	GDSync.host_changed.connect(func(_h: bool, _id: int): _refresh_peers.call_deferred())
 	GDSync.disconnected.connect(func(): others_present = false)
 	PolicyEngine.policies_changed.connect(_on_policies_changed)
 	GDSync.expose_func(evt, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(evt_batch, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(snapshot_batch, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(state, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(props_state, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(snapshot_complete, ENUMS.EXPOSE_PERMISSION.HOST)
@@ -213,8 +218,7 @@ func evt(event: String, args: Array) -> void:
 	if not GDSync.is_host():
 		if not _allow_client_events(1):
 			return
-		if _log.size() < MAX_LOG_ENTRIES:
-			_log.append([event, args])
+		_log.append([event, args])
 		if _log.size() > _compact_at:
 			_compact_log()
 	_apply(event, args)
@@ -223,12 +227,25 @@ func evt(event: String, args: Array) -> void:
 func evt_batch(events: Array) -> void:
 	if not GDSync.is_host() and not _allow_client_events(events.size()):
 		return
+	_ingest_events(events)
+
+
+## Host -> a joining client: one chunk of the world history. Exempt from the client event allowance until snapshot_complete arrives,
+## so a large world can never be partly dropped; afterwards it is treated like any other batch.
+func snapshot_batch(events: Array) -> void:
+	if not GDSync.is_host() and _snapshot_done and not _allow_client_events(events.size()):
+		return
+	_ingest_events(events)
+
+
+func _ingest_events(events: Array) -> void:
+	var is_host := GDSync.is_host()
 	for e in events:
 		if e is Array and e.size() >= 2:
-			if not GDSync.is_host() and _log.size() < MAX_LOG_ENTRIES:
-				_log.append([e[0], e[1]])
+			if not is_host:
+				_log.append([e[0], e[1]]) # clients keep the full history too, so one that becomes host can snapshot new joiners
 			_apply(e[0], e[1], true)
-	if not GDSync.is_host() and _log.size() > _compact_at:
+	if not is_host and _log.size() > _compact_at:
 		_compact_log()
 
 
@@ -263,6 +280,7 @@ func props_state(props: Array) -> void:
 # Host -> a joining client: the last message of the snapshot
 func snapshot_complete() -> void:
 	if not GDSync.is_host():
+		_snapshot_done = true
 		print("WorldSync: snapshot_complete received")
 		snapshot_loaded.emit()
 
@@ -285,12 +303,12 @@ func answer_prop_grab(prop_name: String, ok: bool) -> void:
 func _apply(event: String, a: Array, replay: bool = false) -> void:
 	match event:
 		"place":
-			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]) and builder.placed_structures.size() < MAX_WORLD_OBJECTS:
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]):
 				builder._place_structure(a[0], a[1], a[2])
 		"plant":
 			if a.size() >= 4 and a[0] >= 0 and a[0] < builder.structures.size():
 				var root: Node = builder.objects_root if builder.objects_root != null else builder
-				if root.get_child_count() < MAX_WORLD_OBJECTS and root.get_node_or_null(NodePath(a[3])) == null:
+				if builder.can_plant_more() and root.get_node_or_null(NodePath(a[3])) == null:
 					builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
 		"site_start":
 			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]):
@@ -345,7 +363,7 @@ func _send_snapshot(peer_id: int) -> void:
 	var all_props := _moved_props(true)
 	print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
 	for i in range(0, _log.size(), SNAPSHOT_CHUNK):
-		GDSync.call_func_on(peer_id, evt_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
+		GDSync.call_func_on(peer_id, snapshot_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
 	GDSync.call_func_on(peer_id, state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
 	GDSync.call_func_on(peer_id, state, "policies", [PolicyEngine.serialize_policies()])
 	if day_night != null:
@@ -364,6 +382,7 @@ func _send_snapshot(peer_id: int) -> void:
 
 func request_snapshot() -> void:
 	if _online() and not GDSync.is_host() and GDSync.get_host() >= 0:
+		_snapshot_done = false
 		GDSync.call_func_on(GDSync.get_host(), _req_snapshot)
 
 

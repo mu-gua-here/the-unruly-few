@@ -1863,6 +1863,12 @@ func _build_or_request(structure_index: int, cell: Vector3i, world_position: Vec
 	else:
 		perform_build(structure_index, cell, selector.rotation.y, world_position)
 
+## The one rule for how many free-standing objects (trees) may exist: the host checks it before accepting a build and every client checks
+## it before creating a replicated plant, with the same count (registered objects), so a tree the host accepts is never refused by a client.
+func can_plant_more() -> bool:
+	return _object_ids.size() < MAX_PLANTED_OBJECTS
+
+
 # The actual placing. Runs on the server (or offline). Checks everything again, because online the request
 # came from a client.
 func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, world_position: Vector3) -> void:
@@ -1875,7 +1881,7 @@ func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, worl
 	var structure := structures[structure_index]
 	# Free-standing objects (trees) are planted at the point on land, up to MAX_PLANTED_OBJECTS
 	if structure.scene != null:
-		if _object_ids.size() >= MAX_PLANTED_OBJECTS or not _is_land_cell(world_to_cell(world_position)):
+		if not can_plant_more() or not _is_land_cell(world_to_cell(world_position)):
 			return
 		_planted_counter += 1
 		var planted_name := "Planted_%d" % _planted_counter

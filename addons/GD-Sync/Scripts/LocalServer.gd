@@ -451,7 +451,8 @@ func _process(delta: float) -> void:
 				
 				if message.has(ENUMS.PACKET_VALUE.CLIENT_REQUESTS):
 					for request in message[ENUMS.PACKET_VALUE.CLIENT_REQUESTS]:
-						broadcast_request(request, from, channel == 0)
+						if request is Array:
+							broadcast_request(request, from, channel == 0)
 
 const _TARGET_CLIENT_ID_MASK : int = 0x3FFFFFFF
 const _TARGET_PERMISSION_SHIFT : int = 30
@@ -462,6 +463,9 @@ func _decode_target_client(encoded : int) -> int:
 
 func broadcast_request(request : Array, from : Client, reliable : bool) -> void:
 	if !from.valid: return
+	if !request_processor.is_allowed_client_request(request):
+		logger.write_error("Dropped disallowed client request in LocalServer. <"+str(from.client_id)+">", "[LocalServer]")
+		return
 	
 	request = request_processor.stamp_caller_id(request, from.client_id)
 	var peers : Array = get_target_peers(request, from)

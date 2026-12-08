@@ -302,12 +302,37 @@ func _requests_from_parsed_variant(parsed : Variant) -> Array:
 		return parsed as Array
 	return []
 
+const _ALLOWED_CLIENT_REQUEST_TYPES : Array[int] = [
+	ENUMS.REQUEST_TYPE.SET_VARIABLE,
+	ENUMS.REQUEST_TYPE.SET_VARIABLE_CACHED,
+	ENUMS.REQUEST_TYPE.CALL_FUNCTION,
+	ENUMS.REQUEST_TYPE.CALL_FUNCTION_CACHED,
+]
+
+func is_allowed_client_request(request : Array) -> bool:
+	if request.is_empty() or !(request[ENUMS.DATA.REQUEST_TYPE] is int):
+		return false
+	var request_type : int = request[ENUMS.DATA.REQUEST_TYPE]
+	if !_ALLOWED_CLIENT_REQUEST_TYPES.has(request_type):
+		return false
+	return request.size() >= _request_min_size(request_type)
+
 func _requests_from_message_dict(d : Dictionary) -> Array:
-	for key in [ENUMS.PACKET_VALUE.CLIENT_REQUESTS, ENUMS.PACKET_VALUE.SERVER_REQUESTS, ENUMS.PACKET_VALUE.INTERNAL_REQUESTS]:
+	var out : Array = []
+	if d.has(ENUMS.PACKET_VALUE.CLIENT_REQUESTS):
+		var v : Variant = d[ENUMS.PACKET_VALUE.CLIENT_REQUESTS]
+		if v is Array:
+			for r in v:
+				if r is Array and is_allowed_client_request(r):
+					out.append(r)
+				elif r is Array:
+					logger.write_error("Dropped disallowed request from CLIENT_REQUESTS batch.")
+	for key in [ENUMS.PACKET_VALUE.SERVER_REQUESTS, ENUMS.PACKET_VALUE.INTERNAL_REQUESTS]:
 		if d.has(key):
 			var v : Variant = d[key]
-			return v if v is Array else []
-	return []
+			if v is Array:
+				out.append_array(v)
+	return out
 
 func _decompress_remote_envelope(outer : Array) -> PackedByteArray:
 	if outer.size() < 3 or !(outer[2] is PackedByteArray):
