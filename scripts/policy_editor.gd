@@ -221,13 +221,17 @@ func close() -> void:
 	else:
 		Input.mouse_mode = _prev_mouse_mode
 
-func _set_paused(on: bool) -> void:
-	if Globals.online_client or Globals.hosting_world:
-		return # the world runs on the server; pausing here would only stall the network
-	get_tree().paused = on
+func _set_paused(_on: bool) -> void:
+	pass # menus disable gameplay input without pausing player/world physics
 
 func _input(event: InputEvent) -> void:
-	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if not is_open():
+		var typing_elsewhere := get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit
+		if not typing_elsewhere and event.is_action_pressed(TOGGLE_ACTION) and not get_tree().paused and not Globals.is_gameplay_input_blocked():
+			get_viewport().set_input_as_handled()
+			open()
 		return
 	if _reset_dialog.visible or _unsaved_dialog.visible:
 		return # Esc cancels the dialog, not the editor
@@ -646,11 +650,14 @@ func _refresh_texts() -> void:
 func _citizens() -> Array:
 	var found: Array = []
 	var builder = Globals.builder
-	if builder == null:
+	if builder != null and not Globals.online_client:
+		for citizen in builder.citizens:
+			if is_instance_valid(citizen):
+				found.append(citizen)
 		return found
-	for citizen in builder.citizens:
-		if is_instance_valid(citizen):
-			found.append(citizen)
+	for node in get_tree().get_nodes_in_group("citizen"):
+		if is_instance_valid(node) and not bool(node.get("is_corpse")) and node.get("data") != null:
+			found.append(node)
 	return found
 
 func _refresh_preview() -> void:
@@ -722,7 +729,7 @@ func _refresh_hub() -> void:
 			totals[field] += value
 			item.set_text(i, str(roundi(value)))
 			item.set_custom_color(i, _stat_color(value))
-		var informed: bool = citizen.data.known_policy_version >= PolicyEngine.board_version
+		var informed: bool = not bool(citizen.get("net_uninformed")) if bool(citizen.get("is_puppet")) else citizen.data.known_policy_version >= PolicyEngine.board_version
 		item.set_text(7, "Yes" if informed else "No")
 		item.set_custom_color(7, PolicyCatalog.COLOR_GOOD if informed else PolicyCatalog.COLOR_WARN)
 		item.set_text(8, str(PolicyEngine.get_field(citizen, "task")))

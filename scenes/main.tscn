@@ -73,9 +73,6 @@ resource_type = "wood"
 resource_yield = 1
 resource_yield_max = 3
 food_chance = 0.05
-min_arability = null
-min_solidity = null
-min_calmness = null
 
 [sub_resource type="Resource" id="Resource_ty1g6"]
 script = ExtResource("2_54v6r")
@@ -85,9 +82,6 @@ resource_type = "wood"
 resource_yield = 1
 resource_yield_max = 3
 food_chance = 0.05
-min_arability = null
-min_solidity = null
-min_calmness = null
 
 [sub_resource type="Resource" id="Resource_tree"]
 script = ExtResource("2_54v6r")
@@ -97,9 +91,6 @@ resource_type = "wood"
 resource_yield = 1
 resource_yield_max = 3
 food_chance = 0.05
-min_arability = null
-min_solidity = null
-min_calmness = null
 
 [sub_resource type="Resource" id="Resource_j2jfr"]
 script = ExtResource("2_54v6r")
@@ -109,9 +100,6 @@ resource_type = "food"
 secondary_resource_type = "food"
 gather_time = 2.0
 food_chance = 0.0
-min_arability = null
-min_solidity = null
-min_calmness = null
 
 [sub_resource type="Resource" id="Resource_fruit_tree"]
 script = ExtResource("2_54v6r")
@@ -121,9 +109,6 @@ resource_type = "food"
 secondary_resource_type = "food"
 gather_time = 2.0
 food_chance = 0.0
-min_arability = null
-min_solidity = null
-min_calmness = null
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_020yl"]
 render_priority = -5
@@ -190,9 +175,7 @@ food_chance = 0.0
 build_cost = {
 "wood": 3
 }
-min_arability = 0.0
 min_solidity = 0.3
-min_calmness = 0.0
 metadata/_custom_type_script = "uid://b4i7dfy6u3e8w"
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_2f3dj"]
@@ -1927,6 +1910,7 @@ theme_override_font_sizes/font_size = 18
 text = "100%"
 
 [node name="LoadingScreen" parent="." unique_id=700000040 instance=ExtResource("117_loading_screen")]
+blur_background = true
 
 [node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "loading_screen", "name_dialog", "name_edit", "name_error", "name_confirm")]
 process_mode = 3
@@ -1944,6 +1928,7 @@ name_confirm = NodePath("../NameDialog/Center/Panel/Margin/VBox/ConfirmButton")
 
 [node name="Spawner" type="Node" parent="Network" unique_id=700000003]
 script = ExtResource("116_node_instantiator")
+spawn_type = 0
 target_location = NodePath("../NetPlayers")
 scene = ExtResource("45_net_player")
 replicate_on_join = true
@@ -1952,6 +1937,7 @@ excluded_properties = PackedStringArray()
 
 [node name="CitizenSpawner" type="Node" parent="Network" unique_id=700000030]
 script = ExtResource("116_node_instantiator")
+spawn_type = 0
 target_location = NodePath("../../Builder")
 scene = ExtResource("18_og1vs")
 replicate_on_join = true

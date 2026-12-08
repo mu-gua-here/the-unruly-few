@@ -2,6 +2,14 @@
 
 [ext_resource type="Script" path="res://scripts/loading_screen.gd" id="1_loading"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
+[ext_resource type="Shader" path="res://shaders/menu_blur.gdshader" id="3_blur_shader"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_loading_blur"]
+shader = ExtResource("3_blur_shader")
+shader_parameter/blur_lod = 2.5
+shader_parameter/tint = Color(0.05, 0.06, 0.09, 1)
+shader_parameter/tint_strength = 0.35
+shader_parameter/vignette_strength = 0.5
 
 [node name="LoadingScreen" type="CanvasLayer"]
 process_mode = 3
@@ -27,6 +35,17 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.07, 0.08, 0.1, 1)
+
+[node name="BlurOverlay" type="ColorRect" parent="Root"]
+visible = false
+material = SubResource("ShaderMaterial_loading_blur")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
 [node name="Center" type="CenterContainer" parent="Root"]
 layout_mode = 1

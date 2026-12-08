@@ -2260,8 +2260,8 @@ func try_birth(parent: Node3D) -> bool:
 	var replicated: bool = Globals.network != null and Globals.network.can_replicate_nodes()
 	var baby = Globals.network.instantiate_citizen() if replicated else citizen_scene.instantiate()
 	_citizen_counter += 1
-	baby.data = null # before add_child: Citizen._ready only makes its own data when there is none
 	if not replicated:
+		baby.data = null # before add_child: Citizen._ready only makes its own data when there is none
 		baby.name = "Citizen_%d" % _citizen_counter
 		add_child(baby)
 	var offset := Vector2.from_angle(randf() * TAU) * 1.2

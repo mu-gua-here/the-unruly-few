@@ -24,7 +24,12 @@ const TIPS := [
 	"Sleep through the night near a shelter to recover your energy.",
 ]
 
+@export var transparent_background := false
+@export var blur_background := false
+
 @onready var _root := %Root as Control
+@onready var _background := $Root/Background as ColorRect
+@onready var _blur_overlay := get_node_or_null("Root/BlurOverlay") as ColorRect
 @onready var _message := %MessageLabel as Label
 @onready var _bar := %ProgressBar as ProgressBar
 @onready var _tip := %TipLabel as Label
@@ -41,6 +46,10 @@ func _ready() -> void:
 	add_to_group("gameplay_input_blocker")
 	_cancel.pressed.connect(func(): cancelled.emit())
 	_tip_index = randi() % TIPS.size()
+	if _background != null:
+		_background.visible = not transparent_background and not blur_background
+	if _blur_overlay != null:
+		_blur_overlay.visible = blur_background and not transparent_background
 	visible = false
 
 

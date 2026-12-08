@@ -92,6 +92,8 @@ var _intro_tween: Tween
 var _touch_points: Dictionary = {}
 var _pinch_last_dist := 0.0
 var _third_person_zoom := 6.0
+var _intro_origin := Transform3D.IDENTITY
+var _has_intro_origin := false
 
 @onready var spring_arm := $SpringArm3D as SpringArm3D
 @onready var copy_target := $SpringArm3D/CopyMe as Marker3D
@@ -110,7 +112,7 @@ func _ready() -> void:
 		intro_player.animation_finished.connect(_on_intro_finished)
 	if _can_play_intro():
 		intro_blend = 0.0
-		camera.global_transform = intro_start.global_transform
+		_place_backdrop_orbit(0.0)
 
 
 func _exit_tree() -> void:
@@ -144,6 +146,8 @@ func _process(delta: float) -> void:
 		_intro_time += delta
 		if not _intro_skipping and not intro_player.is_playing():
 			_end_intro()
+	elif intro_blend < 1.0 and _can_play_intro():
+		_place_backdrop_orbit(delta)
 
 	_sync_shift_lock_state()
 	if crosshair != null:
@@ -330,6 +334,8 @@ func play_intro() -> void:
 	if not _can_play_intro():
 		intro_blend = 1.0
 		return
+	_intro_origin = camera.global_transform
+	_has_intro_origin = true
 	intro_playing = true
 	_intro_time = 0.0
 	_intro_skipping = false
@@ -405,10 +411,19 @@ func _end_intro() -> void:
 func _apply_intro_blend() -> void:
 	if intro_blend >= 1.0 or intro_start == null:
 		return
-	var from := intro_start.global_transform
+	var from := _intro_origin if _has_intro_origin else intro_start.global_transform
 	var to := camera.global_transform
 	camera.global_position = from.origin.lerp(to.origin, intro_blend)
 	camera.global_basis = Basis(from.basis.get_rotation_quaternion().slerp(to.basis.get_rotation_quaternion(), intro_blend))
+
+
+func _place_backdrop_orbit(delta: float) -> void:
+	Globals.menu_backdrop_time += delta
+	Globals.menu_backdrop_angle += deg_to_rad(2.5) * delta
+	var pivot := Vector3(-4.0, 5.0, -14.0)
+	var offset := Vector3(cos(Globals.menu_backdrop_angle) * 30.0, 14.0 + sin(Globals.menu_backdrop_time * 0.2) * 0.8, sin(Globals.menu_backdrop_angle) * 30.0)
+	_intro_origin = Transform3D(Basis.IDENTITY, pivot + offset).looking_at(pivot, Vector3.UP)
+	_has_intro_origin = true
 
 
 func _update_canopy() -> void:

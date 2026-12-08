@@ -3,6 +3,15 @@
 [ext_resource type="Script" uid="uid://5pdx38vu821u" path="res://scripts/main_menu.gd" id="1_menu"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="3_loading"]
+[ext_resource type="Script" path="res://scripts/menu_backdrop.gd" id="4_backdrop"]
+[ext_resource type="Shader" path="res://shaders/menu_blur.gdshader" id="11_blur_shader"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_blur"]
+shader = ExtResource("11_blur_shader")
+shader_parameter/blur_lod = 2.5
+shader_parameter/tint = Color(0.05, 0.06, 0.09, 1)
+shader_parameter/tint_strength = 0.35
+shader_parameter/vignette_strength = 0.5
 
 [node name="MainMenu" type="Control" unique_id=686317100]
 layout_mode = 3
@@ -14,14 +23,41 @@ grow_vertical = 2
 theme = ExtResource("2_theme")
 script = ExtResource("1_menu")
 
-[node name="Background" type="ColorRect" parent="." unique_id=305660128]
+[node name="BackdropContainer" type="SubViewportContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.07, 0.08, 0.1, 1)
+mouse_filter = 2
+stretch = true
+
+[node name="BackdropViewport" type="SubViewport" parent="BackdropContainer"]
+handle_input_locally = false
+own_world_3d = true
+msaa_3d = 2
+size = Vector2i(1152, 648)
+render_target_update_mode = 4
+
+[node name="Backdrop" type="Node3D" parent="BackdropContainer/BackdropViewport"]
+script = ExtResource("4_backdrop")
+pivot_point = Vector3(-4, 5, -14)
+
+[node name="MenuCamera" type="Camera3D" parent="BackdropContainer/BackdropViewport/Backdrop"]
+unique_name_in_owner = true
+current = true
+fov = 60.0
+
+[node name="BlurOverlay" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_menu_blur")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
 [node name="Center" type="CenterContainer" parent="." unique_id=861113844]
 layout_mode = 1
@@ -106,3 +142,4 @@ theme_override_font_sizes/font_size = 12
 
 [node name="LoadingScreen" parent="." unique_id=1209381569 instance=ExtResource("3_loading")]
 unique_name_in_owner = true
+transparent_background = true

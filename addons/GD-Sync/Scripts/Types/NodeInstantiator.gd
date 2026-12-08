@@ -103,8 +103,8 @@ func _ready() -> void:
 	if Engine.is_editor_hint(): return
 	
 	GDSync = get_node("/root/GDSync")
-	GDSync.expose_func(_instantiate_remote)
-	GDSync.expose_func(_set_target_remote)
+	GDSync.expose_func(_instantiate_remote, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(_set_target_remote, ENUMS.EXPOSE_PERMISSION.HOST)
 	_rng.randomize()
 	
 	if spawn_type == SPAWN_TYPE.SCENE_ROOT:
@@ -200,7 +200,11 @@ func _set_target_remote(target_path : String) -> void:
 	self.target_path = target_path
 	target = get_node_or_null(target_path)
 
+const _MAX_REMOTE_INSTANCES : int = 512
+
 func _instantiate_remote(id : int, changed_properties : Dictionary) -> void:
+	if _node_id_list.has(id) or _node_id_list.size() >= _MAX_REMOTE_INSTANCES:
+		return
 	var instantiator_path : String = str(get_path())
 	var node : Node = scene.instantiate()
 	read_original_properties(node)

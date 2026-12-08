@@ -553,9 +553,13 @@ func _client_connect_lost() -> bool:
 
 func _begin_client_connect(server : String) -> void:
 	if client is WebSocketPeer:
+		client.inbound_buffer_size = 2097152
+		client.outbound_buffer_size = 2097152
 		logger.write_log("Connecting using TCP.")
 		client.connect_to_url(server)
 	elif client is WebSocketMultiplayerPeer:
+		client.inbound_buffer_size = 2097152
+		client.outbound_buffer_size = 2097152
 		logger.write_log("Connecting using TCP multiplayer.")
 		client.create_client(server)
 	else:

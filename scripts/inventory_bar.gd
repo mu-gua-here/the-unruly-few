@@ -41,9 +41,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	if Globals.is_gameplay_input_blocked():
-		visible = false
-		return
+	var input_blocked := Globals.is_gameplay_input_blocked()
 	var builder := Globals.builder as Builder
 	var player = Globals.player
 	var zone_editing := builder != null and builder.zone_edit_type != ZoneMap.Type.NONE
@@ -60,7 +58,7 @@ func _process(_delta: float) -> void:
 	visible = zone_editing or building or held_tool != "" or has_carried or not hide_when_empty
 
 	# Number keys 1-9 and 0 pick a slot. In build mode the builder already handles them (structure selection).
-	if not building:
+	if not building and not input_blocked:
 		for i in SLOT_COUNT:
 			if Input.is_action_just_pressed("selection_%d" % i):
 				_select(i)

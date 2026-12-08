@@ -2773,7 +2773,10 @@ func receive_push(dv: Vector3) -> void:
 func request_push(dv: Vector3) -> void:
 	if not GDSync.is_host() or Globals.network == null or not dv.is_finite() or dv.length() > MAX_IMPACT_SPEED + 0.5:
 		return
-	var avatar: NetPlayer = Globals.network.find_avatar(GDSync.get_sender_id())
+	var sender: int = GDSync.get_sender_id()
+	if Globals.world_sync != null and not (Globals.world_sync as WorldSync)._allow_rpc(sender, "tick", 40.0, 30.0):
+		return
+	var avatar: NetPlayer = Globals.network.find_avatar(sender)
 	if avatar == null or avatar.net_position.distance_to(global_position) > 4.0:
 		return # not actually next to this citizen
 	receive_push(dv)

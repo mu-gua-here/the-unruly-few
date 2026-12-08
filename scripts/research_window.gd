@@ -100,10 +100,8 @@ func close() -> void:
 	else:
 		Input.mouse_mode = _prev_mouse_mode
 
-func _set_paused(on: bool) -> void:
-	if Globals.online_client or Globals.hosting_world:
-		return # the world runs on the server; pausing here would only stall the network
-	get_tree().paused = on
+func _set_paused(_on: bool) -> void:
+	pass # menus disable gameplay input without pausing player/world physics
 
 func _input(event: InputEvent) -> void:
 	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:

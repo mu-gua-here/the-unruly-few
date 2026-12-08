@@ -163,7 +163,7 @@ func _cancel_all_holds() -> void:
 		(_held[id] as Button).modulate = Color.WHITE
 	_held.clear()
 	Input.action_release(&"player_jump")
-	Input.action_release(&"grab")
+	Input.action_release(&"drop")
 	_set_player_flag("mobile_eat_held", false)
 	_set_player_flag("mobile_bury_held", false)
 	_on_sleep_button(false)
@@ -189,7 +189,7 @@ func _refresh_context_buttons() -> void:
 func _release_context(id: String) -> void:
 	match id:
 		"drop":
-			Input.action_release(&"grab")
+			Input.action_release(&"drop")
 		"eat":
 			_set_player_flag("mobile_eat_held", false)
 		"bury":
@@ -245,13 +245,11 @@ func _toggle_policy_editor() -> void:
 
 func _on_drop_down() -> void:
 	_drop_down_ms = Time.get_ticks_msec()
-	Input.action_press(&"grab") # the player's hold timer drops everything once held long enough
+	Input.action_press(&"drop") # tap drops one on down; holding >= DROP_ALL_HOLD drops all
 
 
 func _on_drop_up() -> void:
-	Input.action_release(&"grab")
-	if Time.get_ticks_msec() - _drop_down_ms < DROP_ALL_HOLD_MS:
-		_tap_action(&"drop")
+	Input.action_release(&"drop")
 
 
 func _set_player_flag(prop: String, value: bool) -> void:

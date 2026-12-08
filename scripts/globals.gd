@@ -23,6 +23,8 @@ var innovation: Innovation = null # the society's insight pool and known discove
 var came_from_menu := false
 var menu_player_name := ""
 var menu_offline := false
+var menu_backdrop_angle := deg_to_rad(20.0)
+var menu_backdrop_time := 0.0
 
 ## Multiplayer (set by Network in its _ready). With GD-Sync the lobby's host (a player, not a dedicated server) runs the
 ## world's simulation -- the Builder and every citizen's AI. Clients get their citizens as puppets replicated from the host.

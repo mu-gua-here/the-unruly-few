@@ -8,7 +8,8 @@ class_name WorldSync
 ## - `req_*`: validated client requests executed on the server.
 
 const STATE_INTERVAL := 0.2 # was 0.1: halves the reliable state traffic
-const SNAPSHOT_CHUNK := 40
+const SNAPSHOT_CHUNK := 20
+const SNAPSHOT_PROP_CHUNK := 40
 const CLIENT_SEND_INTERVAL := 0.15
 const MAX_CHOP_STEP := 0.35
 const REACH_SLACK := 3.0
@@ -86,6 +87,7 @@ func _ready() -> void:
 	GDSync.expose_func(req_demolish_progress)
 	GDSync.expose_func(req_chop)
 	GDSync.expose_func(req_prop_impulse)
+	GDSync.expose_func(_req_snapshot)
 
 
 func _exit_tree() -> void:
@@ -234,6 +236,7 @@ func props_state(props: Array) -> void:
 # Host -> a joining client: the last message of the snapshot
 func snapshot_complete() -> void:
 	if not GDSync.is_host():
+		print("WorldSync: snapshot_complete received")
 		snapshot_loaded.emit()
 
 
@@ -312,6 +315,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _send_snapshot(peer_id: int) -> void:
+	var all_props := _moved_props(true)
+	print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
 	for i in range(0, _log.size(), SNAPSHOT_CHUNK):
 		GDSync.call_func_on(peer_id, evt_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
 	GDSync.call_func_on(peer_id, state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
@@ -325,10 +330,23 @@ func _send_snapshot(peer_id: int) -> void:
 	for id in builder.construction_sites:
 		var site: ConstructionSite = builder.construction_sites[id]
 		GDSync.call_func_on(peer_id, state, "site_state", [id, site.progress, builder.is_site_resourced(id), site.resources_committed.duplicate()])
-	var all_props := _moved_props(true)
-	if not all_props.is_empty():
-		GDSync.call_func_on(peer_id, props_state, all_props)
+	for i in range(0, all_props.size(), SNAPSHOT_PROP_CHUNK):
+		GDSync.call_func_on(peer_id, props_state, all_props.slice(i, i + SNAPSHOT_PROP_CHUNK))
 	GDSync.call_func_on(peer_id, snapshot_complete) # last, so the joining client knows it has the whole world
+
+
+func request_snapshot() -> void:
+	if _online() and not GDSync.is_host() and GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_snapshot)
+
+
+func _req_snapshot() -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "snapshot", 3.0, 0.5):
+		return
+	_send_snapshot(sender)
 
 
 func _server_tick(delta: float) -> void:

@@ -47,6 +47,8 @@ var _register_times := {} # server only: peer id -> last register_player msec
 var _awaiting_snapshot := false # joined as a client, the host's world snapshot has not arrived yet
 var _snapshot_received := false
 var _snapshot_left := -1.0
+var _snapshot_retry_left := -1.0
+var _exiting := false
 
 @onready var spawner: NodeInstantiator = $Spawner
 @onready var citizen_spawner: NodeInstantiator = $CitizenSpawner
@@ -85,6 +87,10 @@ func _process(delta: float) -> void:
 	if _connected:
 		if _awaiting_snapshot:
 			_snapshot_left -= delta
+			_snapshot_retry_left -= delta
+			if _snapshot_retry_left <= 0.0 and Globals.world_sync != null:
+				_snapshot_retry_left = 3.0
+				(Globals.world_sync as WorldSync).request_snapshot()
 			if _snapshot_left < 0.0:
 				push_warning("Network: the host's world snapshot did not arrive, showing the game anyway")
 				_finish_loading()
@@ -102,6 +108,7 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_exiting = true
 	if GDSync.is_active():
 		GDSync.stop_multiplayer()
 	if Globals.network == self:
@@ -195,7 +202,12 @@ func _on_name_confirmed(_text: String = "") -> void:
 # Camera fly-in from above the huts into the game (view.gd, IntroCamTransition). Runs for the client once the name is
 # confirmed, and straight away on the server (which has no name dialog), otherwise View would sit on the opening shot.
 func _play_intro() -> void:
-	var view_node := get_tree().get_first_node_in_group("view")
+	if _exiting or not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	var view_node := tree.get_first_node_in_group("view")
 	if view_node != null and view_node.has_method("play_intro"):
 		view_node.call("play_intro")
 
@@ -271,6 +283,8 @@ func _connect() -> void:
 
 # Back to offline and try again shortly
 func _fail() -> void:
+	if _exiting or not is_inside_tree():
+		return
 	_connected = false
 	_connect_left = -1.0
 	if offline_fallback and not _ever_connected:
@@ -286,7 +300,7 @@ func _fail() -> void:
 # No server to talk to: become our own server. The Builder and the citizens run here, and nothing waits for requests
 # that would never be answered (every click on an object, a tree or a build site is a request while online_client).
 func _go_standalone() -> void:
-	if _standalone:
+	if _standalone or _exiting or not is_inside_tree():
 		return
 	_standalone = true
 	_retry_left = -1.0
@@ -399,12 +413,15 @@ func _on_lobby_joined(_name: String) -> void:
 		_awaiting_snapshot = not _snapshot_received
 		if _awaiting_snapshot:
 			_snapshot_left = SNAPSHOT_TIMEOUT
+			_snapshot_retry_left = 1.5
+			if Globals.world_sync != null:
+				(Globals.world_sync as WorldSync).request_snapshot()
 			_loading_stage("Receiving the world ...", 0.85)
 		else:
 			_finish_loading()
 
 
-func _on_host_changed(is_host: bool, _new_host_id: int) -> void:
+func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
 	if is_host:
@@ -418,6 +435,10 @@ func _on_host_changed(is_host: bool, _new_host_id: int) -> void:
 		if builder != null and not _snapshot_received and builder.citizens.is_empty():
 			builder.spawn_citizens(builder.starting_citizens)
 		_finish_loading() # nobody is going to send us a snapshot
+	elif _awaiting_snapshot and new_host_id >= 0:
+		GDSync.call_func_on(new_host_id, register_player, player_name, player_color)
+		if Globals.world_sync != null:
+			(Globals.world_sync as WorldSync).request_snapshot()
 
 
 func _on_peer_connected(peer_id: int) -> void:
@@ -453,6 +474,8 @@ func _loading_stage(text: String, progress: float) -> void:
 
 
 func _finish_loading() -> void:
+	if _exiting or not is_inside_tree():
+		return
 	_awaiting_snapshot = false
 	if loading_screen != null and loading_screen.is_showing():
 		loading_screen.finish()
@@ -463,7 +486,14 @@ func _finish_loading() -> void:
 
 
 func _finish_loading_after(seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
+	if _exiting or not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	await tree.create_timer(seconds).timeout
+	if _exiting or not is_inside_tree():
+		return
 	_finish_loading()
 
 
@@ -476,5 +506,6 @@ func _on_snapshot_received() -> void:
 
 # Cancel on the loading screen: leave the server and go back to the main menu (_exit_tree stops GD-Sync)
 func _on_loading_cancelled() -> void:
+	_exiting = true
 	get_tree().paused = false
 	get_tree().change_scene_to_file(MENU_SCENE)

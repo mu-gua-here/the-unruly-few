@@ -174,8 +174,8 @@ func _ready() -> void:
 		_cooldown = 1.0/refresh_rate
 		_last_owner = GDSync.get_gdsync_owner(self)
 		
-		GDSync.expose_func(_sync_received)
-		GDSync.expose_func(_pause_interpolation_remote)
+		GDSync.expose_func(_sync_received, ENUMS.EXPOSE_PERMISSION.HOST)
+		GDSync.expose_func(_pause_interpolation_remote, ENUMS.EXPOSE_PERMISSION.HOST)
 		GDSync.host_changed.connect(_host_changed)
 		GDSync.client_joined.connect(_client_joined)
 		GDSync.client_left.connect(_client_left)

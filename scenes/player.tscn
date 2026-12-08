@@ -59,6 +59,7 @@ size_flags_horizontal = 4
 size_flags_vertical = 4
 
 [node name="GrabHint" type="PanelContainer" parent="GrabHUD/CenterContainer" unique_id=1025286653]
+visible = false
 layout_mode = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_qhqgy")
@@ -69,6 +70,5 @@ theme_override_colors/font_color = Color(1, 0.97, 0.88, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_fonts/font = ExtResource("3_lilita")
-text = "[E] Grab"
 horizontal_alignment = 1
 vertical_alignment = 1

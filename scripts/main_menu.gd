@@ -57,6 +57,7 @@ func _start(offline: bool) -> void:
 	PolicyEngine.reset_for_new_game()
 	ZoneMap.load_custom_defs([])
 	_loading_scene = true
+	$Center.visible = false
 	_loading.begin("Loading the world ...", 0.0)
 	_loading.show_cancel(false) # the scene load can't be taken back; Network shows Cancel once it is connecting
 	ResourceLoader.load_threaded_request(GAME_SCENE)
@@ -78,5 +79,6 @@ func _process(_delta: float) -> void:
 			set_process(false)
 			_loading_scene = false
 			Globals.came_from_menu = false
+			$Center.visible = true
 			_loading.finish()
 			_error.text = "Could not load the game."

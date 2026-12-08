@@ -15,7 +15,7 @@ Major things that have yet to be added to the game
 
 ### MID PRIORITY
 
-1. Gather some wind, ocean ambient tracks that play based on proximity to ocean, land etc
+1.
 
 ### LOW PRIORITY
 
@@ -27,8 +27,7 @@ Major unexpected errors when completing certain tasks
 
 ### HIGH PRIORITY
 
-1. Other players' avatars and the citizens never reach joining clients after the GD-Sync migration: `Network/Spawner` and `Network/CitizenSpawner` (NodeInstantiators) have no scene or target set and nothing calls `instantiate_node()`; `Network._add_avatar`, `Builder.spawn_citizens` and `Builder.try_birth` still just `add_child()` locally (the old MultiplayerSpawner way). Also `NetPlayer` takes its owner from its node name (peer id), but NodeInstantiator names nodes with a random id
-2. The host is a player now but is not represented: `NetPlayer` never reports the host's own position, so clients can't see the host, and on the host its own avatar sits at the world origin (`_process` returns early so it is never hidden)
+1.
 
 ### MID PRIORITY
 
@@ -48,8 +47,7 @@ Structural problems that prevent dev from adding new features
 
 ### MID PRIORITY
 
-1. Clean up leftovers from the old Godot multiplayer / dedicated server design: comments mentioning MultiplayerSpawner / MultiplayerSynchronizer / "dedicated server" (builder.gd spawn_citizens + try_birth, citizen.gd header, network.gd docs), unused `SceneReplicationConfig` sub-resources in citizen.tscn and net_player.tscn, `[dotnet] project/assembly_name` still "Birth of Civilisation", itch uploader URL (`the-unruly-few`) vs the itch page name used elsewhere
-2. Check the pause menu tutorial cards: card 2 still describes Z zone painting and brushes 1-7, but the hotbar owns the number keys now
+1.
 
 ### LOW PRIORITY
 
@@ -81,8 +79,7 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### MID PRIORITY
 
-1. Policy awareness polish: marker over citizens who haven't heard the latest rules, an "Informed" column in the Data Hub, citizens visibly read the board when they arrive
-2. Tune the assembly: EMERGENCY only costs lost work for now (consider a happiness/approval cost), plus `NoticeBoard.hearing_radius` and the 90 s assembly length
+1. Tune the assembly: EMERGENCY only costs lost work for now (consider a happiness/approval cost), plus `NoticeBoard.hearing_radius` and the 90 s assembly length
 
 ### LOW PRIORITY
 

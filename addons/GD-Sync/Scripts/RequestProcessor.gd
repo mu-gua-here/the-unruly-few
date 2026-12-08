@@ -546,7 +546,7 @@ func flush_held_requests() -> void:
 		_dispatch_request(request)
 
 func _should_hold_request(request : Array) -> bool:
-	if !(_scene_swap_holding or _join_holding) or _is_scene_swap_handshake(request) or _is_lobby_data_received(request):
+	if !(_scene_swap_holding or _join_holding) or _is_scene_swap_handshake(request) or _is_lobby_data_received(request) or _is_host_changed_message(request):
 		return false
 	_held_requests.append(request)
 	return true
@@ -557,6 +557,13 @@ func _is_lobby_data_received(request : Array) -> bool:
 	if request.size() <= ENUMS.MESSAGE_DATA.TYPE or !(request[ENUMS.MESSAGE_DATA.TYPE] is int):
 		return false
 	return request[ENUMS.MESSAGE_DATA.TYPE] == ENUMS.MESSAGE_TYPE.LOBBY_DATA_RECEIVED
+
+func _is_host_changed_message(request : Array) -> bool:
+	if request[ENUMS.DATA.REQUEST_TYPE] != ENUMS.REQUEST_TYPE.MESSAGE:
+		return false
+	if request.size() <= ENUMS.MESSAGE_DATA.TYPE or !(request[ENUMS.MESSAGE_DATA.TYPE] is int):
+		return false
+	return request[ENUMS.MESSAGE_DATA.TYPE] == ENUMS.MESSAGE_TYPE.HOST_CHANGED
 
 func _is_scene_swap_handshake(request : Array) -> bool:
 	var request_type : int = request[ENUMS.DATA.REQUEST_TYPE]
@@ -847,6 +854,8 @@ func call_function(request : Array) -> void:
 			return
 	if !session_controller.object_is_exposed(object):
 		if !session_controller.is_caller_permitted(session_controller.get_function_permission(object, function_name)):
+			if OS.is_debug_build():
+				logger.write_error("Call function rejected by permission check. <"+id+"><"+function_name+"><caller="+str(caller_id)+"><host="+str(connection_controller.host)+">")
 			session_controller.end_incoming_request()
 			return
 	if !object.has_method(function_name):

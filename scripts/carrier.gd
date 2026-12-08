@@ -392,8 +392,15 @@ func _push_colliding_bodies() -> void:
 			continue
 
 		var normal := collision.get_normal()
-		# Deck contacts (we're standing on it) and ceilings are never shoves
-		if _is_deck_contact(collision) or normal.y < CEILING_NORMAL_Y:
+		# Deck contacts (we're standing on it) are never shoves; bumping a NetPlayer from below nudges them off
+		if _is_deck_contact(collision):
+			continue
+		if normal.y < CEILING_NORMAL_Y:
+			if collider is NetPlayer and collider.has_method("receive_push"):
+				var away := Vector3(collider.global_position.x - global_position.x, 0.0, collider.global_position.z - global_position.z)
+				if away.length_squared() < 0.001:
+					away = Vector3.FORWARD
+				collider.receive_push(away.normalized() * 5.0 + Vector3.UP * 2.0)
 			continue
 
 		var push_dir := -normal

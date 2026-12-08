@@ -13,8 +13,8 @@ extends Node3D
 @export var underwater_day_luminance: float = 0.75  # surface fog luminance that counts as "full daylight" for the overlay
 @export_range(0.0, 1.0) var underwater_min_light: float = 0.08  # overlay never goes darker than this (night)
 
-@onready var day_night_cycle: Node = $DayNightCycle
-@onready var view: Node3D = $View
+@onready var day_night_cycle: Node = get_node_or_null("DayNightCycle")
+@onready var view: Node3D = get_node_or_null("View")
 
 @onready var _underwater_overlay := get_node_or_null("View/Camera/UnderwaterOverlay") as MeshInstance3D
 

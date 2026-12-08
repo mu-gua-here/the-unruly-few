@@ -81,7 +81,8 @@ const REBIND_ROWS := [
 	["Zoom in (key)", &"zoom_in_hold"],
 	["Zoom out (key)", &"zoom_out_hold"],
 	["Drop carried item", &"drop"],
-	["Hold to drop all", &"grab"],
+	["Drop all carried items", &"drop_all_display"],
+	["Sleep in shelter", &"grab"],
 	["Sleep", &"sleep"],
 	["Build menu", &"build_toggle"],
 	["Build mode on / off (Esc also leaves)", &"quick_build"],
@@ -338,10 +339,8 @@ func _on_dim_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_back() # a click on the dimmed area outside the panel
 
-func _set_paused(on: bool) -> void:
-	if Globals.online_client or Globals.hosting_world:
-		return # the world runs on the server; pausing here would only stall the network
-	get_tree().paused = on
+func _set_paused(_on: bool) -> void:
+	pass # menus disable gameplay input without pausing player/world physics
 
 func _show_page(page: Control) -> void:
 	if _settings_page.visible and page != _settings_page:
@@ -608,7 +607,8 @@ func _build_keybinds_ui() -> void:
 	for row in REBIND_ROWS:
 		var label_text: String = row[0]
 		var action: StringName = row[1]
-		if not InputMap.has_action(action):
+		var is_drop_all_display := action == &"drop_all_display"
+		if not is_drop_all_display and not InputMap.has_action(action):
 			continue
 		var hbox := HBoxContainer.new()
 		hbox.add_theme_constant_override("separation", 12)
@@ -620,7 +620,10 @@ func _build_keybinds_ui() -> void:
 		btn.custom_minimum_size = Vector2(180, 0)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 19)
-		btn.pressed.connect(_start_rebind.bind(action))
+		if is_drop_all_display:
+			btn.disabled = true
+		else:
+			btn.pressed.connect(_start_rebind.bind(action))
 		hbox.add_child(lbl)
 		hbox.add_child(btn)
 		_keybinds_list.add_child(hbox)
@@ -630,7 +633,10 @@ func _build_keybinds_ui() -> void:
 func _refresh_keybinds_ui() -> void:
 	for action in _keybind_buttons:
 		var btn := _keybind_buttons[action] as Button
-		if _listening_action == action:
+		if action == &"drop_all_display":
+			var drop_txt := _key_texts(&"drop", false)
+			btn.text = "Hold %s" % (drop_txt if drop_txt != "" else "(unbound)")
+		elif _listening_action == action:
 			btn.text = "Press key..."
 		else:
 			var txt := _key_texts(action, false)
