@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/policy_clause_row.gd" id="1_row"]
+[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
 
 [node name="PolicyClauseRow" type="HBoxContainer"]
 theme_override_constants/separation = 8
@@ -49,7 +50,11 @@ placeholder_text = "(none)"
 
 [node name="RemoveButton" type="Button" parent="."]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(36, 0)
 layout_mode = 2
 tooltip_text = "Remove this condition"
+theme_override_constants/icon_max_width = 16
 theme_override_font_sizes/font_size = 20
-text = "X"
+icon = ExtResource("2_cancel_icon")
+icon_alignment = 1
+expand_icon = true

@@ -4,6 +4,9 @@
 [ext_resource type="Texture2D" path="res://sprites/pick_tiles_icon.svg" id="2_pick_icon"]
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_group_row.tscn" id="3_group"]
 [ext_resource type="PackedScene" path="res://scenes/ui/zone_clause_row.tscn" id="4_clause"]
+[ext_resource type="Texture2D" path="res://sprites/zone_add_icon.svg" id="5_add_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="6_erase_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_confirm_icon.svg" id="7_confirm_icon"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick"]
 bg_color = Color(0.91, 0.69, 0.294, 1)
@@ -62,15 +65,21 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/icon_max_width = 18
 theme_override_font_sizes/font_size = 20
 text = "New zone"
+icon = ExtResource("5_add_icon")
+expand_icon = true
 
 [node name="DeleteButton" type="Button" parent="Left/ListButtons"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/icon_max_width = 18
 theme_override_font_sizes/font_size = 20
 text = "Delete"
+icon = ExtResource("6_erase_icon")
+expand_icon = true
 
 [node name="RightScroll" type="ScrollContainer" parent="."]
 layout_mode = 2
@@ -148,8 +157,11 @@ expand_icon = true
 [node name="ClearButton" type="Button" parent="RightScroll/Form/TileButtons"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 20
 text = "Clear all tiles"
+icon = ExtResource("6_erase_icon")
+expand_icon = true
 
 [node name="HSeparator" type="HSeparator" parent="RightScroll/Form"]
 layout_mode = 2
@@ -173,8 +185,11 @@ theme_override_constants/separation = 14
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Checks every tile once now. By default only empty tiles are added; tick Override existing? to replace this zone's tiles and overwrite other zones."
+theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 20
 text = "Apply to the map"
+icon = ExtResource("7_confirm_icon")
+expand_icon = true
 
 [node name="OverrideExistingCheck" type="CheckBox" parent="RightScroll/Form/ConditionButtons"]
 unique_name_in_owner = true

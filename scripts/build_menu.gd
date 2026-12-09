@@ -281,37 +281,7 @@ func _make_building_card(structure: Structure, unlocked: bool, lib: MeshLibrary,
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var vp := SubViewport.new()
-		vp.own_world_3d = true
-		vp.transparent_bg = true
-		vp.handle_input_locally = false
-		vp.msaa_3d = Viewport.MSAA_4X
-		vp.size = Vector2i(512, 512)
-		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-		var env := WorldEnvironment.new()
-		var e := Environment.new()
-		e.background_mode = Environment.BG_COLOR
-		e.background_color = Color(0, 0, 0, 0)
-		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_color = Color(0.88, 0.9, 0.96, 1)
-		e.ambient_light_energy = 0.9
-		env.environment = e
-		vp.add_child(env)
-		var light := DirectionalLight3D.new()
-		light.rotation_degrees = Vector3(-45, 35, 0)
-		light.light_energy = 1.4
-		vp.add_child(light)
-		var mesh_node := MeshInstance3D.new()
-		var mesh := lib.get_item_mesh(item_id)
-		mesh_node.mesh = mesh
-		var aabb := mesh.get_aabb()
-		var center := aabb.position + aabb.size * 0.5
-		mesh_node.position = -center
-		vp.add_child(mesh_node)
-		var cam := Camera3D.new()
-		var radius := maxf(aabb.size.length() * 0.5, 0.5)
-		vp.add_child(cam)
-		cam.look_at_from_position(Vector3(radius * 1.6, radius * 1.1, radius * 1.9), Vector3.ZERO, Vector3.UP)
+		var vp := make_mesh_viewport(lib.get_item_mesh(item_id))
 		tex_rect.add_child(vp)
 		tex_rect.texture = vp.get_texture()
 		vbox.add_child(tex_rect)
@@ -337,6 +307,40 @@ func _make_building_card(structure: Structure, unlocked: bool, lib: MeshLibrary,
 	if not unlocked:
 		btn.modulate = Color(0.8, 0.8, 0.85, 0.85)
 	return btn
+
+
+## Creates an offscreen 3D SubViewport that renders `mesh` once with transparent background and 4x MSAA.
+static func make_mesh_viewport(mesh: Mesh, size_px: int = 512, distance_scale: float = 1.0) -> SubViewport:
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.handle_input_locally = false
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.size = Vector2i(size_px, size_px)
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0, 0, 0, 0)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.88, 0.9, 0.96, 1)
+	e.ambient_light_energy = 0.9
+	env.environment = e
+	vp.add_child(env)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-45, 35, 0)
+	light.light_energy = 1.4
+	vp.add_child(light)
+	var mesh_node := MeshInstance3D.new()
+	mesh_node.mesh = mesh
+	var aabb := mesh.get_aabb()
+	mesh_node.position = -(aabb.position + aabb.size * 0.5)
+	vp.add_child(mesh_node)
+	var cam := Camera3D.new()
+	var radius := maxf(aabb.size.length() * 0.5, 0.5)
+	vp.add_child(cam)
+	cam.look_at_from_position(Vector3(radius * 1.6, radius * 1.1, radius * 1.9) * distance_scale, Vector3.ZERO, Vector3.UP)
+	return vp
 
 
 func _sync_card_selection() -> void:

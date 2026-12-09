@@ -27,7 +27,9 @@ var build_target_id: String = NO_ID
 var _build_assigned := false # true while the crosshair / cursor is over the site being built (see _update_building_task)
 var demolish_target_id: String = NO_ID # structure / site being taken apart (delete mode, click and hold it)
 
-var spawn_point: Vector3
+const DEFAULT_SPAWN_POINT := Vector3(0.0, 7.0, 0.0)
+var spawn_point: Vector3 = DEFAULT_SPAWN_POINT
+var _has_spawn_point := false
 
 @export_category("Devmode")
 @export var DEV_SPEED := 10.0
@@ -49,12 +51,24 @@ var bounce_active := false
 @export var invuln_time: float = 0.5  # seconds of immunity after being hit
 var invuln_timer: float = 0.0
 
-# Knockback
-var knockback: Vector3 = Vector3.ZERO
-const KNOCKBACK_FRICTION = 6.0  # how fast knockback decays per second
+# Knockback / lunge are applied as one-time velocity impulses (decayed by Carrier friction)
+
+func _resolve_spawn_point() -> Vector3:
+	if _has_spawn_point and spawn_point.is_finite() and spawn_point != Vector3.ZERO and spawn_point.y > 0.5:
+		return spawn_point
+	if is_inside_tree() and global_position.is_finite() and global_position != Vector3.ZERO and global_position.y > 0.5:
+		return global_position
+	if builder != null and builder.has_method("ground_height_at"):
+		var ground_y: float = builder.ground_height_at(Vector3.ZERO)
+		if not is_nan(ground_y):
+			return Vector3(0.0, ground_y + 1.0, 0.0)
+	return DEFAULT_SPAWN_POINT
 
 func _ready():
+	if not global_position.is_finite() or global_position == Vector3.ZERO or global_position.y <= 0.5:
+		global_position = _resolve_spawn_point()
 	spawn_point = global_position
+	_has_spawn_point = true
 	add_to_group("player")
 	_add_avoidance_obstacle()
 	if view_node == null:
@@ -85,6 +99,9 @@ func _add_avoidance_obstacle() -> void:
 	add_child(_avoidance_obstacle)
 
 func _physics_process(delta: float) -> void:
+	if is_dead:
+		_tick_dead(delta)
+		return
 	var input_blocked := Globals.is_gameplay_input_blocked()
 	if input_blocked:
 		cancel_gameplay_input()
@@ -221,11 +238,6 @@ func _physics_process(delta: float) -> void:
 					velocity.y += temp_vel
 					bounce_active = true
 	
-	# Knockback from attackers, decaying over time
-	if knockback.length() > 0.01:
-		velocity += knockback
-		knockback = knockback.move_toward(Vector3.ZERO, KNOCKBACK_FRICTION * delta)
-	
 	if invuln_timer > 0.0:
 		invuln_timer -= delta
 	
@@ -292,7 +304,7 @@ const ATTACK_ACTION := &"attack"
 const ATTACK_REACH := 2.5 # flat metres
 const ATTACK_DAMAGE := 5.0 # same as a citizen's hit on you (Citizen.attack_damage)
 const ATTACK_KNOCKBACK := 5.0
-const ATTACK_LUNGE := 7.0
+const ATTACK_LUNGE := 6.0
 const ATTACK_COOLDOWN_MS := 500
 var _last_attack_ms := -ATTACK_COOLDOWN_MS
 
@@ -304,7 +316,7 @@ func _try_attack() -> void:
 		return
 	_last_attack_ms = now # a swing that misses still costs the cooldown
 	var forward := (Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else -global_transform.basis.z).normalized()
-	knockback += forward * ATTACK_LUNGE
+	velocity += forward * ATTACK_LUNGE
 	if is_on_floor():
 		velocity.y = maxf(velocity.y, 1.8)
 	var target_player := _nearest_attackable_player()
@@ -364,21 +376,52 @@ func take_damage(amount: float, source_position: Vector3 = global_position, knoc
 	# Push the player directly away from whatever hit them
 	var push_dir := global_position - source_position
 	push_dir = push_dir.normalized() if push_dir.length() > 0.01 else Vector3.FORWARD
-	knockback = push_dir * knockback_force
+	velocity += (push_dir * knockback_force).limit_length(MAX_IMPACT_SPEED)
 	health -= amount # may trigger _on_death() via the setter
+
+const DEATH_ANIM_DURATION := 0.9
+var _death_anim_t := 0.0
+
+func _tick_dead(delta: float) -> void:
+	_death_anim_t = minf(_death_anim_t + delta, DEATH_ANIM_DURATION)
+	var t := _death_anim_t / DEATH_ANIM_DURATION
+	var eased := 1.0 - pow(1.0 - t, 2.0)
+	rotation.x = lerpf(0.0, -PI / 2.0, eased)
+	if not Globals.dev_mode:
+		_apply_gravity(delta)
+	steer_horizontal(Vector3.ZERO, delta)
+	_before_slide()
+	move_and_slide()
+	_push_colliding_bodies()
 
 # Unlike citizens (who leave a body, see Citizen._on_death), an online player respawns. Offline, dying is game over.
 func _on_death() -> void:
-	if Globals.is_offline():
+	if not is_node_ready():
 		velocity = Vector3.ZERO
+		health = max_health
+		hunger = max_hunger
+		energy = max_energy
+		is_dead = false
+		return
+	if Globals.is_offline():
+		_stop_work()
+		is_resting = false
+		collapsed = false
+		_set_hover_outline(null)
+		_set_grab_hint("")
+		for prop in _held_props:
+			if is_instance_valid(prop):
+				(prop as ResourceProp).release(Vector3(velocity.x, 0.0, velocity.z))
+		_held_props.clear()
+		_death_anim_t = 0.0
 		Globals.trigger_game_over("You died")
 		return
-	position = spawn_point
+	global_position = _resolve_spawn_point()
 	velocity = Vector3.ZERO
-	knockback = Vector3.ZERO
 	health = max_health
 	hunger = max_hunger
 	energy = max_energy
+	invuln_timer = invuln_time
 	is_dead = false
 	
 ## Small items (fruit) can't be shoved around reliably, so E picks one up and stacks it overhead; keep pressing E to

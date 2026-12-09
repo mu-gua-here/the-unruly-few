@@ -13,13 +13,13 @@ const MAX_NAME_LENGTH := 16
 const MIN_NAME_LENGTH := 2
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot before showing the game anyway
-const MAX_LOBBY_PLAYERS := 16
+const MAX_LOBBY_PLAYERS := 4
 
 @export var lobby_name := "TheUnrulyFew"
 @export var retry_seconds := 5.0
 ## If the very first connection attempt fails, play on your own copy of the world instead of sitting idle.
 @export var offline_fallback := true
-@export var connect_timeout := 20.0 # seconds before an attempt that neither succeeds nor fails is given up
+@export var connect_timeout := 60.0 # seconds before an attempt that neither succeeds nor fails is given up (covers LB retries + top-3 UDP + TCP fallback)
 @export var net_player_scene: PackedScene
 ## Parent of all avatars. The GD-Sync Spawner NodeInstantiator targets here.
 @export var net_players: Node3D
@@ -82,6 +82,8 @@ func _process(delta: float) -> void:
 	if _connect_left >= 0.0:
 		_connect_left -= delta
 		if _connect_left < 0.0 and not _connected:
+			push_warning("Network: GD-Sync connection timed out after %.1fs" % connect_timeout)
+			_print_gdsync_log()
 			_fail()
 			return
 	if _connected:
@@ -273,6 +275,7 @@ func register_player(requested_name: String, requested_color: Color) -> void:
 
 func _connect() -> void:
 	_retry_left = -1.0
+	print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
 	GDSync.start_multiplayer()
 	_connect_left = connect_timeout
 	_awaiting_snapshot = false
@@ -376,20 +379,32 @@ func _remove_avatar(peer_id: int) -> void:
 # --- Connection signals ---
 
 func _on_gdsync_connected() -> void:
+	print("Network: GD-Sync connected (client_id=%d), joining lobby '%s'..." % [GDSync.get_client_id(), lobby_name])
 	_set_status("Joining lobby ...")
 	_loading_stage("Joining the world ...", 0.65)
 	GDSync.lobby_join(lobby_name)
 
 
 func _on_lobby_join_failed(_name: String, _error: int) -> void:
-	GDSync.lobby_create(lobby_name, "", true, MAX_LOBBY_PLAYERS)
+	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_IS_FULL:
+		push_warning("Network: lobby '%s' is full (max %d players)" % [_name, MAX_LOBBY_PLAYERS])
+		leave_to_menu("Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
+		return
+	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_DOES_NOT_EXIST:
+		print("Network: lobby_join('%s') failed (does not exist), creating lobby (max %d)..." % [_name, MAX_LOBBY_PLAYERS])
+		GDSync.lobby_create(lobby_name, "", true, MAX_LOBBY_PLAYERS)
+		return
+	push_warning("Network: lobby_join('%s') failed (error=%d)" % [_name, _error])
+	_fail.call_deferred()
 
 
 func _on_lobby_created(_name: String) -> void:
+	print("Network: lobby '%s' created, joining..." % _name)
 	GDSync.lobby_join(lobby_name)
 
 
 func _on_lobby_creation_failed(_name: String, _error: int) -> void:
+	push_warning("Network: GD-Sync lobby_creation_failed('%s', error=%d)" % [_name, _error])
 	_fail.call_deferred()
 
 
@@ -443,6 +458,9 @@ func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 
 func _on_peer_connected(peer_id: int) -> void:
 	if GDSync.is_host():
+		if GDSync.lobby_get_all_clients().size() > MAX_LOBBY_PLAYERS:
+			GDSync.kick_player(peer_id, "Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
+			return
 		_add_avatar(peer_id)
 
 
@@ -452,11 +470,51 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _on_connection_failed(_error: int = 0) -> void:
+	var reason := "unknown"
+	match _error:
+		ENUMS.CONNECTION_FAILED.INVALID_PUBLIC_KEY:
+			reason = "INVALID_PUBLIC_KEY"
+		ENUMS.CONNECTION_FAILED.TIMEOUT:
+			reason = "TIMEOUT"
+		ENUMS.CONNECTION_FAILED.LOCAL_PORT_ERROR:
+			reason = "LOCAL_PORT_ERROR"
+	push_warning("Network: GD-Sync connection_failed (error=%d: %s)" % [_error, reason])
+	_print_gdsync_log()
 	_fail.call_deferred()
 
 
 func _on_server_disconnected() -> void:
+	push_warning("Network: GD-Sync disconnected from server")
 	_fail.call_deferred()
+
+
+# GD-Sync never prints its own errors: it only writes them to user://GD-Sync/Logs (debug builds only, flushed about once a second).
+# After a failed connection, echo the tail of the newest log so the Output panel says why.
+func _print_gdsync_log() -> void:
+	await get_tree().create_timer(2.5).timeout
+	var dir := "user://GD-Sync/Logs"
+	var newest := ""
+	var newest_time := 0
+	for file_name in DirAccess.get_files_at(dir):
+		var modified := FileAccess.get_modified_time(dir + "/" + file_name)
+		if modified >= newest_time:
+			newest_time = modified
+			newest = file_name
+	if newest.is_empty():
+		print("Network: no GD-Sync log found in ", ProjectSettings.globalize_path(dir))
+		return
+	var path := dir + "/" + newest
+	var lines := FileAccess.get_file_as_string(path).split("\n")
+	var tail := lines.slice(maxi(0, lines.size() - 25))
+	print("Network: tail of GD-Sync log ", ProjectSettings.globalize_path(path))
+	for line in tail:
+		print("    ", line)
+	var err_lines: Array[String] = []
+	for line in tail:
+		if "[ERROR]" in line:
+			err_lines.append(line)
+	if not err_lines.is_empty():
+		push_warning("Network: GD-Sync log errors:\n" + "\n".join(err_lines.slice(maxi(0, err_lines.size() - 5))))
 
 
 # --- Loading screen ---
@@ -507,5 +565,15 @@ func _on_snapshot_received() -> void:
 # Cancel on the loading screen: leave the server and go back to the main menu (_exit_tree stops GD-Sync)
 func _on_loading_cancelled() -> void:
 	_exiting = true
+	get_tree().paused = false
+	get_tree().change_scene_to_file(MENU_SCENE)
+
+
+## Leaves the server and returns to the main menu, which shows `notice` (WorldSync uses this when the host misbehaves)
+func leave_to_menu(notice: String) -> void:
+	if _exiting or not is_inside_tree():
+		return
+	_exiting = true
+	Globals.menu_notice = notice
 	get_tree().paused = false
 	get_tree().change_scene_to_file(MENU_SCENE)

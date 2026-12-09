@@ -51,7 +51,7 @@ const PRESETS := {
 	Quality.ULTRA: {
 		"shadows": true, "scale": 1.0, "shadow_mode": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, "lod": 1.0,
 		"fog_scale": 1.0, "fog_density": 0.0, "msaa": Viewport.MSAA_2X, "atlas": 4096,
-		"soft": RenderingServer.SHADOW_QUALITY_SOFT_HIGH, "fancy": true, "glow": true, "clouds": true,
+		"soft": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "fancy": true, "glow": true, "clouds": true,
 	},
 }
 

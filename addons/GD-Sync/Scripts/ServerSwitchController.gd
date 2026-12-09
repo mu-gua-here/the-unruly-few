@@ -149,7 +149,7 @@ func _timed_out(error : int) -> void:
 
 
 func _should_web_tunnel() -> bool:
-	return connection_controller.is_web_export
+	return connection_controller.is_web_export or connection_controller.client is WebSocketPeer
 
 
 func connection_secured() -> bool:

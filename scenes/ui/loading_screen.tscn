@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://scripts/loading_screen.gd" id="1_loading"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 [ext_resource type="Shader" path="res://shaders/menu_blur.gdshader" id="3_blur_shader"]
+[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="4_cancel_icon"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_loading_blur"]
 shader = ExtResource("3_blur_shader")
@@ -96,4 +97,7 @@ autowrap_mode = 3
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
+theme_override_constants/icon_max_width = 18
 text = "Cancel"
+icon = ExtResource("4_cancel_icon")
+expand_icon = true

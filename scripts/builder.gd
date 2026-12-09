@@ -133,6 +133,7 @@ var placed_structures: Dictionary = {}
 var _cell_ids: Dictionary = {} # Vector3i -> id, for every placed structure
 
 var buildings: Dictionary = {} # id (String) -> BuildingInstance, for placed HOUSE/SHOP/WORKPLACE structures
+var _structure_obstacles: Dictionary = {} # id (String) -> NavigationObstacle3D, runtime avoidance for placed structures
 
 var construction_sites: Dictionary = {} # id (String) -> ConstructionSite, for structures still being built
 var _site_cells: Dictionary = {} # Vector3i -> site id
@@ -200,6 +201,7 @@ const DELETE_MODE_HINT := "DEMOLISH MODE - click and hold a building to take it 
 const NO_ID := ""
 const BUILD_RANGE_CELLS := 5 # how many grid cells from the player a structure may be placed
 const MAX_PLANTED_OBJECTS := 5000 # hard cap on free-standing planted objects (trees) to prevent unbounded growth
+const MAX_PLACED_STRUCTURES := 6000 # hard cap on grid structures + construction sites (trees not counted); clients enforce the same cap on replicated builds
 const MAX_BUILD_COORD := 10000.0
 const PICK_RADIUS := 5.0 # how far (flat) a mouse pick may land from a structure/site and still select it
 const PICK_RAY_LENGTH := 500.0 # must reach well past the camera's furthest zoom, or clicks on anything far from the camera miss
@@ -984,6 +986,17 @@ func _register_structure(structure_index: int, cell: Vector3i, rotation_y: float
 		instance.structure_index = structure_index
 		buildings[id] = instance
 
+	if not structure.gatherable and not _structure_obstacles.has(id):
+		var obstacle := NavigationObstacle3D.new()
+		obstacle.radius = 2.3
+		obstacle.height = 3.0
+		obstacle.use_3d_avoidance = false
+		obstacle.avoidance_layers = 2
+		obstacle.avoidance_enabled = true
+		add_child(obstacle)
+		obstacle.global_position = cell_to_world(cell)
+		_structure_obstacles[id] = obstacle
+
 	return id
 
 # Sets the structure's MeshLibrary item into `cell` and registers it. NO_ID if its item is missing.
@@ -1210,6 +1223,11 @@ func remove_structure_instance(id: String) -> void:
 	_cell_ids.erase(cell)
 	_vacate_building(id)
 	buildings.erase(id)
+	if _structure_obstacles.has(id):
+		var obstacle: NavigationObstacle3D = _structure_obstacles[id]
+		if is_instance_valid(obstacle):
+			obstacle.queue_free()
+		_structure_obstacles.erase(id)
 
 func get_structure_index(id: String) -> int:
 	if not placed_structures.has(id):
@@ -1869,6 +1887,11 @@ func can_plant_more() -> bool:
 	return _object_ids.size() < MAX_PLANTED_OBJECTS
 
 
+## Same idea for grid structures and construction sites: checked by the host in perform_build and by clients on replicated place / site_start.
+func can_place_more() -> bool:
+	return placed_structures.size() - _object_ids.size() + construction_sites.size() < MAX_PLACED_STRUCTURES
+
+
 # The actual placing. Runs on the server (or offline). Checks everything again, because online the request
 # came from a client.
 func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, world_position: Vector3) -> void:
@@ -1889,7 +1912,7 @@ func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, worl
 		_plant_object(structure, world_position, planted_name, yaw)
 		_net("plant", [structure_index, world_position, yaw, planted_name])
 		return
-	if _cell_ids.has(cell) or _site_cells.has(cell) or zones.blocks_building(cell) or _object_in_cell(cell) or not _is_land_cell(cell) or _tile_meets_requirements(structure, world_position) != "":
+	if not can_place_more() or _cell_ids.has(cell) or _site_cells.has(cell) or zones.blocks_building(cell) or _object_in_cell(cell) or not _is_land_cell(cell) or _tile_meets_requirements(structure, world_position) != "":
 		return
 	if structure_index >= _item_ids.size() or _item_ids[structure_index] == GridMap.INVALID_CELL_ITEM:
 		return
@@ -2325,6 +2348,9 @@ func _too_close_to_citizen(pos: Vector3) -> bool:
 ## A random spot on land within CITIZEN_SPAWN_RADIUS of the player's spawn point (the spawn point itself if none is found).
 func _citizen_spawn_position() -> Vector3:
 	var origin: Vector3 = Globals.player.get("spawn_point") if Globals.player != null else Globals.get_player_position()
+	if not origin.is_finite() or origin == Vector3.ZERO:
+		var fallback_pos := Globals.get_player_position()
+		origin = fallback_pos if (fallback_pos.is_finite() and fallback_pos != Vector3.ZERO) else Vector3(0.0, 7.0, 0.0)
 	for i in CITIZEN_SPAWN_TRIES:
 		var offset := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * CITIZEN_SPAWN_RADIUS
 		var pos := origin + Vector3(offset.x, 0.0, offset.y)

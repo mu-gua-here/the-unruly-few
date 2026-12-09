@@ -64,6 +64,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="117_loading_screen"]
 [ext_resource type="PackedScene" path="res://scenes/ui/build_menu.tscn" id="118_build_menu"]
 [ext_resource type="Texture2D" uid="uid://p08tog3pedtn" path="res://sprites/hut_icon.svg" id="119_hut_icon"]
+[ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="119_menu_blur"]
 
 [sub_resource type="Resource" id="Resource_nvyfr"]
 script = ExtResource("2_54v6r")
@@ -334,6 +335,109 @@ font_color = Color(0.8, 0.9, 1, 1)
 shadow_size = 5
 shadow_color = Color(0, 0, 0, 0.6)
 shadow_offset = Vector2(2, 2)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_gameover_blur"]
+shader = ExtResource("119_menu_blur")
+shader_parameter/blur_lod = 0.0
+shader_parameter/tint = Color(0.08, 0.08, 0.1, 1)
+shader_parameter/tint_strength = 0.45
+shader_parameter/vignette_strength = 0.35
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_panel"]
+content_margin_left = 28.0
+content_margin_top = 18.0
+content_margin_right = 28.0
+content_margin_bottom = 18.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_stat_chip"]
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_primary_normal"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_primary_pressed"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.08, 0.08, 0.1, 0.85)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.45)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_primary_hover"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.1, 0.1, 0.13, 0.78)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.55)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_secondary_normal"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_secondary_pressed"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.08, 0.08, 0.1, 0.85)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.45)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_secondary_hover"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.1, 0.1, 0.13, 0.78)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.55)
 
 [sub_resource type="LabelSettings" id="LabelSettings_hint"]
 font = ExtResource("16_vlub6")
@@ -2318,53 +2422,191 @@ horizontal_alignment = 2
 script = ExtResource("103_time_control")
 speed_label = NodePath("../PlayerHUD/SpeedLabel")
 
-[node name="GameOver" type="CanvasLayer" parent="." unique_id=1492971480 node_paths=PackedStringArray("title_label", "reason_label", "restart_button", "quit_button")]
+[node name="GameOver" type="CanvasLayer" parent="." unique_id=1492971480 node_paths=PackedStringArray("title_label", "reason_label", "restart_button", "quit_button", "dim_rect", "top_panel", "bottom_panel", "eyebrow_label", "days_value_label", "citizens_value_label", "discoveries_value_label")]
 layer = 30
 script = ExtResource("103_game_over")
-title_label = NodePath("Center/VBox/Title")
-reason_label = NodePath("Center/VBox/Reason")
-restart_button = NodePath("Center/VBox/Restart")
-quit_button = NodePath("Center/VBox/Quit")
+title_label = NodePath("TopBar/VBox/Title")
+reason_label = NodePath("TopBar/VBox/Reason")
+restart_button = NodePath("BottomBar/Buttons/Restart")
+quit_button = NodePath("BottomBar/Buttons/Quit")
+dim_rect = NodePath("Dim")
+top_panel = NodePath("TopBar")
+bottom_panel = NodePath("BottomBar")
+eyebrow_label = NodePath("TopBar/VBox/Eyebrow")
+days_value_label = NodePath("BottomBar/StatsRow/DaysChip/VBox/Value")
+citizens_value_label = NodePath("BottomBar/StatsRow/CitizensChip/VBox/Value")
+discoveries_value_label = NodePath("BottomBar/StatsRow/DiscoveriesChip/VBox/Value")
 
 [node name="Dim" type="ColorRect" parent="GameOver" unique_id=270962869]
+material = SubResource("ShaderMaterial_gameover_blur")
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0, 0, 0, 0.8)
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
 
-[node name="Center" type="CenterContainer" parent="GameOver" unique_id=667970857]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
+[node name="TopBar" type="PanelContainer" parent="GameOver" unique_id=1492971490]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -240.0
+offset_top = 36.0
+offset_right = 240.0
+offset_bottom = 176.0
 grow_horizontal = 2
-grow_vertical = 2
+mouse_filter = 2
 theme = ExtResource("34_dgi5k")
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_panel")
 
-[node name="VBox" type="VBoxContainer" parent="GameOver/Center" unique_id=535087865]
+[node name="VBox" type="VBoxContainer" parent="GameOver/TopBar" unique_id=535087865]
 layout_mode = 2
-theme_override_constants/separation = 16
+mouse_filter = 2
+theme_override_constants/separation = 6
 
-[node name="Title" type="Label" parent="GameOver/Center/VBox" unique_id=259189781]
+[node name="Eyebrow" type="Label" parent="GameOver/TopBar/VBox" unique_id=1492971491]
 layout_mode = 2
-theme_override_font_sizes/font_size = 64
+theme_override_colors/font_color = Color(1, 1, 1, 0.65)
+theme_override_font_sizes/font_size = 13
+text = "YOUR JOURNEY HAS ENDED"
+horizontal_alignment = 1
+
+[node name="Title" type="Label" parent="GameOver/TopBar/VBox" unique_id=259189781]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.92, 0.95, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_constants/shadow_offset_x = 0
+theme_override_constants/shadow_offset_y = 3
+theme_override_font_sizes/font_size = 46
 text = "GAME OVER"
 horizontal_alignment = 1
 
-[node name="Reason" type="Label" parent="GameOver/Center/VBox" unique_id=478420186]
+[node name="Reason" type="Label" parent="GameOver/TopBar/VBox" unique_id=478420186]
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.92, 0.92, 0.95, 0.85)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="BottomBar" type="VBoxContainer" parent="GameOver" unique_id=667970857]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -188.0
+offset_right = 260.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme = ExtResource("34_dgi5k")
+theme_override_constants/separation = 12
+
+[node name="StatsRow" type="HBoxContainer" parent="GameOver/BottomBar" unique_id=1492971493]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="DaysChip" type="PanelContainer" parent="GameOver/BottomBar/StatsRow" unique_id=1492971494]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_stat_chip")
+
+[node name="VBox" type="VBoxContainer" parent="GameOver/BottomBar/StatsRow/DaysChip" unique_id=1492971495]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Value" type="Label" parent="GameOver/BottomBar/StatsRow/DaysChip/VBox" unique_id=1492971496]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
 horizontal_alignment = 1
 
-[node name="Restart" type="Button" parent="GameOver/Center/VBox" unique_id=917349835]
+[node name="Label" type="Label" parent="GameOver/BottomBar/StatsRow/DaysChip/VBox" unique_id=1492971497]
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+theme_override_font_sizes/font_size = 12
+text = "DAYS SURVIVED"
+horizontal_alignment = 1
+
+[node name="CitizensChip" type="PanelContainer" parent="GameOver/BottomBar/StatsRow" unique_id=1492971498]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_stat_chip")
+
+[node name="VBox" type="VBoxContainer" parent="GameOver/BottomBar/StatsRow/CitizensChip" unique_id=1492971499]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Value" type="Label" parent="GameOver/BottomBar/StatsRow/CitizensChip/VBox" unique_id=1492971500]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+
+[node name="Label" type="Label" parent="GameOver/BottomBar/StatsRow/CitizensChip/VBox" unique_id=1492971501]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+theme_override_font_sizes/font_size = 12
+text = "CITIZENS"
+horizontal_alignment = 1
+
+[node name="DiscoveriesChip" type="PanelContainer" parent="GameOver/BottomBar/StatsRow" unique_id=1492971502]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_stat_chip")
+
+[node name="VBox" type="VBoxContainer" parent="GameOver/BottomBar/StatsRow/DiscoveriesChip" unique_id=1492971503]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Value" type="Label" parent="GameOver/BottomBar/StatsRow/DiscoveriesChip/VBox" unique_id=1492971504]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+
+[node name="Label" type="Label" parent="GameOver/BottomBar/StatsRow/DiscoveriesChip/VBox" unique_id=1492971505]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+theme_override_font_sizes/font_size = 12
+text = "DISCOVERIES"
+horizontal_alignment = 1
+
+[node name="Buttons" type="HBoxContainer" parent="GameOver/BottomBar" unique_id=1492971507]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Restart" type="Button" parent="GameOver/BottomBar/Buttons" unique_id=917349835]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.95, 0.98, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_gameover_btn_primary_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_gameover_btn_primary_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_gameover_btn_primary_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_gameover_btn_primary_hover")
 text = "Start a new civilisation"
 
-[node name="Quit" type="Button" parent="GameOver/Center/VBox" unique_id=1367083477]
+[node name="Quit" type="Button" parent="GameOver/BottomBar/Buttons" unique_id=1367083477]
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.88, 0.88, 0.92, 0.9)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_gameover_btn_secondary_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_gameover_btn_secondary_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_gameover_btn_secondary_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_gameover_btn_secondary_hover")
 text = "Quit to menu"
 
 [node name="SleepOverlay" type="CanvasLayer" parent="." unique_id=1066679907 node_paths=PackedStringArray("black", "label")]

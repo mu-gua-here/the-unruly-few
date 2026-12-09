@@ -3,6 +3,9 @@
 [ext_resource type="Script" path="res://scripts/build_menu.gd" id="1_build_menu"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/zone_policy_tab.tscn" id="3_zone_tab"]
+[ext_resource type="Texture2D" path="res://sprites/zone_confirm_icon.svg" id="4_confirm_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="5_cancel_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="6_erase_icon"]
 
 [sub_resource type="World3D" id="World3D_preview"]
 
@@ -71,8 +74,11 @@ size_flags_horizontal = 3
 [node name="CloseButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Header"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 22
 text = "Close"
+icon = ExtResource("5_cancel_icon")
+expand_icon = true
 
 [node name="Subtitle" type="Label" parent="Layer/Center/Panel/Margin/Root"]
 unique_name_in_owner = true
@@ -242,15 +248,21 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
+theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 22
 text = "Place structure"
+icon = ExtResource("4_confirm_icon")
+expand_icon = true
 
 [node name="DemolishButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(200, 0)
 layout_mode = 2
+theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 22
 text = "Demolish mode"
+icon = ExtResource("6_erase_icon")
+expand_icon = true
 
 [node name="Zones" parent="Layer/Center/Panel/Margin/Root/Tabs" instance=ExtResource("3_zone_tab")]
 unique_name_in_owner = true

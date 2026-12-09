@@ -428,6 +428,12 @@ func _physics_process(delta):
 				_wanted_velocity = desired_velocity
 	else:
 		_wanted_velocity = Vector3.ZERO
+	if (is_going_to_position or is_going_to_zone) and not _near_navmesh and not _perched and not collapsed and not swimming:
+		var recovery_dir := Vector3(_nav_closest.x - global_position.x, 0.0, _nav_closest.z - global_position.z) if _nav_closest_ok else Vector3.ZERO
+		if recovery_dir.length() <= 0.25 and is_going_to_position:
+			recovery_dir = Vector3(_go_target.x - global_position.x, 0.0, _go_target.z - global_position.z)
+		if recovery_dir.length() > 0.1:
+			_wanted_velocity = recovery_dir.normalized() * actual_speed
 	
 	# Walk off raised surfaces toward the navmesh; do not jump while perched.
 	if _perched and not is_resting and not _is_at_stump_target():
@@ -1438,6 +1444,14 @@ func _is_blocked_by_pile() -> bool:
 			return true
 	return false
 
+func _is_blocked_by_structure() -> bool:
+	if builder == null or builder.world == null:
+		return false
+	for i in get_slide_collision_count():
+		if get_slide_collision(i).get_collider() == builder.world:
+			return true
+	return false
+
 func _try_unstick_jump(wanted: Vector3, delta: float) -> void:
 	_stuck_cooldown = maxf(_stuck_cooldown - delta, 0.0)
 	var want := Vector2(wanted.x, wanted.z).length()
@@ -1464,8 +1478,8 @@ func _try_unstick_jump(wanted: Vector3, delta: float) -> void:
 		return
 	if not is_on_floor() or _stuck_cooldown > 0.0:
 		return
-	# Repeated failed jumps or running into a stacked logpile: steer sideways around it instead of hopping in place
-	if _stuck_fail_count >= 1 or _is_blocked_by_pile():
+	# Repeated failed jumps or running into a stacked logpile or placed structure: steer sideways around it instead of hopping in place
+	if _stuck_fail_count >= 1 or _is_blocked_by_pile() or _is_blocked_by_structure():
 		_unstick_detour_time = UNSTICK_DETOUR_TIME
 		_unstick_detour_sign = -_unstick_detour_sign
 		_stuck_cooldown = STUCK_JUMP_COOLDOWN
@@ -1570,6 +1584,7 @@ func _tick_off_navmesh(delta: float, in_fluid: bool) -> void:
 		back = off_dir.normalized() * actual_speed * 0.8
 	_wanted_velocity = back
 	steer_horizontal(back, delta)
+	_update_going_to_position(delta)
 	_update_stranded(delta)
 	_hand_eat_tick(delta)
 	is_active = false
@@ -1586,13 +1601,19 @@ func _tick_off_navmesh(delta: float, in_fluid: bool) -> void:
 ## Can this citizen walk to `pos` on the current navmesh? Used to refuse an assignment up front instead of letting the
 ## citizen wander off and give up (the Policy Engine reports the refusal to the player).
 func can_reach(pos: Vector3) -> bool:
-	if _off_navmesh and not _nav_back_ok:
+	var swimming := is_in_fluid() and not is_on_floor()
+	if _off_navmesh and not _nav_back_ok and not swimming:
 		return false # (one that can still get back onto the navmesh accepts the order and hops back first)
 	var map_rid:RID = nav_agent.get_navigation_map()
 	if not _navigation_ready():
 		return true # map not synced yet: can't tell, don't refuse
+	var start := global_position
+	if not _near_navmesh or _off_navmesh or _perched or swimming:
+		start = NavigationServer3D.map_get_closest_point(map_rid, global_position)
+		if not swimming and start.distance_to(global_position) > NAV_BACK_MAX_DISTANCE:
+			return false
 	var goal := NavigationServer3D.map_get_closest_point(map_rid, pos)
-	var path := NavigationServer3D.map_get_path(map_rid, global_position, goal, true)
+	var path := NavigationServer3D.map_get_path(map_rid, start, goal, true)
 	if path.is_empty():
 		return false
 	return path[path.size() - 1].distance_to(goal) < 1.0
@@ -1806,8 +1827,18 @@ func start_go_to_position(pos: Vector3) -> bool:
 	push_target = null
 	is_hauling = false
 	is_going_to_zone = false
+	is_wandering = false
+	if is_in_hut:
+		_leave_hut()
 	if is_resting or is_heading_to_rest:
 		_stop_resting(0.0)
+	_nav_cooldown_until_ms = 0
+	_unreachable_general = 0.0
+	_unstick_detour_time = 0.0
+	_stuck_fail_count = 0
+	_stuck_cooldown = 0.0
+	_stuck_sample_time = 0.0
+	_stranded_time = 0.0
 	_go_target = NavigationServer3D.map_get_closest_point(nav_agent.get_navigation_map(), pos)
 	_go_elapsed = 0.0
 	is_going_to_position = true
@@ -1821,8 +1852,10 @@ func _update_going_to_position(delta: float) -> void:
 	if is_gathering or is_building or is_pushing or is_eating or is_heading_to_rest or is_resting:
 		is_going_to_position = false # something else took over
 		return
+	if not _has_nav_target and _near_navmesh and not _off_navmesh and _navigation_ready() and Time.get_ticks_msec() >= _nav_cooldown_until_ms:
+		set_new_destination(_go_target)
 	var arrived: bool = Builder.flat_distance(global_position, _go_target) <= GO_TO_REACH \
-			or (_go_elapsed > 0.5 and _navigation_ready() and nav_agent.is_navigation_finished()) # (not on the first frames: the path may not exist yet)
+			or (_go_elapsed > 0.5 and _near_navmesh and not _off_navmesh and not _perched and _has_nav_target and _navigation_ready() and nav_agent.is_navigation_finished()) # (not on the first frames: the path may not exist yet)
 	if arrived or _go_elapsed > GO_TO_TIMEOUT:
 		is_going_to_position = false
 		_has_nav_target = false
@@ -2199,6 +2232,8 @@ var _corpse_wet_time := 0.0
 const CORPSE_SLEEP_SPEED := 0.05 # m/s: slower than this on the ground counts as still
 const CORPSE_SLEEP_AFTER := 1.0 # seconds still before it stops simulating
 const CORPSE_WATER_DESPAWN := 8.0 # seconds in the water before the body is swept away (it sinks, then is gone)
+const DEATH_ANIM_DURATION := 0.9
+var _death_anim_t := 0.0
 
 func _on_death() -> void:
 	if is_puppet:
@@ -2226,10 +2261,10 @@ func _on_death() -> void:
 	add_to_group("corpse")
 	for other in get_tree().get_nodes_in_group("citizen"): # (this body just left the group, so it does not grieve for itself)
 		if other.has_method("witness_death") and Builder.flat_distance(other.global_position, global_position) <= DEATH_WITNESS_RADIUS:
-			other.witness_death()
+			other.witness_death(self)
 	nameplate.set_shown(false)
 	nav_agent.avoidance_enabled = false
-	rotation = Vector3(-PI / 2.0, rotation.y, 0.0) # flat on its back at once, collision shape included: it then drops the last half metre to the ground
+	_death_anim_t = 0.0
 	_corpse_asleep = false
 	var selector := get_tree().get_first_node_in_group("citizen_selector")
 	if selector != null and selector.has_method("on_citizen_gone"):
@@ -2245,6 +2280,12 @@ func _on_death() -> void:
 func _tick_corpse(delta: float) -> void:
 	if not is_corpse:
 		return
+	if _death_anim_t < DEATH_ANIM_DURATION:
+		_death_anim_t = minf(_death_anim_t + delta, DEATH_ANIM_DURATION)
+		var t := _death_anim_t / DEATH_ANIM_DURATION
+		var eased := 1.0 - pow(1.0 - t, 2.0)
+		rotation.x = lerpf(0.0, -PI / 2.0, eased)
+		rotation.z = 0.0
 	if _corpse_asleep:
 		_corpse_wake_timer -= delta
 		if _corpse_wake_timer > 0.0:
@@ -2263,7 +2304,7 @@ func _tick_corpse(delta: float) -> void:
 			return
 	else:
 		_corpse_wet_time = 0.0
-	if is_on_floor() and not is_in_fluid() and Vector2(velocity.x, velocity.z).length() < CORPSE_SLEEP_SPEED:
+	if _death_anim_t >= DEATH_ANIM_DURATION and is_on_floor() and not is_in_fluid() and Vector2(velocity.x, velocity.z).length() < CORPSE_SLEEP_SPEED:
 		_corpse_rest_time += delta
 		if _corpse_rest_time >= CORPSE_SLEEP_AFTER:
 			_corpse_rest_time = 0.0
@@ -2494,10 +2535,15 @@ const NO_SHELTER_BLAME := 10.0 # approval target drop for the same
 const APPROVAL_EASE := 0.1 # points per second: opinions lag behind moods by roughly a game day (1 day = 1200 s)
 const APPROVAL_FOLLOWS_MOOD := 0.6 # share of happiness's distance from neutral (50) that carries into approval
 const NO_FOOD_BLAME := 15.0 # approval target drop while hungry with nothing in the food stockpile
-const GRIEF_FADE := 0.05 # points per second (one death's shock lasts about five minutes)
-const DEATH_GRIEF := 15.0
-const MAX_GRIEF := 40.0
-const DEATH_WITNESS_RADIUS := 15.0 # flat metres within which a citizen who sees someone die grieves
+const GRIEF_FADE := 0.05 # points per second (scaled by mood_recovery)
+const DEATH_GRIEF := 45.0
+const MAX_GRIEF := 80.0
+const DEATH_WITNESS_RADIUS := 15.0 # flat metres within which a citizen who sees someone die or finds a body grieves
+const DEATH_RECOVERY_COEFF := 0.01 # witnessing a death drops happiness/approval/grief recovery to 1%
+const RECOVERY_HEAL_RATE := 0.0005 # how fast mood_recovery slowly returns toward 1.0 over time
+const SHOCK_NUMBING_DECAY := 0.7 # multiplier applied to shock_numbing on each shock witnessed
+const MIN_SHOCK_NUMBING := 0.2 # floor so repeated shocks still have some impact
+var _seen_corpses: Dictionary = {} # corpse instance id -> true, so each body triggers the discovery shock once per citizen
 var _mood_timer := randf() * MOOD_INTERVAL
 var _mood_elapsed := 0.0
 
@@ -2509,7 +2555,8 @@ func _update_mood(delta: float) -> void:
 	_mood_timer = MOOD_INTERVAL
 	var dt := _mood_elapsed
 	_mood_elapsed = 0.0
-	data.grief = move_toward(data.grief, 0.0, GRIEF_FADE * dt)
+	data.grief = move_toward(data.grief, 0.0, GRIEF_FADE * data.mood_recovery * dt)
+	data.mood_recovery = move_toward(data.mood_recovery, 1.0, RECOVERY_HEAL_RATE * dt)
 	_scan_neighbours()
 	var c := data.compassion
 	var happiness_target := MOOD_BASE \
@@ -2523,7 +2570,8 @@ func _update_mood(delta: float) -> void:
 		happiness_target += (_nb_happiness - 50.0) * EMPATHY_GAIN * c
 		happiness_target -= minf(_nb_suffering * SUFFERING_PENALTY * c, MAX_SUFFERING_PENALTY)
 	happiness_target = clampf(happiness_target, 0.0, 100.0)
-	data.happiness = move_toward(data.happiness, happiness_target, (HAPPINESS_FALL_EASE if happiness_target < data.happiness else HAPPINESS_EASE) * dt)
+	var happiness_rate := HAPPINESS_FALL_EASE if happiness_target < data.happiness else HAPPINESS_EASE * data.mood_recovery
+	data.happiness = move_toward(data.happiness, happiness_target, happiness_rate * dt)
 	# A need they cannot meet crashes their mood on the spot (and the leadership is blamed). Foraging / eating means it is being met.
 	var ceiling := 100.0
 	var blame := 0.0
@@ -2535,11 +2583,13 @@ func _update_mood(delta: float) -> void:
 			ceiling = minf(ceiling, UNMET_SLEEP_CEILING)
 			blame += NO_SHELTER_BLAME
 	data.happiness = minf(data.happiness, ceiling)
-	var approval_target := 50.0 + (data.happiness - 50.0) * APPROVAL_FOLLOWS_MOOD - blame
+	var approval_target := clampf(50.0 + (data.happiness - 50.0) * APPROVAL_FOLLOWS_MOOD - blame, 0.0, 100.0)
 	if _nb_count > 0:
 		approval_target += (_nb_approval - 50.0) * CONFORMITY
 		approval_target -= minf(_nb_suffering * SUFFERING_BLAME * c, MAX_SUFFERING_BLAME)
-	data.approval = move_toward(data.approval, clampf(approval_target, 0.0, 100.0), APPROVAL_EASE * dt)
+		approval_target = clampf(approval_target, 0.0, 100.0)
+	var approval_rate := APPROVAL_EASE if approval_target < data.approval else APPROVAL_EASE * data.mood_recovery
+	data.approval = move_toward(data.approval, approval_target, approval_rate * dt)
 	update_happiness_color()
 
 var _nb_count := 0
@@ -2570,12 +2620,33 @@ func _scan_neighbours() -> void:
 	if _nb_count > 0:
 		_nb_happiness = happiness_sum / _nb_count
 		_nb_approval = approval_sum / _nb_count
+	for node in get_tree().get_nodes_in_group("corpse"):
+		var body := node as Node3D
+		if body == null or body.is_queued_for_deletion():
+			continue
+		var corpse_id := body.get_instance_id()
+		if _seen_corpses.has(corpse_id):
+			continue
+		var off: Vector3 = body.global_position - global_position
+		if off.x * off.x + off.z * off.z <= DEATH_WITNESS_RADIUS * DEATH_WITNESS_RADIUS and absf(off.y) <= 4.0:
+			witness_death(body)
 
-## Somebody close by just died (see _on_death): the shock is bigger for the compassionate
-func witness_death() -> void:
+## Somebody close by just died or this citizen just found their body: immediate shock + lingering grief
+func witness_death(corpse: Node3D = null) -> void:
 	if is_puppet or data == null:
 		return
-	data.grief = minf(data.grief + DEATH_GRIEF * lerpf(0.3, 1.0, data.compassion), MAX_GRIEF)
+	if corpse != null:
+		var corpse_id := corpse.get_instance_id()
+		if _seen_corpses.has(corpse_id):
+			return
+		_seen_corpses[corpse_id] = true
+	var shock := DEATH_GRIEF * lerpf(0.5, 1.0, data.compassion) * data.shock_numbing
+	data.grief = minf(data.grief + shock, MAX_GRIEF)
+	data.happiness = maxf(data.happiness - shock, 0.0)
+	data.approval = maxf(data.approval - shock * 0.5, 0.0)
+	data.mood_recovery = minf(data.mood_recovery, DEATH_RECOVERY_COEFF)
+	data.shock_numbing = maxf(data.shock_numbing * SHOCK_NUMBING_DECAY, MIN_SHOCK_NUMBING)
+	update_happiness_color()
 
 ## Where an angry citizen heads: the nearest connected player's avatar online, or your own player when playing offline
 func _chase_target() -> Variant:
@@ -2657,9 +2728,10 @@ func hit_by_player(damage: float, from: Vector3, knockback: float) -> void:
 	away.y = 0.0
 	if away.length() > 0.01:
 		receive_push(away.normalized() * knockback)
-	data.happiness = maxf(data.happiness - ASSAULT_HAPPINESS_DROP, 0.0)
-	data.grief = minf(data.grief + ASSAULT_GRIEF, MAX_GRIEF)
-	data.approval = maxf(data.approval - ASSAULT_APPROVAL_HIT, 0.0)
+	data.happiness = maxf(data.happiness - ASSAULT_HAPPINESS_DROP * data.shock_numbing, 0.0)
+	data.grief = minf(data.grief + ASSAULT_GRIEF * data.shock_numbing, MAX_GRIEF)
+	data.approval = maxf(data.approval - ASSAULT_APPROVAL_HIT * data.shock_numbing, 0.0)
+	data.shock_numbing = maxf(data.shock_numbing * SHOCK_NUMBING_DECAY, MIN_SHOCK_NUMBING)
 	update_happiness_color()
 	_provoked_timer = PROVOKED_TIME
 	if not collapsed:

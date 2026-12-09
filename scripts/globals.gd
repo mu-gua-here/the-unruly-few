@@ -30,6 +30,8 @@ var menu_backdrop_time := 0.0
 ## world's simulation -- the Builder and every citizen's AI. Clients get their citizens as puppets replicated from the host.
 var hosting_world := false
 var online_client := false
+## One-off message the main menu shows (then clears), e.g. why the player was dropped from a server
+var menu_notice := ""
 var network: Node = null
 var world_sync: Node = null
 

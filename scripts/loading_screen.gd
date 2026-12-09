@@ -35,15 +35,30 @@ const TIPS := [
 @onready var _tip := %TipLabel as Label
 @onready var _cancel := %CancelButton as Button
 
+const HIDDEN_HUDS: PackedStringArray = [
+	"PlayerHUD",
+	"BuilderHUD",
+	"ShiftLockHUD",
+	"NetworkHUD",
+	"ResearchHUD",
+	"InventoryBar",
+	"MobileHUD",
+	"FpsLayer",
+	"CitizenSelector/UI",
+	"Player/GrabHUD",
+]
+
 var _showing := false
 var _target := 0.0
 var _tip_left := 0.0
 var _tip_index := 0
 var _fade: Tween
+var _hidden_huds: Array[CanvasLayer] = []
 
 
 func _ready() -> void:
 	add_to_group("gameplay_input_blocker")
+	add_to_group("loading_screen")
 	_cancel.pressed.connect(func(): cancelled.emit())
 	_tip_index = randi() % TIPS.size()
 	if _background != null:
@@ -84,6 +99,7 @@ func begin(message: String, progress := 0.0) -> void:
 	_target = clampf(progress, 0.0, 1.0)
 	_bar.value = _target
 	_tip_left = 0.0 # the first tip is picked on the next frame
+	_set_huds_hidden(true)
 	Globals.cancel_gameplay_input()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -108,7 +124,25 @@ func finish() -> void:
 	_showing = false
 	_target = 1.0
 	_bar.value = 1.0
+	_set_huds_hidden(false)
 	finished.emit()
 	_fade = create_tween()
 	_fade.tween_property(_root, "modulate:a", 0.0, FADE_SECONDS)
 	_fade.finished.connect(func(): visible = false)
+
+
+func _set_huds_hidden(hidden: bool) -> void:
+	if hidden:
+		var root := get_parent()
+		if root == null:
+			return
+		for node_path in HIDDEN_HUDS:
+			var hud := root.get_node_or_null(node_path) as CanvasLayer
+			if hud != null and hud.visible and not _hidden_huds.has(hud):
+				_hidden_huds.append(hud)
+				hud.visible = false
+	else:
+		for hud in _hidden_huds:
+			if is_instance_valid(hud):
+				hud.visible = true
+		_hidden_huds.clear()

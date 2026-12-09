@@ -25,6 +25,17 @@ const MAX_ZONE_REQUEST_CELLS := 256
 const ZONE_PAINT_REACH := 50.0
 ## Log size that first triggers compaction (see _compact_log). The log is never cut off at this size: a joining player must get every permanent change.
 const MAX_LOG_ENTRIES := 10000
+## Hard ceilings against a hostile host flooding a client. Both sit far above anything a legitimate world reaches (placed structures and trees are
+## capped by Builder, zones compact), so they only ever bite on abuse.
+const MAX_LOG_HARD := 100000 # client history memory
+const MAX_SNAPSHOT_EVENTS := 60000 # events one join may receive outside the normal event allowance
+const MAX_SNAPSHOT_BYTES := 32 * 1024 * 1024 # total size of one join's snapshot batches (a real world is a few MB at most)
+const MAX_BATCH_BYTES := 4 * 1024 * 1024 # largest single batch a client will process (a legit chunk is 20 small events, or one big zone list)
+const MAX_CLIENT_PROPS := 5000 # physics props (logs, fruit) a client will create from replicated events
+## Hostile-host detection (clients only): clear abuse earns strikes, enough of them and the client leaves the server (see _flag_host)
+const MAX_HOST_STRIKES := 3
+const STRIKE_DECAY_SEC := 30.0 # one strike is forgiven this often, so a rare legitimate burst never adds up to a kick
+const SNAPSHOT_TIMEOUT := 120.0 # a joining client leaves if the host has not finished the snapshot by then
 const MAX_REL_POS := 10.0
 const MAX_CLIENT_EVENTS_PER_SEC := 250.0
 const MAX_CLIENT_EVENT_BURST := 1500.0
@@ -65,6 +76,11 @@ var _client_evt_tokens := MAX_CLIENT_EVENT_BURST
 var _client_evt_last_msec := 0
 ## False until the host's snapshot has fully arrived. Snapshot batches are not charged against the client event allowance (a big world would exhaust it and drop permanent changes).
 var _snapshot_done := false
+var _snapshot_events := 0
+var _snapshot_bytes := 0
+var _host_strikes := 0
+var _strike_decay := 0.0
+var _snapshot_wait := -1.0 # seconds a joining client has waited for snapshot_complete (-1 = not waiting)
 
 
 func _ready() -> void:
@@ -75,8 +91,16 @@ func _ready() -> void:
 	GDSync.client_left.connect(func(_id: int): _refresh_peers.call_deferred())
 	GDSync.lobby_joined.connect(func(_n: String):
 		_snapshot_done = false
+		_snapshot_events = 0
+		_snapshot_bytes = 0
+		_host_strikes = 0
+		_snapshot_wait = 0.0
 		_refresh_peers.call_deferred())
-	GDSync.host_changed.connect(func(_h: bool, _id: int): _refresh_peers.call_deferred())
+	GDSync.host_changed.connect(func(is_host: bool, _id: int):
+		_host_strikes = 0 # a new host starts with a clean sheet
+		if is_host:
+			_snapshot_wait = -1.0
+		_refresh_peers.call_deferred())
 	GDSync.disconnected.connect(func(): others_present = false)
 	PolicyEngine.policies_changed.connect(_on_policies_changed)
 	GDSync.expose_func(evt, ENUMS.EXPOSE_PERMISSION.HOST)
@@ -209,6 +233,7 @@ func _allow_client_events(count: int) -> bool:
 	_client_evt_last_msec = now
 	_client_evt_tokens = minf(MAX_CLIENT_EVENT_BURST, _client_evt_tokens + elapsed * MAX_CLIENT_EVENTS_PER_SEC)
 	if _client_evt_tokens < float(count):
+		_flag_host("event flood", 1)
 		return false
 	_client_evt_tokens -= float(count)
 	return true
@@ -225,16 +250,33 @@ func evt(event: String, args: Array) -> void:
 
 
 func evt_batch(events: Array) -> void:
-	if not GDSync.is_host() and not _allow_client_events(events.size()):
-		return
+	if not GDSync.is_host():
+		if var_to_bytes(events).size() > MAX_BATCH_BYTES:
+			_flag_host("oversized event batch", MAX_HOST_STRIKES)
+			return
+		if not _allow_client_events(events.size()):
+			return
 	_ingest_events(events)
 
 
-## Host -> a joining client: one chunk of the world history. Exempt from the client event allowance until snapshot_complete arrives,
-## so a large world can never be partly dropped; afterwards it is treated like any other batch.
+## Host -> a joining client: one chunk of the world history. Until snapshot_complete arrives these skip the client event allowance, so a
+## big world is never partly dropped, but the whole snapshot has a fixed budget of events AND bytes that does not depend on the host ever
+## sending snapshot_complete: once it is spent, further snapshot batches are dropped. After snapshot_complete they are charged like any batch.
 func snapshot_batch(events: Array) -> void:
-	if not GDSync.is_host() and _snapshot_done and not _allow_client_events(events.size()):
-		return
+	if not GDSync.is_host():
+		var bytes := var_to_bytes(events).size()
+		if bytes > MAX_BATCH_BYTES:
+			_flag_host("oversized snapshot batch", MAX_HOST_STRIKES)
+			return
+		if _snapshot_done:
+			if not _allow_client_events(events.size()):
+				return
+		else:
+			if _snapshot_events + events.size() > MAX_SNAPSHOT_EVENTS or _snapshot_bytes + bytes > MAX_SNAPSHOT_BYTES:
+				_flag_host("snapshot over budget", MAX_HOST_STRIKES)
+				return
+			_snapshot_events += events.size()
+			_snapshot_bytes += bytes
 	_ingest_events(events)
 
 
@@ -242,7 +284,7 @@ func _ingest_events(events: Array) -> void:
 	var is_host := GDSync.is_host()
 	for e in events:
 		if e is Array and e.size() >= 2:
-			if not is_host:
+			if not is_host and _log.size() < MAX_LOG_HARD:
 				_log.append([e[0], e[1]]) # clients keep the full history too, so one that becomes host can snapshot new joiners
 			_apply(e[0], e[1], true)
 	if not is_host and _log.size() > _compact_at:
@@ -281,6 +323,7 @@ func props_state(props: Array) -> void:
 func snapshot_complete() -> void:
 	if not GDSync.is_host():
 		_snapshot_done = true
+		_snapshot_wait = -1.0
 		print("WorldSync: snapshot_complete received")
 		snapshot_loaded.emit()
 
@@ -303,7 +346,7 @@ func answer_prop_grab(prop_name: String, ok: bool) -> void:
 func _apply(event: String, a: Array, replay: bool = false) -> void:
 	match event:
 		"place":
-			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]) and builder.can_place_more():
 				builder._place_structure(a[0], a[1], a[2])
 		"plant":
 			if a.size() >= 4 and a[0] >= 0 and a[0] < builder.structures.size():
@@ -311,7 +354,7 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 				if builder.can_plant_more() and root.get_node_or_null(NodePath(a[3])) == null:
 					builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
 		"site_start":
-			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]) and builder.can_place_more():
 				builder._start_construction(a[1], a[2], a[0])
 		"site_cancel":
 			if builder.construction_sites.has(a[0]):
@@ -326,7 +369,10 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 		"regrow":
 			builder._regrow_tree(a[0], a[1], a[2], a[3])
 		"prop_spawn":
-			builder._create_prop(a[0], a[1], a[2], a[3], a[4], true)
+			if get_tree().get_node_count_in_group("resource_prop") < MAX_CLIENT_PROPS:
+				builder._create_prop(a[0], a[1], a[2], a[3], a[4], true)
+			else:
+				_flag_host("too many props", 1)
 		"prop_collected":
 			builder.mark_prop_collected(a[0], not replay)
 		"prop_consume":
@@ -383,6 +429,8 @@ func _send_snapshot(peer_id: int) -> void:
 func request_snapshot() -> void:
 	if _online() and not GDSync.is_host() and GDSync.get_host() >= 0:
 		_snapshot_done = false
+		_snapshot_events = 0
+		_snapshot_bytes = 0
 		GDSync.call_func_on(GDSync.get_host(), _req_snapshot)
 
 
@@ -457,10 +505,47 @@ func _moved_props(full: bool) -> Array:
 
 
 # =====================================================================================================
+# Hostile host detection (clients only)
+# =====================================================================================================
+
+## Records that the host sent something no legitimate host ever would. Severe abuse (oversized or over-budget data) is worth all the
+## strikes at once; milder signs add one, and one strike is forgiven every STRIKE_DECAY_SEC. At MAX_HOST_STRIKES the client leaves.
+## There is no real "ban": GD-Sync ids only last for a session and names are self-chosen, so leaving is the enforceable part.
+func _flag_host(reason: String, weight: int) -> void:
+	if GDSync.is_host():
+		return
+	_host_strikes += weight
+	push_warning("WorldSync: host misbehaved (%s), strikes %d/%d" % [reason, _host_strikes, MAX_HOST_STRIKES])
+	if _host_strikes >= MAX_HOST_STRIKES:
+		_leave_server("You left the server: the host sent invalid data (%s)." % reason)
+
+
+## Strike decay, and giving up on a snapshot that never finishes (a hostile host can just not send snapshot_complete)
+func _watch_host(delta: float) -> void:
+	if _host_strikes > 0:
+		_strike_decay += delta
+		if _strike_decay >= STRIKE_DECAY_SEC:
+			_strike_decay = 0.0
+			_host_strikes -= 1
+	if _snapshot_wait >= 0.0 and not _snapshot_done:
+		_snapshot_wait += delta
+		if _snapshot_wait > SNAPSHOT_TIMEOUT:
+			_leave_server("You left the server: the host never finished sending the world.")
+
+
+func _leave_server(notice: String) -> void:
+	_snapshot_wait = -1.0
+	_host_strikes = 0
+	if Globals.network != null and Globals.network.has_method("leave_to_menu"):
+		Globals.network.leave_to_menu(notice)
+
+
+# =====================================================================================================
 # Clients -> Server
 # =====================================================================================================
 
 func _client_tick(delta: float) -> void:
+	_watch_host(delta)
 	_send_timer -= delta
 	if _send_timer > 0.0:
 		return

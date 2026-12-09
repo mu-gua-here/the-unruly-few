@@ -203,13 +203,9 @@ func _start_native_connect(gen : int) -> void:
 	var ranked : Array = await _rank_game_servers(servers, gen)
 	if !_connect_is_current(gen):
 		return
-	if ranked.is_empty():
-		_fail_connect(gen, ENUMS.CONNECTION_FAILED.TIMEOUT, "No pings received from any server.")
-		return
 	
 	status = ENUMS.CONNECTION_STATUS.CONNECTING
-	var best : String = ranked[0]
-	for server in ranked:
+	for server in ranked.slice(0, 3):
 		if !_connect_is_current(gen):
 			return
 		client.close()
@@ -221,10 +217,21 @@ func _start_native_connect(gen : int) -> void:
 		return
 	logger.write_log("Attempting TCP connection.")
 	attempt_tcp = true
-	client.close()
-	client = WebSocketMultiplayerPeer.new()
-	if await _try_connect(best, gen, _CONNECT_TIMEOUT_S):
+	var web_ranked : Array = await _rank_web_servers(gen)
+	if !_connect_is_current(gen):
 		return
+	if web_ranked.is_empty():
+		_fail_connect(gen, ENUMS.CONNECTION_FAILED.TIMEOUT,
+			"No pings received from any server." if ranked.is_empty() else "Connection timeout, server did not respond.")
+		return
+	for web_host in web_ranked:
+		if !_connect_is_current(gen):
+			return
+		client.close()
+		client = WebSocketPeer.new()
+		web_hub_host = web_host
+		if await _try_connect("wss://" + web_host, gen, _SWITCH_CONNECT_TIMEOUT_S):
+			return
 	_fail_connect(gen, ENUMS.CONNECTION_FAILED.TIMEOUT, "Connection timeout, server did not respond.")
 
 func _start_web_connect(gen : int) -> void:
@@ -617,10 +624,11 @@ func _ping_web_server(host : String, server_pings : Dictionary, gen : int, on_do
 
 func switch_server(server: String, use_websocket: bool = false) -> void:
 	logger.write_log("Switching server. <"+server+">")
+	var use_web_tunnel := is_web_export or client is WebSocketPeer
 	status = ENUMS.CONNECTION_STATUS.LOBBY_SWITCH
 	reset_multiplayer()
 	attempt_tcp = false
-	if is_web_export:
+	if use_web_tunnel:
 		client = WebSocketPeer.new()
 		var hub := web_hub_host
 		if hub.is_empty():
@@ -698,6 +706,7 @@ func _process(delta) -> void:
 				elif status >= ENUMS.CONNECTION_STATUS.CONNECTED:
 					logger.write_error("MultiplayerPeer lost its connection.")
 					if GDSync._server_switch_controller.transport_failed():
+
 						return
 					reset_multiplayer()
 			MultiplayerPeer.CONNECTION_CONNECTING:

@@ -25,6 +25,7 @@ var _was_zone_editing := false
 var _carried_slots: Array = [] # fixed-index slots (ResourceProp or null) so removing an item leaves its slot empty instead of shifting later items forward
 var _last_signature := ""
 var _active_slot := 0 # outside build mode: which slot is active, filled or not (build mode uses builder.index instead)
+var _mesh_thumbnails: Dictionary = {} # int (MeshLibrary item_id) -> ViewportTexture
 
 
 func _ready() -> void:
@@ -55,7 +56,8 @@ func _process(_delta: float) -> void:
 		_add_button.set_pressed_no_signal(not builder.zone_edit_erase)
 		_erase_button.set_pressed_no_signal(builder.zone_edit_erase)
 	_was_zone_editing = zone_editing
-	visible = zone_editing or building or held_tool != "" or has_carried or not hide_when_empty
+	var loading := get_tree().get_nodes_in_group("loading_screen").any(func(n: Node) -> bool: return n.has_method("is_showing") and bool(n.call("is_showing")))
+	visible = not loading and (zone_editing or building or held_tool != "" or has_carried or not hide_when_empty)
 
 	# Number keys 1-9 and 0 pick a slot. In build mode the builder already handles them (structure selection).
 	if not building and not input_blocked:
@@ -81,7 +83,7 @@ func _signature(builder: Builder, building: bool, held_tool: String, carried: Ar
 		var unlocked := ""
 		for i in SLOT_COUNT:
 			unlocked += "1" if (start + i < builder._hotbar_count and builder.is_unlocked(start + i)) else "0"
-		return "build|%d|%d|%d|%s" % [builder.hotbar_page, builder.index, builder._hotbar_count, unlocked]
+		return "build|%s|%d|%d|%d|%s" % [builder.world != null, builder.hotbar_page, builder.index, builder._hotbar_count, unlocked]
 	if held_tool != "":
 		return "tool|%d|%s" % [_active_slot, held_tool]
 	return "carry|%d|%s" % [_active_slot, ",".join(carried)]
@@ -146,7 +148,7 @@ func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Arra
 			if s >= builder._hotbar_count:
 				_slots[i].show_empty((i + 1) % 10, false)
 			else:
-				_slots[i].show_item((i + 1) % 10, builder.structures[s].get_display_name().capitalize(), 0, s == builder.index, not builder.is_unlocked(s), builder.structures[s].icon)
+				_slots[i].show_item((i + 1) % 10, builder.structures[s].get_display_name().capitalize(), 0, s == builder.index, not builder.is_unlocked(s), _building_icon(builder, s))
 		return
 
 	for i in SLOT_COUNT:
@@ -159,6 +161,22 @@ func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Arra
 			_slots[i].show_item(number, "Log" if rtype == "wood" else rtype.capitalize(), 0, selected, false, item_icons.get(rtype) as Texture2D)
 		else:
 			_slots[i].show_empty(number, selected)
+
+
+func _building_icon(builder: Builder, structure_index: int) -> Texture2D:
+	var lib: MeshLibrary = builder.world.mesh_library if builder.world != null else null
+	var item_id: int = builder._item_ids[structure_index] if structure_index < builder._item_ids.size() else GridMap.INVALID_CELL_ITEM
+	if lib != null and item_id != GridMap.INVALID_CELL_ITEM:
+		if _mesh_thumbnails.has(item_id):
+			return _mesh_thumbnails[item_id]
+		var mesh := lib.get_item_mesh(item_id)
+		if mesh != null:
+			var vp := BuildMenu.make_mesh_viewport(mesh, 256, 0.5)
+			add_child(vp)
+			var tex := vp.get_texture()
+			_mesh_thumbnails[item_id] = tex
+			return tex
+	return builder.structures[structure_index].icon
 
 
 # Clicking a slot does the same as its number key

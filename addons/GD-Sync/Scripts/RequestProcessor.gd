@@ -303,6 +303,7 @@ func _requests_from_parsed_variant(parsed : Variant) -> Array:
 	return []
 
 const _ALLOWED_CLIENT_REQUEST_TYPES : Array[int] = [
+	ENUMS.REQUEST_TYPE.MESSAGE,
 	ENUMS.REQUEST_TYPE.SET_VARIABLE,
 	ENUMS.REQUEST_TYPE.SET_VARIABLE_CACHED,
 	ENUMS.REQUEST_TYPE.CALL_FUNCTION,
@@ -1009,7 +1010,7 @@ func create_set_var_request(object : Object, variable_name : String, client_id :
 	_queue_client_request(request, reliable)
 
 func _queue_client_request(request : Array, reliable : bool) -> void:
-	if connection_controller.is_web_export:
+	if connection_controller.is_web_export or connection_controller.client is WebSocketPeer:
 		reliable = true
 	if reliable:
 		requestsRUDP.append(request)

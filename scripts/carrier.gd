@@ -162,8 +162,8 @@ const WATER_STEER_ACCEL := 60.0 # must beat fluid drag (fluid_damp * speed) or s
 const COYOTE_TIME := 0.25 # seconds after leaving the ground that still count as grounded for steering
 var _since_grounded := 0.0
 # Coasting when there is no input: friction on the ground, none in the air.
-const GROUND_FRICTION := 10.0
-const AIR_FRICTION := 10.0 # was 0.0: the player is airborne most of the time (walking hops), so no air friction = endless sliding
+const GROUND_FRICTION := 25.0
+const AIR_FRICTION := 25.0 # snappy stop after a lunge or knockback instead of gliding
 # A contact is a deck (something holding us up) when its normal faces upward (y > this) AND the
 # contact point is below our centre. Tilted decks have shallow normals, so this uses the contact
 # height as well, instead of the normal alone.

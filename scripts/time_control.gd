@@ -6,7 +6,7 @@ class_name TimeControl
 ## with no changes to those scripts. Use it to watch slow processes play out or to stress-test that nothing breaks.
 ##
 ## OFFLINE ONLY (Globals.is_offline: your own standalone copy of the world). Online the world clock is shared, so speeding it
-## up locally would desync everyone: the keys do nothing there and the speed is forced back to 1x.
+## up locally would desync everyone: the keys do nothing there, for the host as well as clients, and the speed is forced back to 1x.
 ##
 ## Keys (input actions in Project Settings > Input Map): time_slower, time_faster, time_normal.
 ## Tuned for desktop/web playtesting: at high speeds the player and camera move faster too, since they run on the same delta.

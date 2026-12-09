@@ -5,6 +5,10 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_clause_row.tscn" id="3_row"]
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_group_row.tscn" id="4_group"]
 [ext_resource type="PackedScene" path="res://scenes/ui/policy_action_row.tscn" id="5_action"]
+[ext_resource type="Texture2D" path="res://sprites/zone_add_icon.svg" id="6_add_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="7_erase_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_confirm_icon.svg" id="8_confirm_icon"]
+[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="9_cancel_icon"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pass"]
 bg_color = Color(0.486, 0.78, 0.498, 1)
@@ -111,8 +115,11 @@ size_flags_horizontal = 3
 [node name="CloseButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1216574706]
 unique_name_in_owner = true
 layout_mode = 2
+theme_override_constants/icon_max_width = 20
 theme_override_font_sizes/font_size = 22
 text = "Close"
+icon = ExtResource("9_cancel_icon")
+expand_icon = true
 
 [node name="Subtitle" type="Label" parent="Layer/Center/Panel/Margin/Root" unique_id=1350472372]
 unique_name_in_owner = true
@@ -158,15 +165,21 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/icon_max_width = 18
 theme_override_font_sizes/font_size = 20
 text = "New"
+icon = ExtResource("6_add_icon")
+expand_icon = true
 
 [node name="DeleteButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/Left/ListButtons" unique_id=941509069]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/icon_max_width = 18
 theme_override_font_sizes/font_size = 20
 text = "Delete"
+icon = ExtResource("7_erase_icon")
+expand_icon = true
 
 [node name="UpButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/Left/ListButtons" unique_id=886177298]
 unique_name_in_owner = true
@@ -271,8 +284,11 @@ layout_mode = 2
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
+theme_override_constants/icon_max_width = 18
 theme_override_font_sizes/font_size = 20
-text = "+ Add action"
+text = "Add action"
+icon = ExtResource("6_add_icon")
+expand_icon = true
 
 [node name="HSeparator" type="HSeparator" parent="Layer/Center/Panel/Margin/Root/Tabs/Rules/RightScroll/RightBox/Form" unique_id=1426793469]
 layout_mode = 2
@@ -326,12 +342,21 @@ theme_override_colors/font_hover_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_colors/font_focus_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_colors/font_hover_pressed_color = Color(0.07, 0.14, 0.08, 1)
 theme_override_colors/font_disabled_color = Color(0.5, 0.55, 0.5, 1)
+theme_override_colors/icon_normal_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_pressed_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_hover_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_focus_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.07, 0.14, 0.08, 1)
+theme_override_colors/icon_disabled_color = Color(0.5, 0.55, 0.5, 1)
+theme_override_constants/icon_max_width = 24
 theme_override_font_sizes/font_size = 26
 theme_override_styles/normal = SubResource("StyleBoxFlat_pass")
 theme_override_styles/hover = SubResource("StyleBoxFlat_pass_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_pass_pressed")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_pass_disabled")
 text = "PASS POLICY"
+icon = ExtResource("8_confirm_icon")
+expand_icon = true
 
 [node name="Data Hub" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs" unique_id=1038117674]
 visible = false

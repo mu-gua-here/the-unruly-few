@@ -29,6 +29,8 @@ func _ready() -> void:
 
 	_name_edit.max_length = Network.MAX_NAME_LENGTH
 	_name_edit.text = Network.load_saved_name()
+	_error.text = Globals.menu_notice # e.g. "the host sent invalid data"; shown once
+	Globals.menu_notice = ""
 	_version.text = "v%s" % ProjectSettings.get_setting("application/config/version", "")
 	_quit.visible = not OS.has_feature("web") # a browser tab can't be quit from inside
 
