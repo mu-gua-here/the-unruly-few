@@ -75,7 +75,7 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### HIGH PRIORITY
 
-1. Stylise the sun/moon, water, sky etc
+1.
 
 ### MID PRIORITY
 

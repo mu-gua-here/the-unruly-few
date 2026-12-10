@@ -12,6 +12,8 @@ const GRAB_REACH := 6.0
 var _held_props: Array = [] # ResourceProps carried overhead, oldest first (up to ResourceProp.MAX_CARRY)
 var _held_prop_names: Array = [] # online client: names of the props the server let us pick up (some still optimistic)
 
+var vitality_mult := 0.0
+
 func set_body_color(color: Color) -> void:
 	var base := body_mesh.get_active_material(0)
 	if base is BaseMaterial3D:
@@ -51,6 +53,8 @@ var bounce_active := false
 @export var invuln_time: float = 0.5  # seconds of immunity after being hit
 var invuln_timer: float = 0.0
 
+var direction := Vector3.ZERO
+
 # Knockback / lunge are applied as one-time velocity impulses (decayed by Carrier friction)
 
 func _resolve_spawn_point() -> Vector3:
@@ -70,7 +74,6 @@ func _ready():
 	spawn_point = global_position
 	_has_spawn_point = true
 	add_to_group("player")
-	_add_avoidance_obstacle()
 	if view_node == null:
 		view_node = get_tree().get_first_node_in_group("view")
 		if view_node == null:
@@ -82,22 +85,6 @@ func _ready():
 func _exit_tree() -> void:
 	Globals.clear_player(self)
 
-# --- Citizens steer around the player ---
-# A moving avoidance obstacle on the same layer the citizens' agents listen to (avoidance_mask 2, see citizen.tscn).
-# Only steering: citizens that chase or touch the player still can.
-const AVOIDANCE_RADIUS := 0.55
-var _avoidance_obstacle: NavigationObstacle3D
-
-func _add_avoidance_obstacle() -> void:
-	_avoidance_obstacle = NavigationObstacle3D.new()
-	_avoidance_obstacle.name = "AvoidanceObstacle"
-	_avoidance_obstacle.radius = AVOIDANCE_RADIUS
-	_avoidance_obstacle.height = 1.8
-	_avoidance_obstacle.use_3d_avoidance = false
-	_avoidance_obstacle.avoidance_layers = 2
-	_avoidance_obstacle.avoidance_enabled = true
-	add_child(_avoidance_obstacle)
-
 func _physics_process(delta: float) -> void:
 	if is_dead:
 		_tick_dead(delta)
@@ -106,7 +93,6 @@ func _physics_process(delta: float) -> void:
 	if input_blocked:
 		cancel_gameplay_input()
 
-	_avoidance_obstacle.velocity = velocity # (so citizens steer around where you are going, not just where you are)
 	_update_grab()
 	_update_hut_sleep()
 	_update_burying(delta)
@@ -145,7 +131,7 @@ func _physics_process(delta: float) -> void:
 	
 	# Injury, hunger AND tiredness slow movement and weaken jumps. The three multipliers stack, so being hurt, starving and
 	# worn out together slow the player far more than any one alone.
-	var vitality_mult := _vitality_mult()
+	vitality_mult = _vitality_mult()
 	
 	# Jump (solid ground only -- swimming is handled by the swim_up/swim_down axis below)
 	var just_jumped := false
@@ -176,7 +162,7 @@ func _physics_process(delta: float) -> void:
 	var sprinting := not input_blocked and (Input.is_action_pressed("run") or Globals.mobile_sprint)
 	var up_down := 0.0 if (collapsed or is_resting or input_blocked) else Input.get_axis("descend", "ascend")
 	var move_vec := Vector3(input_dir.x, up_down if in_fluid or Globals.dev_mode else 0.0, input_dir.y)
-	var direction := move_vec.rotated(Vector3.UP, view_node.rotation.y if view_node else 0.0).normalized()
+	direction = move_vec.rotated(Vector3.UP, view_node.rotation.y if view_node else 0.0).normalized()
 	
 	# Run & walk speed for player/dev mode
 	var speed: float
@@ -304,19 +290,23 @@ const ATTACK_ACTION := &"attack"
 const ATTACK_REACH := 2.5 # flat metres
 const ATTACK_DAMAGE := 5.0 # same as a citizen's hit on you (Citizen.attack_damage)
 const ATTACK_KNOCKBACK := 5.0
-const ATTACK_LUNGE := 6.0
+const ATTACK_LUNGE := 17.0
 const ATTACK_COOLDOWN_MS := 500
+const LUNGE_ENERGY := 0.2
+const LUNGE_HUNGER := 0.1
 var _last_attack_ms := -ATTACK_COOLDOWN_MS
 
-func _try_attack() -> void:
+func _try_attack(_direction: Vector3) -> void:
 	if builder == null:
 		return
 	var now := Time.get_ticks_msec()
 	if now - _last_attack_ms < ATTACK_COOLDOWN_MS:
 		return
 	_last_attack_ms = now # a swing that misses still costs the cooldown
-	var forward := (Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else -global_transform.basis.z).normalized()
-	velocity += forward * ATTACK_LUNGE
+	var delta_vel := _direction * ATTACK_LUNGE if velocity.length() > 0.0 else _direction
+	velocity += delta_vel * vitality_mult
+	energy -= LUNGE_ENERGY
+	hunger -= LUNGE_HUNGER
 	if is_on_floor():
 		velocity.y = maxf(velocity.y, 1.8)
 	var target_player := _nearest_attackable_player()
@@ -973,7 +963,7 @@ func _cancel_sleep_hold() -> void:
 
 func mobile_attack() -> void:
 	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
-		_try_attack()
+		_try_attack(direction)
 
 ## Which context actions make sense right now ("drop", "eat", "sleep", "bury", "attack"): the mobile HUD shows only these,
 ## instead of every button at once (see MobileHUD). Mirrors the conditions the keyboard actions check.
@@ -1071,7 +1061,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked() or collapsed or is_resting:
 		return
 	if event.is_action_pressed(ATTACK_ACTION) and not event.is_echo():
-		_try_attack()
+		_try_attack(direction)
 		return
 	# Click-AND-HOLD to gather a resource OR help build a construction site --
 	# same gesture, branches on what's under the cursor (see _try_start_work).

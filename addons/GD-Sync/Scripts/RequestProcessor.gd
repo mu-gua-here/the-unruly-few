@@ -324,6 +324,9 @@ func _requests_from_message_dict(d : Dictionary) -> Array:
 		var v : Variant = d[ENUMS.PACKET_VALUE.CLIENT_REQUESTS]
 		if v is Array:
 			for r in v:
+				if OS.is_debug_build() and r is Array and r.size() > ENUMS.MESSAGE_DATA.TYPE and r[ENUMS.DATA.REQUEST_TYPE] == ENUMS.REQUEST_TYPE.MESSAGE and r[ENUMS.MESSAGE_DATA.TYPE] is int:
+					var msg_type : int = r[ENUMS.MESSAGE_DATA.TYPE]
+					print("[DEBUG CLIENT_REQUESTS MESSAGE] type=", ENUMS.MESSAGE_TYPE.keys()[msg_type] if msg_type >= 0 and msg_type < ENUMS.MESSAGE_TYPE.keys().size() else msg_type, " request=", r)
 				if r is Array and is_allowed_client_request(r):
 					out.append(r)
 				elif r is Array:

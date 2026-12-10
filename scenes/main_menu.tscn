@@ -121,6 +121,20 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Play Offline"
 
+[node name="AccountStatusLabel" type="Label" parent="Center/VBox"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.78)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Playing as Guest — progress won't be saved if you leave."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="AccountButton" type="Button" parent="Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Sign In / Sign Up"
+
 [node name="QuitButton" type="Button" parent="Center/VBox" unique_id=1214540715]
 unique_name_in_owner = true
 layout_mode = 2
@@ -139,6 +153,123 @@ offset_right = 116.0
 offset_bottom = -12.0
 grow_vertical = 0
 theme_override_font_sizes/font_size = 12
+
+[node name="AccountModal" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="AccountModal"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.65)
+
+[node name="Center" type="CenterContainer" parent="AccountModal"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="AccountModal/Center"]
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="AccountModal/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="AccountModal/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="AccountModalTitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "Sign In"
+horizontal_alignment = 1
+
+[node name="AccountModalSubtitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.75)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Sign in to save your player stats, inventory, and colour across sessions."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="EmailEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Email"
+
+[node name="AccountUsernameEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Account username (3-20 chars)"
+max_length = 20
+
+[node name="PasswordEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Password (3-20 chars)"
+max_length = 20
+secret = true
+
+[node name="VerifyCodeEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Email verification code"
+
+[node name="AccountErrorLabel" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.4, 1)
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="AccountSubmitButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Sign In"
+
+[node name="AccountSwitchButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Need an account? Sign Up"
+
+[node name="AccountLogoutButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "Sign Out"
+
+[node name="AccountCloseButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Close"
 
 [node name="LoadingScreen" parent="." unique_id=1209381569 instance=ExtResource("3_loading")]
 unique_name_in_owner = true

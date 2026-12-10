@@ -5,10 +5,11 @@ class_name ResearchWindow
 ## Left: every discovery (what you can research now, what is still locked, what the tribe already knows). Right: the selected
 ## discovery's details, and below them what the tribe is researching right now with the factors behind the insight rate.
 ## The UI is the ResearchWindow scene instanced in main.tscn (edit it in the editor); this script fills it in.
-## Pauses the world like the policy editor does (not online). Closes with the Close button, a click on the dimmed area, Esc or the
-## pause key.
+## Pauses the world like the policy editor does (not online). Closes with the Close button, a click on the dimmed area, Esc,
+## the pause key, or the research key (G).
 
 const PAUSE_ACTION := &"pause_menu" # project.godot input map
+const TOGGLE_ACTION := &"open_research" # project.godot input map (G): also closes the window while open
 const REFRESH_EVERY := 0.5 # seconds between refreshes of the progress and the factors while open
 ## The whole window is drawn at this fraction of its authored size, the same as the policy editor
 const WINDOW_SCALE := 0.75
@@ -106,7 +107,7 @@ func _set_paused(_on: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(PAUSE_ACTION):
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION):
 		close()
 		get_viewport().set_input_as_handled()
 

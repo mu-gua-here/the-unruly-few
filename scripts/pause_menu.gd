@@ -485,12 +485,19 @@ func _on_load_pressed(slot := 0) -> void:
 func _on_quit_pressed() -> void:
 	if not _quit_armed:
 		_quit_armed = true
-		_quit_button.text = "Unsaved progress is lost. Quit to menu?" if OS.is_debug_build() else "Quit to menu? (progress is saved)"
+		if CloudAccount.is_logged_in():
+			_quit_button.text = "Save & quit to menu?"
+		else:
+			_quit_button.text = "Guest progress isn't saved to cloud. Quit to menu?"
 		return
 	_save_settings()
 	var saver := get_tree().get_first_node_in_group("save_manager")
 	if saver != null:
 		saver.save_on_exit() # release builds only; does nothing in debug
+	if CloudAccount.is_logged_in():
+		_quit_button.disabled = true
+		_quit_button.text = "Saving..."
+		await CloudAccount.save_player_data()
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 

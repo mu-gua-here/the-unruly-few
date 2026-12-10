@@ -453,7 +453,7 @@ signal awareness_changed
 ## Emitted when passing a rule calls an assembly
 signal assembly_called(urgency: int)
 
-const ASSEMBLY_SECONDS := 45.0 # how long an assembly keeps calling citizens to the board
+const ASSEMBLY_SECONDS := 60.0 # how long an assembly keeps calling citizens to the board (ends early once everyone has heard); ~4 m/s walking = 240 m of reach, 7 retries
 const SUMMON_RETRY := 8.0 # seconds before a citizen who got distracted on the way is called again
 const EMERGENCY_HAPPINESS_COST := 10.0
 const EMERGENCY_APPROVAL_COST := 6.0

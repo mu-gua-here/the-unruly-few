@@ -107,9 +107,9 @@ signal died
 		energy_changed.emit(energy, 100.0)
 
 ## Energy spent per second walking on land / swimming
-@export var idle_energy := 0.05
-@export var move_energy := 0.1
-@export var swim_energy := 0.2
+@export var idle_energy := 0.01
+@export var move_energy := 0.05
+@export var swim_energy := 0.1
 ## Running costs this many times the walking energy (and hunger)
 @export var run_energy_mult := 2.0
 ## Energy spent per jump

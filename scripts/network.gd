@@ -49,6 +49,7 @@ var _snapshot_received := false
 var _snapshot_left := -1.0
 var _snapshot_retry_left := -1.0
 var _exiting := false
+var _cloud_applied := false
 
 @onready var spawner: NodeInstantiator = $Spawner
 @onready var citizen_spawner: NodeInstantiator = $CitizenSpawner
@@ -59,6 +60,7 @@ func _ready() -> void:
 	Globals.online_client = true
 	Globals.network = self
 	GDSync.expose_func(register_player)
+	GDSync.expose_func(apply_roster, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.connected.connect(_on_gdsync_connected)
 	GDSync.connection_failed.connect(_on_connection_failed)
 	GDSync.disconnected.connect(_on_server_disconnected)
@@ -111,6 +113,8 @@ func _process(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_exiting = true
+	if CloudAccount.is_logged_in():
+		CloudAccount.save_player_data()
 	if GDSync.is_active():
 		GDSync.stop_multiplayer()
 	if Globals.network == self:
@@ -177,6 +181,10 @@ func _on_name_confirmed(_text: String = "") -> void:
 	if clean.length() < MIN_NAME_LENGTH:
 		name_error.text = "Please enter at least %d characters." % MIN_NAME_LENGTH
 		return
+	var problem := NameFilter.rejection_reason(clean)
+	if not problem.is_empty():
+		name_error.text = problem
+		return
 	player_name = clean
 	_save_name(clean)
 	if Globals.player != null and Globals.player.has_method("set_body_color"):
@@ -218,7 +226,10 @@ static func sanitize_name(text: String) -> String:
 	var out := ""
 	for ch in text.strip_edges():
 		var code := ch.unicode_at(0)
-		if code >= 32 and code != 127:
+		# No control characters, and none of the invisible/stacking ones (zero-width, text direction overrides, combining marks)
+		var invisible := (code >= 0x200B and code <= 0x200F) or (code >= 0x202A and code <= 0x202E) \
+				or (code >= 0x2060 and code <= 0x206F) or code == 0xFEFF or (code >= 0x0300 and code <= 0x036F)
+		if code >= 32 and code != 127 and not invisible:
 			out += ch
 	return out.substr(0, MAX_NAME_LENGTH).strip_edges()
 
@@ -227,12 +238,16 @@ static func load_saved_name() -> String:
 	var cfg := ConfigFile.new()
 	if cfg.load(PROFILE_PATH) != OK:
 		return ""
-	return sanitize_name(str(cfg.get_value("player", "name", "")))
+	var saved := sanitize_name(str(cfg.get_value("player", "name", "")))
+	return saved if NameFilter.is_acceptable(saved) else "" # a name saved before the filter existed may no longer pass
 
 
 # Random hue (that is what tells players apart), kept bright enough to read against the ground. Stored with the
 # name, so the same player keeps the same colour from visit to visit.
 func _load_saved_color() -> Color:
+	var cloud_color = CloudAccount.saved_color_or_null()
+	if cloud_color is Color:
+		return cloud_color
 	var cfg := ConfigFile.new()
 	if cfg.load(PROFILE_PATH) == OK and cfg.has_section_key("player", "color"):
 		return Color.html(str(cfg.get_value("player", "color")))
@@ -257,7 +272,7 @@ func register_player(requested_name: String, requested_color: Color) -> void:
 		return
 	_register_times[id] = now
 	var clean := sanitize_name(requested_name)
-	if clean.is_empty():
+	if clean.is_empty() or not NameFilter.is_acceptable(clean): # the host doesn't trust the client's own check
 		clean = "Player"
 	_names[id] = clean
 	var r := clampf(requested_color.r, 0.0, 1.0) if is_finite(requested_color.r) else 1.0
@@ -269,17 +284,62 @@ func register_player(requested_name: String, requested_color: Color) -> void:
 	if avatar != null:
 		avatar.player_name = clean
 		avatar.player_color = color
+	_broadcast_roster()
+
+
+## Host -> everybody: every player's name and colour. The avatars' "Sync" only sends changes, so a player who joins later never
+## received what was set before they arrived (other players showed up orange with no nametag). The full roster is re-sent whenever
+## somebody registers, and NetPlayer reads names and colours from here.
+func _broadcast_roster() -> void:
+	var names := _names.duplicate()
+	var colors := _colors.duplicate()
+	names[GDSync.get_client_id()] = player_name
+	colors[GDSync.get_client_id()] = player_color
+	GDSync.call_func(apply_roster, names, colors)
+
+
+func apply_roster(names: Dictionary, colors: Dictionary) -> void:
+	if GDSync.is_host() or names.size() > MAX_LOBBY_PLAYERS * 2 or colors.size() > MAX_LOBBY_PLAYERS * 2:
+		return
+	var clean_names := {}
+	for id in names:
+		if id is int and names[id] is String:
+			var clean := sanitize_name(names[id])
+			clean_names[id] = clean if NameFilter.is_acceptable(clean) else "Player"
+	var clean_colors := {}
+	for id in colors:
+		var c = colors[id]
+		if id is int and c is Color and is_finite(c.r) and is_finite(c.g) and is_finite(c.b):
+			clean_colors[id] = Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0))
+	_names = clean_names
+	_colors = clean_colors
+
+
+func roster_name(peer_id: int) -> String:
+	return String(_names.get(peer_id, ""))
+
+
+## null when this peer's colour is not known yet
+func roster_color(peer_id: int):
+	return _colors.get(peer_id, null)
 
 
 # --- Connecting ---
 
 func _connect() -> void:
 	_retry_left = -1.0
-	print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
-	GDSync.start_multiplayer()
 	_connect_left = connect_timeout
 	_awaiting_snapshot = false
 	_snapshot_received = false
+	if GDSync.is_active():
+		if GDSync.get_client_id() >= 0:
+			print("Network: GD-Sync already connected (client_id=%d), joining lobby..." % GDSync.get_client_id())
+			_on_gdsync_connected.call_deferred()
+			return
+		print("Network: GD-Sync connection already in progress...")
+	else:
+		print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
+		GDSync.start_multiplayer()
 	_set_status("Connecting to GD-Sync ...")
 	_loading_stage("Connecting to the server ...", 0.5)
 
@@ -535,6 +595,9 @@ func _finish_loading() -> void:
 	if _exiting or not is_inside_tree():
 		return
 	_awaiting_snapshot = false
+	if not _cloud_applied and CloudAccount.is_logged_in() and Globals.player != null:
+		_cloud_applied = true
+		CloudAccount.apply_to_player(Globals.player)
 	if loading_screen != null and loading_screen.is_showing():
 		loading_screen.finish()
 	else:

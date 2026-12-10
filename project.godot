@@ -11,6 +11,7 @@ config_version=5
 [GD-Sync]
 
 version="1.0.2"
+uniqueUsername=true
 
 [application]
 
@@ -38,6 +39,7 @@ NameGenerator="*res://scripts/name_generator.gd"
 Globals="*res://scripts/globals.gd"
 PolicyEngine="*res://scripts/policy_engine.gd"
 GDSync="*res://addons/GD-Sync/MultiplayerClient.gd"
+CloudAccount="*res://scripts/cloud_account.gd"
 
 [beckett]
 

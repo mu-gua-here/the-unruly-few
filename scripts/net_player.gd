@@ -191,10 +191,8 @@ func _physics_process(delta: float) -> void:
 		_prev_position = global_position
 		collision_layer = SOLID_LAYER
 		return
-	if GDSync.is_host():
-		global_position = net_position
-	else:
-		global_position = global_position.lerp(net_position, 1.0 - exp(-smoothing * delta))
+	# Smoothed on the host too: reports arrive ~10 times a second, snapping to each one looked like a very low framerate
+	global_position = global_position.lerp(net_position, 1.0 - exp(-smoothing * delta))
 	if delta > 0.0:
 		# What Carrier reads as this body's velocity when working out how hard somebody ran into it
 		velocity = velocity.lerp((global_position - _prev_position) / delta, 0.3)
@@ -209,17 +207,27 @@ func _process(_delta: float) -> void:
 
 
 func _update_nameplate() -> void:
-	if player_color != _shown_color:
-		_shown_color = player_color
+	# The host's roster (Network.apply_roster) is what late joiners can rely on; the replicated values are the fallback
+	var name_now := player_name
+	var color_now := player_color
+	if Globals.network != null:
+		var roster_name: String = Globals.network.roster_name(owner_id)
+		if roster_name != "":
+			name_now = roster_name
+		var roster_color = Globals.network.roster_color(owner_id)
+		if roster_color is Color:
+			color_now = roster_color
+	if color_now != _shown_color:
+		_shown_color = color_now
 		# The scene's material is shared by every avatar, so tint a private copy
 		var base := body_mesh.get_active_material(0)
 		if base is BaseMaterial3D:
 			var tinted: BaseMaterial3D = base.duplicate()
-			tinted.albedo_color = player_color
+			tinted.albedo_color = color_now
 			body_mesh.material_override = tinted
-	if player_name != _shown_name:
-		_shown_name = player_name
-		nameplate.set_player_name(player_name if player_name != "" else "...")
+	if name_now != _shown_name:
+		_shown_name = name_now
+		nameplate.set_player_name(name_now if name_now != "" else "...")
 	if net_health != _shown_health or net_hunger != _shown_hunger or net_energy != _shown_energy:
 		_shown_health = net_health
 		_shown_hunger = net_hunger

@@ -72,3 +72,8 @@ theme_override_constants/outline_size = 4
 theme_override_fonts/font = ExtResource("3_lilita")
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1507434275]
+radius = 0.7
+height = 2.0
+avoidance_layers = 2

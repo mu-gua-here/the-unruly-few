@@ -241,11 +241,16 @@ func _allow_client_events(count: int) -> bool:
 
 func evt(event: String, args: Array) -> void:
 	if not GDSync.is_host():
+		# Same limits as evt_batch / _ingest_events: a hostile host must not be able to fill client memory one event at a time
+		if var_to_bytes(args).size() > MAX_BATCH_BYTES:
+			_flag_host("oversized event", MAX_HOST_STRIKES)
+			return
 		if not _allow_client_events(1):
 			return
-		_log.append([event, args])
-		if _log.size() > _compact_at:
-			_compact_log()
+		if _log.size() < MAX_LOG_HARD:
+			_log.append([event, args])
+			if _log.size() > _compact_at:
+				_compact_log()
 	_apply(event, args)
 
 
@@ -367,16 +372,26 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 			if builder.placed_structures.has(a[0]):
 				builder.remove_structure_instance(a[0])
 		"regrow":
-			builder._regrow_tree(a[0], a[1], a[2], a[3])
+			# Capped like "plant": _regrow_tree instantiates a scene whenever the name is free, so an unchecked host could spawn nodes without limit
+			if a.size() >= 4 and builder.can_plant_more():
+				builder._regrow_tree(a[0], a[1], a[2], a[3])
 		"prop_spawn":
-			if get_tree().get_node_count_in_group("resource_prop") < MAX_CLIENT_PROPS:
+			# Props already consumed are left out of the group straight away (see "prop_consume"), so replayed history never counts against the cap
+			if a.size() >= 5 and get_tree().get_node_count_in_group("resource_prop") < MAX_CLIENT_PROPS:
 				builder._create_prop(a[0], a[1], a[2], a[3], a[4], true)
 			else:
 				_flag_host("too many props", 1)
 		"prop_collected":
 			builder.mark_prop_collected(a[0], not replay)
 		"prop_consume":
+			# consume() keeps the node alive for its 0.3 s shrink animation: take it out of the prop group (and the count against
+			# MAX_CLIENT_PROPS) at once, and during a snapshot replay skip the animation and free it immediately
+			var consumed := builder.get_node_or_null(NodePath(String(a[0]))) as ResourceProp
 			builder.consume_prop(a[0])
+			if consumed != null and is_instance_valid(consumed):
+				consumed.remove_from_group("resource_prop")
+				if replay:
+					consumed.queue_free()
 		"zone_defs":
 			if a.size() >= 1 and a[0] is Array:
 				builder.apply_zone_defs(a[0])
