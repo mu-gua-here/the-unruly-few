@@ -33,7 +33,7 @@ const CARRY_HEIGHT := 1.0 # the first carried item is held at arm level: this fa
 const CARRY_FORWARD := 0.65 # ...and this far in front of the carrier
 const CARRY_SPACING := 0.22 # each further carried item sits this much higher, forming a small stack in front of them
 const MAX_CARRY := 10 # most small items one player can carry at a time
-const MAX_CARRY_LOGS := 1 # a log is heavy: one at a time, and it fills the carrier's arms (no fruit alongside it)
+const MAX_CARRY_LOGS := 1 # a log is heavy: only one at a time (it slows its carrier), but fruit can be carried alongside it
 const LOG_CARRY_SPEED_MULT := 0.5 # a carrier holding a log walks at this share of its normal speed (see Carrier._carry_speed_mult)
 const GRAB_ANIM_TIME := 0.25 # seconds a grabbed item takes to hop from where it lay into the carrier's hands
 const GRAB_ANIM_ARC := 0.25 # how high (m) it arcs on the way
@@ -51,16 +51,16 @@ func is_log() -> bool:
 	var owning_builder = get_meta("builder", null)
 	return owning_builder != null and owning_builder.is_stacked_type(String(get_meta("resource_type", "")))
 
-## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. A log needs a free log slot and
-## empty-enough arms (no fruit alongside it); small items stack up to MAX_CARRY, but not while a log is in hand.
+## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. Everything shares MAX_CARRY slots
+## (one item per slot, any mix of types); a log also needs a free log slot, since it is heavy.
 static func has_room_for(carried: Array, prop: ResourceProp) -> bool:
 	var logs := 0
 	for held_prop in carried:
 		if is_instance_valid(held_prop) and (held_prop as ResourceProp).is_log():
 			logs += 1
-	if prop.is_log():
-		return logs < MAX_CARRY_LOGS and logs == carried.size()
-	return logs == 0 and carried.size() < MAX_CARRY
+	if prop.is_log() and logs >= MAX_CARRY_LOGS:
+		return false
+	return carried.size() < MAX_CARRY
 
 ## How much slower a carrier walks for what is in its arms: 1.0 empty-handed or with fruit, LOG_CARRY_SPEED_MULT with a log
 const LOG_MASS := 50.0 # kg a carried log adds to its carrier (a 50 kg carrier holding one moves at half speed, falls harder: Carrier._weight_factor)
@@ -133,6 +133,19 @@ func _set_contact_monitoring(enabled: bool) -> void:
 	else:
 		contact_monitor = false
 		max_contacts_reported = 0
+
+func become_authoritative() -> void:
+	if not is_puppet:
+		return
+	is_puppet = false
+	_has_target = false
+	var touches_carriers := (collision_layer & CARRIER_COLLISION_MASK) != 0 \
+			or (collision_mask & CARRIER_COLLISION_LAYER) != 0
+	_tracks_carrier_contacts = touches_carriers
+	_set_contact_monitoring(touches_carriers)
+	if not held and not in_pile and not collected:
+		freeze = false
+		sleeping = false
 
 func _exit_tree() -> void:
 	var sync := Globals.world_sync as WorldSync
@@ -221,9 +234,18 @@ func _land_on_pile() -> void:
 	# Stays frozen: a piled prop is a solid static block, with no simulation and no contact reporting (see _leave_pile)
 	_set_contact_monitoring(false)
 	_arrived = true
+	var popup_amount := int(get_meta("pile_popup_amount", -1))
+	if has_meta("pile_popup_amount"):
+		remove_meta("pile_popup_amount")
+	if popup_amount != 0:
+		var owning_builder = get_meta("builder", null)
+		if owning_builder != null and owning_builder.has_method("on_prop_collected"):
+			owning_builder.on_prop_collected(self, popup_amount)
 
 # Gives up this prop's slot on the pile (grabbed, used up). A prop still flying to its slot gets its collision back.
 func _leave_pile() -> void:
+	if has_meta("pile_popup_amount"):
+		remove_meta("pile_popup_amount")
 	if not in_pile:
 		return
 	if _tween != null and _tween.is_valid():
@@ -252,8 +274,8 @@ func unpile() -> void:
 ## MAX_CARRY_LOGS at a time and it slows the carrier (see has_room_for / carry_speed_mult). A log lying on the pile can be
 ## taken off it too (stealing from the pile).
 ## Only the simulating copy (offline / host) can be grabbed; a client asks the server (WorldSync.req_prop_grab).
-func can_be_grabbed() -> bool:
-	if collected or held or is_puppet:
+func can_be_grabbed(allow_puppet: bool = false) -> bool:
+	if collected or held or (is_puppet and not allow_puppet):
 		return false
 	if in_pile:
 		return _arrived # still flying onto the pile: no; lying on it: yes, whatever it is

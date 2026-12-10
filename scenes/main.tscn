@@ -1,4 +1,4 @@
-[gd_scene format=4 uid="uid://vgwrcfy1qawf"]
+[gd_scene format=3 uid="uid://vgwrcfy1qawf"]
 
 [ext_resource type="Script" uid="uid://ce6sixkgkcpti" path="res://scripts/main.gd" id="1_2f3dj"]
 [ext_resource type="Script" uid="uid://76g8ejmdibal" path="res://scripts/builder.gd" id="1_jybm7"]
@@ -58,6 +58,13 @@
 [ext_resource type="PackedScene" uid="uid://c8ceej04md1lw" path="res://models/primitive/hay_prop.tscn" id="112_hay_prop"]
 [ext_resource type="PackedScene" path="res://scenes/ui/research_window.tscn" id="112_research_window"]
 [ext_resource type="Texture2D" uid="uid://b7xcu4jhpjpmd" path="res://scenes/ui/research_icon.svg" id="113_research_icon"]
+[ext_resource type="PackedScene" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
+[ext_resource type="PackedScene" uid="uid://33tjcvllqawm" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
+[ext_resource type="Script" uid="uid://xe2loijthdk6" path="res://addons/GD-Sync/Scripts/Types/NodeInstantiator.gd" id="116_node_instantiator"]
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="117_loading_screen"]
+[ext_resource type="PackedScene" path="res://scenes/ui/build_menu.tscn" id="118_build_menu"]
+[ext_resource type="Texture2D" uid="uid://p08tog3pedtn" path="res://sprites/hut_icon.svg" id="119_hut_icon"]
+[ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="119_menu_blur"]
 
 [sub_resource type="Resource" id="Resource_nvyfr"]
 script = ExtResource("2_54v6r")
@@ -105,18 +112,8 @@ gather_time = 2.0
 food_chance = 0.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_020yl"]
-render_priority = 0
+render_priority = -5
 shader = ExtResource("9_pm3ni")
-shader_parameter/cloud_height = 320.0
-shader_parameter/cloud_offset = Vector2(0, 0)
-shader_parameter/cloud_scale = 0.0016
-shader_parameter/cloud_coverage = 0.5
-shader_parameter/cloud_softness = 0.18
-shader_parameter/cloud_color = Color(1, 1, 1, 1)
-shader_parameter/cloud_shade_color = Color(0.62, 0.68, 0.78, 1)
-shader_parameter/cloud_sun_dir = Vector2(0.6, 0.8)
-shader_parameter/cloud_fade_start = 1200.0
-shader_parameter/cloud_fade_end = 3000.0
 shader_parameter/env_fog_color = Color(0.86, 0.87, 0.9, 1)
 shader_parameter/env_fog_begin = 20.0
 shader_parameter/env_fog_end = 200.0
@@ -126,24 +123,26 @@ shader_parameter/deep_water_color = Color(0, 0.6, 0.69803923, 1)
 shader_parameter/shallow_water_color = Color(0, 0.7771184, 0.9066504, 1)
 shader_parameter/foam_color = Color(0.9, 0.95, 1, 1)
 shader_parameter/roughness = 0.0
-shader_parameter/water_alpha = 0.50000002375
+shader_parameter/water_alpha = 1.0
 shader_parameter/underwater_alpha = 0.8
-shader_parameter/wave_a = PackedVector4Array(1, 0, 0.19634955, 0.5, 0.76604444, 0.64278764, 0.15707964, 0.3, 0.81915206, -0.57357645, 0.17453292, 0.16, 0.17364818, 0.9848077, 0.1308997, 0.08)
-shader_parameter/wave_phase = Vector4(2.5782428, 2.986857, 1.4848492, 6.122966)
 shader_parameter/foam_distance = 0.05
 shader_parameter/foam_stepping = 100.0
 shader_parameter/depth_distance = 4.0
+shader_parameter/wave_speed = 0.8
+shader_parameter/ripple_strength = 0.08
+shader_parameter/ripple_scale = 0.25
+shader_parameter/foam_pulse = 0.025
+shader_parameter/aa_phase_start = 0.35
+shader_parameter/aa_phase_end = 1.2
+shader_parameter/aa_dist_start = 25.0
+shader_parameter/aa_dist_end = 120.0
 shader_parameter/edge_fog_color = Color(0.65, 0.78, 0.92, 1)
-shader_parameter/fade_start = 187.2
-shader_parameter/fade_end = 312.0
-shader_parameter/edge_fog_max_strength = 0.0
-shader_parameter/quad_size = 4.0
-shader_parameter/facet_softness = 0.35
-shader_parameter/reflection_boost = 0.0
-shader_parameter/cloud_reflection = 0.0
+shader_parameter/fade_start = 2995.2075073242186
+shader_parameter/fade_end = 4992.012512207031
+shader_parameter/edge_fog_max_strength = 1.0
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_ocean"]
-size = Vector3(500, 250, 500)
+size = Vector3(1000, 500, 1000)
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_clouds"]
 render_priority = -10
@@ -167,6 +166,7 @@ size = Vector2(6000, 6000)
 script = ExtResource("2_54v6r")
 display_name = "hut"
 item_name = "hut"
+icon = ExtResource("119_hut_icon")
 type = 1
 capacity = 2
 job_title = "Builder"
@@ -176,6 +176,7 @@ food_chance = 0.0
 build_cost = {
 "wood": 3
 }
+min_solidity = 0.3
 metadata/_custom_type_script = "uid://b4i7dfy6u3e8w"
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_2f3dj"]
@@ -334,6 +335,144 @@ font_color = Color(0.8, 0.9, 1, 1)
 shadow_size = 5
 shadow_color = Color(0, 0, 0, 0.6)
 shadow_offset = Vector2(2, 2)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_gameover_blur"]
+shader = ExtResource("119_menu_blur")
+shader_parameter/blur_lod = 0.0
+shader_parameter/tint = Color(0.08, 0.08, 0.1, 1)
+shader_parameter/tint_strength = 0.45
+shader_parameter/vignette_strength = 0.35
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_panel"]
+content_margin_left = 28.0
+content_margin_top = 18.0
+content_margin_right = 28.0
+content_margin_bottom = 18.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.55)
+shadow_size = 24
+shadow_offset = Vector2(0, 10)
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_stat_chip"]
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_primary_normal"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_primary_pressed"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.08, 0.08, 0.1, 0.85)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.45)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_primary_hover"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.1, 0.1, 0.13, 0.78)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.55)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_secondary_normal"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_secondary_pressed"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.08, 0.08, 0.1, 0.85)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.45)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_gameover_btn_secondary_hover"]
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 12.0
+bg_color = Color(0.1, 0.1, 0.13, 0.78)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.55)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
 
 [sub_resource type="LabelSettings" id="LabelSettings_hint"]
 font = ExtResource("16_vlub6")
@@ -1458,20 +1597,21 @@ environment = ExtResource("3_gqmmt")
 
 [node name="DayNightCycle" type="Node3D" parent="." unique_id=1613808279 node_paths=PackedStringArray("sun", "world_environment", "cloud_layer")]
 script = ExtResource("29_fv21b")
+start_time = 0.35
 sun = NodePath("../Sun")
 world_environment = NodePath("../WorldEnvironment")
 moon_light_color = Color(0.10747395, 0.15688983, 0.42612538, 1)
-moon_light_energy = 1.0
 horizon_ambient_energy_bonus = 1.0
 compat_ambient_boost = 3.0
 night_sky_top_color = Color(0.1599277, 0.16012424, 0.29830307, 1)
 night_sky_horizon_color = Color(0.11185122, 0.11358113, 0.18917766, 1)
 night_fog_color = Color(0.11185122, 0.11358113, 0.18917766, 1)
+noon_fog_density = 0.9
 night_fog_density = 1.0
 noon_fog_depth_begin = 0.0
-noon_fog_depth_end = 500.0
+noon_fog_depth_end = 400.0
 night_fog_depth_begin = 0.0
-night_fog_depth_end = 100.0
+night_fog_depth_end = 300.0
 ocean_material = SubResource("ShaderMaterial_020yl")
 cloud_layer = NodePath("../CloudLayer")
 
@@ -1491,6 +1631,7 @@ BOUNCE_HEIGHT = 0.0
 fluid_damp = 15.0
 fluid_vertical_damp = 6.0
 sink_accel = 3.0
+health = 0.0
 
 [node name="Boat1" parent="." unique_id=322618501 instance=ExtResource("7_gqmmt")]
 transform = Transform3D(-0.96594673, -0.0606151, 0.25154075, 0, 0.9721717, 0.23426934, -0.25874108, 0.2262917, -0.9390661, 2.9489202, 3.5317965, 48.141335)
@@ -1502,15 +1643,10 @@ transform = Transform3D(-0.96594673, -0.039941363, 0.25563964, 0, 0.9880134, 0.1
 collision_mask = 1
 mass = 10.0
 
-[node name="WaterSurface" type="Node3D" parent="." unique_id=801661843]
+[node name="WaterSurface" type="Node3D" parent="." unique_id=801661843 node_paths=PackedStringArray("follow_target")]
 process_priority = 100
 script = ExtResource("32_water_surface")
-grid_cells = 160
-cell_size = 4.0
-directions_deg = PackedFloat32Array(0, 40, -35, 80)
-wavelengths = PackedFloat32Array(32, 40, 36, 48)
-amplitudes = PackedFloat32Array(0.5, 0.3, 0.16, 0.08)
-animate_in_editor = true
+follow_target = NodePath("../Player")
 material = SubResource("ShaderMaterial_020yl")
 
 [node name="WaterDebug" type="Node3D" parent="." unique_id=2024905295]
@@ -1913,12 +2049,16 @@ theme_override_fonts/font = ExtResource("16_vlub6")
 theme_override_font_sizes/font_size = 18
 text = "100%"
 
-[node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "name_dialog", "name_edit", "name_error", "name_confirm")]
+[node name="LoadingScreen" parent="." unique_id=700000040 instance=ExtResource("117_loading_screen")]
+blur_background = true
+
+[node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "loading_screen", "name_dialog", "name_edit", "name_error", "name_confirm")]
 process_mode = 3
 script = ExtResource("44_network")
 net_player_scene = ExtResource("45_net_player")
 net_players = NodePath("NetPlayers")
 status_label = NodePath("../NetworkHUD/Panel/StatusLabel")
+loading_screen = NodePath("../LoadingScreen")
 name_dialog = NodePath("../NameDialog")
 name_edit = NodePath("../NameDialog/Center/Panel/Margin/VBox/NameEdit")
 name_error = NodePath("../NameDialog/Center/Panel/Margin/VBox/ErrorLabel")
@@ -1926,13 +2066,23 @@ name_confirm = NodePath("../NameDialog/Center/Panel/Margin/VBox/ConfirmButton")
 
 [node name="NetPlayers" type="Node3D" parent="Network" unique_id=700000002]
 
-[node name="Spawner" type="MultiplayerSpawner" parent="Network" unique_id=700000003]
-_spawnable_scenes = PackedStringArray("uid://cknfqr1sh5grf")
-spawn_path = NodePath("../NetPlayers")
+[node name="Spawner" type="Node" parent="Network" unique_id=700000003]
+script = ExtResource("116_node_instantiator")
+spawn_type = 0
+target_location = NodePath("../NetPlayers")
+scene = ExtResource("45_net_player")
+replicate_on_join = true
+sync_starting_changes = true
+excluded_properties = PackedStringArray()
 
-[node name="CitizenSpawner" type="MultiplayerSpawner" parent="Network" unique_id=700000030]
-_spawnable_scenes = PackedStringArray("uid://cwik60akjhciu")
-spawn_path = NodePath("../../Builder")
+[node name="CitizenSpawner" type="Node" parent="Network" unique_id=700000030]
+script = ExtResource("116_node_instantiator")
+spawn_type = 0
+target_location = NodePath("../../Builder")
+scene = ExtResource("18_og1vs")
+replicate_on_join = true
+sync_starting_changes = true
+excluded_properties = PackedStringArray()
 
 [node name="WorldSync" type="Node" parent="Network" unique_id=700000031 node_paths=PackedStringArray("builder", "day_night")]
 script = ExtResource("46_world_sync")
@@ -2308,58 +2458,195 @@ horizontal_alignment = 2
 script = ExtResource("103_time_control")
 speed_label = NodePath("../PlayerHUD/SpeedLabel")
 
-[node name="GameOver" type="CanvasLayer" parent="." unique_id=1492971480 node_paths=PackedStringArray("title_label", "reason_label", "restart_button", "quit_button")]
+[node name="GameOver" type="CanvasLayer" parent="." unique_id=1492971480 node_paths=PackedStringArray("title_label", "reason_label", "restart_button", "quit_button", "dim_rect", "top_panel", "bottom_panel", "eyebrow_label", "days_value_label", "citizens_value_label", "discoveries_value_label")]
 layer = 30
-visible = false
 script = ExtResource("103_game_over")
-title_label = NodePath("Center/VBox/Title")
-reason_label = NodePath("Center/VBox/Reason")
-restart_button = NodePath("Center/VBox/Restart")
-quit_button = NodePath("Center/VBox/Quit")
+title_label = NodePath("TopBar/VBox/Title")
+reason_label = NodePath("TopBar/VBox/Reason")
+restart_button = NodePath("BottomBar/Buttons/Restart")
+quit_button = NodePath("BottomBar/Buttons/Quit")
+dim_rect = NodePath("Dim")
+top_panel = NodePath("TopBar")
+bottom_panel = NodePath("BottomBar")
+eyebrow_label = NodePath("TopBar/VBox/Eyebrow")
+days_value_label = NodePath("BottomBar/StatsRow/DaysChip/VBox/Value")
+citizens_value_label = NodePath("BottomBar/StatsRow/CitizensChip/VBox/Value")
+discoveries_value_label = NodePath("BottomBar/StatsRow/DiscoveriesChip/VBox/Value")
 
 [node name="Dim" type="ColorRect" parent="GameOver" unique_id=270962869]
+material = SubResource("ShaderMaterial_gameover_blur")
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0, 0, 0, 0.8)
+mouse_filter = 2
+color = Color(0, 0, 0, 1)
 
-[node name="Center" type="CenterContainer" parent="GameOver" unique_id=667970857]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
+[node name="TopBar" type="PanelContainer" parent="GameOver" unique_id=1492971490]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -240.0
+offset_top = 36.0
+offset_right = 240.0
+offset_bottom = 176.0
 grow_horizontal = 2
-grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("34_dgi5k")
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_panel")
 
-[node name="VBox" type="VBoxContainer" parent="GameOver/Center" unique_id=535087865]
+[node name="VBox" type="VBoxContainer" parent="GameOver/TopBar" unique_id=535087865]
 layout_mode = 2
-theme_override_constants/separation = 16
+mouse_filter = 2
+theme_override_constants/separation = 6
 
-[node name="Title" type="Label" parent="GameOver/Center/VBox" unique_id=259189781]
+[node name="Eyebrow" type="Label" parent="GameOver/TopBar/VBox" unique_id=1492971491]
 layout_mode = 2
-theme_override_font_sizes/font_size = 64
+theme_override_colors/font_color = Color(1, 1, 1, 0.65)
+theme_override_font_sizes/font_size = 13
+text = "YOUR JOURNEY HAS ENDED"
+horizontal_alignment = 1
+
+[node name="Title" type="Label" parent="GameOver/TopBar/VBox" unique_id=259189781]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.92, 0.95, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_constants/shadow_offset_x = 0
+theme_override_constants/shadow_offset_y = 3
+theme_override_font_sizes/font_size = 46
 text = "GAME OVER"
 horizontal_alignment = 1
 
-[node name="Reason" type="Label" parent="GameOver/Center/VBox" unique_id=478420186]
+[node name="Reason" type="Label" parent="GameOver/TopBar/VBox" unique_id=478420186]
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(0.92, 0.92, 0.95, 0.85)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="BottomBar" type="VBoxContainer" parent="GameOver" unique_id=667970857]
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -188.0
+offset_right = 260.0
+offset_bottom = -32.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme = ExtResource("34_dgi5k")
+theme_override_constants/separation = 12
+
+[node name="StatsRow" type="HBoxContainer" parent="GameOver/BottomBar" unique_id=1492971493]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="DaysChip" type="PanelContainer" parent="GameOver/BottomBar/StatsRow" unique_id=1492971494]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_stat_chip")
+
+[node name="VBox" type="VBoxContainer" parent="GameOver/BottomBar/StatsRow/DaysChip" unique_id=1492971495]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Value" type="Label" parent="GameOver/BottomBar/StatsRow/DaysChip/VBox" unique_id=1492971496]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
 horizontal_alignment = 1
 
-[node name="Restart" type="Button" parent="GameOver/Center/VBox" unique_id=917349835]
+[node name="Label" type="Label" parent="GameOver/BottomBar/StatsRow/DaysChip/VBox" unique_id=1492971497]
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+theme_override_font_sizes/font_size = 12
+text = "DAYS SURVIVED"
+horizontal_alignment = 1
+
+[node name="CitizensChip" type="PanelContainer" parent="GameOver/BottomBar/StatsRow" unique_id=1492971498]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_stat_chip")
+
+[node name="VBox" type="VBoxContainer" parent="GameOver/BottomBar/StatsRow/CitizensChip" unique_id=1492971499]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Value" type="Label" parent="GameOver/BottomBar/StatsRow/CitizensChip/VBox" unique_id=1492971500]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+
+[node name="Label" type="Label" parent="GameOver/BottomBar/StatsRow/CitizensChip/VBox" unique_id=1492971501]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+theme_override_font_sizes/font_size = 12
+text = "CITIZENS"
+horizontal_alignment = 1
+
+[node name="DiscoveriesChip" type="PanelContainer" parent="GameOver/BottomBar/StatsRow" unique_id=1492971502]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_gameover_stat_chip")
+
+[node name="VBox" type="VBoxContainer" parent="GameOver/BottomBar/StatsRow/DiscoveriesChip" unique_id=1492971503]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="Value" type="Label" parent="GameOver/BottomBar/StatsRow/DiscoveriesChip/VBox" unique_id=1492971504]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+
+[node name="Label" type="Label" parent="GameOver/BottomBar/StatsRow/DiscoveriesChip/VBox" unique_id=1492971505]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 0.6)
+theme_override_font_sizes/font_size = 12
+text = "DISCOVERIES"
+horizontal_alignment = 1
+
+[node name="Buttons" type="HBoxContainer" parent="GameOver/BottomBar" unique_id=1492971507]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Restart" type="Button" parent="GameOver/BottomBar/Buttons" unique_id=917349835]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.95, 0.98, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_gameover_btn_primary_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_gameover_btn_primary_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_gameover_btn_primary_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_gameover_btn_primary_hover")
 text = "Start a new civilisation"
 
-[node name="Quit" type="Button" parent="GameOver/Center/VBox" unique_id=1367083477]
+[node name="Quit" type="Button" parent="GameOver/BottomBar/Buttons" unique_id=1367083477]
 layout_mode = 2
-theme_override_font_sizes/font_size = 28
-text = "Quit"
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.88, 0.88, 0.92, 0.9)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_gameover_btn_secondary_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_gameover_btn_secondary_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_gameover_btn_secondary_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_gameover_btn_secondary_hover")
+text = "Quit to menu"
 
 [node name="SleepOverlay" type="CanvasLayer" parent="." unique_id=1066679907 node_paths=PackedStringArray("black", "label")]
 layer = 4
-visible = false
 script = ExtResource("102_sleep_overlay")
 black = NodePath("Black")
 label = NodePath("Label")
@@ -2407,7 +2694,6 @@ label_settings = SubResource("LabelSettings_hint")
 layer = 7
 
 [node name="Crosshair" type="Label" parent="ShiftLockHUD" unique_id=700000033]
-visible = false
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
@@ -2445,7 +2731,6 @@ text = "Offline"
 horizontal_alignment = 1
 
 [node name="NameDialog" parent="." unique_id=1153707860 instance=ExtResource("44_txyw0")]
-visible = false
 
 [node name="PauseMenu" parent="." unique_id=1295153958 node_paths=PackedStringArray("sun", "camera", "view", "save_manager", "name_dialog", "save_dialog") instance=ExtResource("46_nvyfr")]
 sun = NodePath("../Sun")
@@ -2456,6 +2741,14 @@ name_dialog = NodePath("../NameDialog")
 save_dialog = NodePath("../SaveManager/SaveDialog")
 
 [node name="PolicyEditor" parent="." unique_id=1485036312 instance=ExtResource("104_policy_editor")]
+
+[node name="BuildMenu" parent="." unique_id=1485036313 instance=ExtResource("118_build_menu")]
+
+[node name="MobileHUD" parent="." unique_id=912345699 instance=ExtResource("114_mobile_hud")]
+visible = false
+
+[node name="InventoryBar" parent="." unique_id=912345700 instance=ExtResource("115_inventory_bar")]
+visible = false
 
 [node name="Innovation" type="Node" parent="." unique_id=493407524]
 script = ExtResource("105_innovation")
@@ -2475,15 +2768,27 @@ offset_left = 20.0
 offset_top = 60.0
 offset_right = 84.0
 offset_bottom = 124.0
-tooltip_text = "Tribal Wisdom (research, R)"
+tooltip_text = "Tribal Wisdom (research, G)"
 focus_mode = 0
 theme = ExtResource("34_dgi5k")
 icon = ExtResource("113_research_icon")
+alignment = 0
 icon_alignment = 1
 expand_icon = true
 
+[node name="Label" type="Label" parent="ResearchHUD/IconButton" unique_id=1683320519]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = -22.0
+offset_right = 46.0
+offset_bottom = -3.0
+grow_vertical = 0
+text = "G"
+
 [node name="Toast" type="PanelContainer" parent="ResearchHUD" unique_id=54483541]
-visible = false
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
@@ -2619,3 +2924,5 @@ bus = &"Underwater"
 parameters/looping = true
 script = ExtResource("24_og1vs")
 camera = NodePath("../View/Camera")
+sea_near_db = 6.0
+sea_far_db = -6.0

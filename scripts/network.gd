@@ -1,39 +1,32 @@
 extends Node
 class_name Network
 
-## One shared game server that everybody plays on (Godot high-level multiplayer over WebSockets, which -- unlike
-## ENet -- also works from a web export).
+## Multiplayer networking powered by GD-Sync (works on both Desktop and Web/HTML5 exports).
 ##
-## CLIENT (the normal game): asks for a username (remembered for next time), then connects to `server_url`, shows
-## the status in the HUD label, and retries every few seconds if the server cannot be reached.
-## SERVER: the same project run as the dedicated server. It is picked when the build has the "dedicated_server"
-## feature, runs headless, or is started with the argument `--server` (or the feature tag `server`):
-##     godot --headless --path . -- --server
-## Optional server arguments:  --port=8910   --tls-key=<key.pem> --tls-cert=<fullchain.pem>
-## A browser on an https page (itch.io) can only open wss:// connections, so the server needs TLS: give it the
-## key/cert arguments above, or put a TLS proxy (Caddy, nginx, Cloudflare Tunnel) in front of it.
-##
-## Everyone plays their own copy of the world; what is shared is the players themselves: position, name,
-## health, hunger, energy and pushing each other (see net_player.gd).
+## Connects to GD-Sync, joins (or creates) a shared lobby, and uses GD-Sync's automatic host election:
+## - The host simulates the world (`Globals.hosting_world = true`).
+## - Other players in the lobby are clients (`Globals.online_client = true`).
+## - If GD-Sync cannot be reached on the first attempt, falls back to offline standalone play.
 
-const DEFAULT_PORT := 8910
-const BUFFER_SIZE := 1 << 20 # bytes; the default (64 KB) is too small for catching a new player up
 const PROFILE_PATH := "user://profile.cfg" # on the web, user:// lives in the browser's IndexedDB, so it persists
 const MAX_NAME_LENGTH := 16
 const MIN_NAME_LENGTH := 2
+const MENU_SCENE := "res://scenes/main_menu.tscn"
+const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot before showing the game anyway
+const MAX_LOBBY_PLAYERS := 4
+const QUIT_SAVE_TIMEOUT := 6.0 # seconds the window close waits for the cloud save before quitting anyway
 
-## Address of the game server, e.g. "wss://play.example.com" (or "ws://127.0.0.1:8910" for testing).
-@export var server_url := "ws://127.0.0.1:8910"
+@export var lobby_name := "TheUnrulyFew"
 @export var retry_seconds := 5.0
-## If the very first connection attempt fails (no server running, or a browser page that cannot reach it), play on
-## your own copy of the world instead of sitting in a world where nothing responds. Never kicks in once you have
-## been connected: a dropped connection still just retries.
+## If the very first connection attempt fails, play on your own copy of the world instead of sitting idle.
 @export var offline_fallback := true
-@export var connect_timeout := 8.0 # seconds before an attempt that neither succeeds nor fails is given up
+@export var connect_timeout := 60.0 # seconds before an attempt that neither succeeds nor fails is given up (covers LB retries + top-3 UDP + TCP fallback)
 @export var net_player_scene: PackedScene
-## Parent of all avatars. The MultiplayerSpawner's spawn path points here.
+## Parent of all avatars. The GD-Sync Spawner NodeInstantiator targets here.
 @export var net_players: Node3D
 @export var status_label: Label
+## Cover shown while connecting, joining the lobby and receiving the world (scenes/ui/loading_screen.tscn)
+@export var loading_screen: LoadingScreen
 
 @export_group("Username dialog")
 @export var name_dialog: CanvasLayer
@@ -43,7 +36,6 @@ const MIN_NAME_LENGTH := 2
 
 var player_name := ""
 var player_color := Color.WHITE # random on the first visit, then remembered (see _load_saved_color)
-var _is_server := false
 var _connected := false
 var _ever_connected := false
 var _standalone := false
@@ -52,64 +44,119 @@ var _retry_left := -1.0
 var _last_status := ""
 var _names := {} # server only: peer id -> name
 var _colors := {} # server only: peer id -> colour
+var _register_times := {} # server only: peer id -> last register_player msec
+var _awaiting_snapshot := false # joined as a client, the host's world snapshot has not arrived yet
+var _snapshot_received := false
+var _snapshot_left := -1.0
+var _snapshot_retry_left := -1.0
+var _exiting := false
+var _cloud_applied := false
+var _quit_saved := false
+
+@onready var spawner: NodeInstantiator = $Spawner
+@onready var citizen_spawner: NodeInstantiator = $CitizenSpawner
 
 
 func _ready() -> void:
-	_is_server = OS.has_feature("dedicated_server") or OS.has_feature("server") \
-			or DisplayServer.get_name() == "headless" \
-			or "--server" in OS.get_cmdline_user_args() or "--server" in OS.get_cmdline_args()
-	print("Network: starting as %s" % ("SERVER" if _is_server else "client"))
-	Globals.hosting_world = _is_server # the server simulates the world (the Builder waits a frame before it checks this)
-	Globals.online_client = not _is_server
+	Globals.hosting_world = false
+	Globals.online_client = true
 	Globals.network = self
-	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.connected_to_server.connect(_on_connected_to_server)
-	multiplayer.connection_failed.connect(_on_connection_failed)
-	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	if _is_server:
-		name_dialog.visible = false
-		_start_server()
-		_play_intro.call_deferred() # no name dialog to wait for: the server runs the fly-in straight away
-	else:
-		_ask_for_name()
+	GDSync.expose_func(register_player)
+	GDSync.expose_func(apply_roster, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.connected.connect(_on_gdsync_connected)
+	GDSync.connection_failed.connect(_on_connection_failed)
+	GDSync.disconnected.connect(_on_server_disconnected)
+	GDSync.lobby_joined.connect(_on_lobby_joined)
+	GDSync.lobby_join_failed.connect(_on_lobby_join_failed)
+	GDSync.lobby_created.connect(_on_lobby_created)
+	GDSync.lobby_creation_failed.connect(_on_lobby_creation_failed)
+	GDSync.client_joined.connect(_on_peer_connected)
+	GDSync.client_left.connect(_on_peer_disconnected)
+	GDSync.host_changed.connect(_on_host_changed)
+	if loading_screen != null:
+		loading_screen.cancelled.connect(_on_loading_cancelled)
+	var data_controller = GDSync._data_controller
+	if data_controller != null:
+		# Window close: GD-Sync's close handler quits right after updating the friend status, so the cloud save has to be
+		# awaited here, while the tree is still running (an _exit_tree save would start too late to ever finish)
+		data_controller.pre_quit_callable = _save_before_quit
+	if Globals.world_sync != null:
+		(Globals.world_sync as WorldSync).snapshot_loaded.connect(_on_snapshot_received)
+	_ask_for_name()
 
 
 func _process(delta: float) -> void:
-	if _is_server:
-		_set_status("Server: %d player%s" % [net_players.get_child_count(), "" if net_players.get_child_count() == 1 else "s"])
-		return
 	if _standalone:
 		return
 	if _connect_left >= 0.0:
 		_connect_left -= delta
 		if _connect_left < 0.0 and not _connected:
+			push_warning("Network: GD-Sync connection timed out after %.1fs" % connect_timeout)
+			_print_gdsync_log()
 			_fail()
 			return
 	if _connected:
-		var count := net_players.get_child_count()
-		_set_status("Online: %d player%s" % [count, "" if count == 1 else "s"])
+		if _awaiting_snapshot:
+			_snapshot_left -= delta
+			_snapshot_retry_left -= delta
+			if _snapshot_retry_left <= 0.0 and Globals.world_sync != null:
+				_snapshot_retry_left = 3.0
+				(Globals.world_sync as WorldSync).request_snapshot()
+			if _snapshot_left < 0.0:
+				push_warning("Network: the host's world snapshot did not arrive, showing the game anyway")
+				_finish_loading()
+		else:
+			var count := net_players.get_child_count()
+			var role := "Host" if GDSync.is_host() else "Online"
+			_set_status("%s: %d player%s" % [role, count, "" if count == 1 else "s"])
 	elif _retry_left >= 0.0:
 		_retry_left -= delta
 		if _retry_left < 0.0:
 			_connect()
 		else:
-			_set_status("Could not reach the server.\nRetrying in %d s ..." % ceili(_retry_left))
+			_set_status("Could not reach GD-Sync.\nRetrying in %d s ..." % ceili(_retry_left))
+			_loading_stage("Could not reach the server.\nRetrying in %d s ..." % ceili(_retry_left), 0.5)
 
-
-# The SceneTree's multiplayer peer outlives this node: reload_current_scene() (loading a save) frees the Network, but the old
-# WebSocket server keeps its port and an old client its socket, so the fresh Network's create_server() then fails with
-# "already in use" (error 22). Hand everything back when this node leaves the tree, and again before starting a server.
-func _release_old_peer() -> void:
-	var old := multiplayer.multiplayer_peer
-	if old != null and not (old is OfflineMultiplayerPeer):
-		old.close()
-	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 func _exit_tree() -> void:
-	_release_old_peer()
+	_exiting = true
+	var data_controller = GDSync._data_controller
+	if data_controller != null and data_controller.pre_quit_callable.get_object() == self:
+		data_controller.pre_quit_callable = Callable()
+	if CloudAccount.is_logged_in() and not _quit_saved:
+		_quit_saved = true
+		CloudAccount.save_player_data() # the snapshot is taken synchronously; the request finishes in the autoload
+	if GDSync.is_active():
+		GDSync.stop_multiplayer()
 	if Globals.network == self:
 		Globals.network = null
+
+
+## Awaited by GD-Sync's window-close handler before it quits: saves the cloud profile and waits for the reply (with a timeout)
+func _save_before_quit() -> void:
+	_exiting = true # no lobby joins or reconnect attempts while the save is in flight
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.paused = false # a paused tree would stall the HTTP request
+	if _quit_saved or not CloudAccount.is_logged_in():
+		return
+	_quit_saved = true
+	var state := {"done": false}
+	var run_save := func() -> void:
+		await CloudAccount.save_player_data()
+		state["done"] = true
+	run_save.call()
+	var waited := 0.0
+	while not state["done"] and waited < QUIT_SAVE_TIMEOUT:
+		await tree.create_timer(0.05).timeout
+		waited += 0.05
+
+
+# Account requests (CloudAccount) start GD-Sync on their own, which fires the same signals as joining the world. This node only
+# reacts to them while it is actually connecting to play: not when offline (standalone) or leaving.
+func _ignoring_gdsync() -> bool:
+	return _standalone or _exiting
 
 
 # --- Username ---
@@ -118,11 +165,17 @@ func _exit_tree() -> void:
 # The game is paused behind it so nothing happens (or gets typed into the world) meanwhile.
 func _ask_for_name() -> void:
 	name_edit.max_length = MAX_NAME_LENGTH
-	name_edit.text = _load_saved_name()
+	name_edit.text = load_saved_name()
 	player_color = _load_saved_color()
 	name_error.text = ""
 	name_confirm.pressed.connect(_on_name_confirmed)
 	name_edit.text_submitted.connect(_on_name_confirmed)
+	if Globals.came_from_menu:
+		# The main menu already asked for the name: no dialog, straight on to the loading screen
+		name_edit.text = Globals.menu_player_name
+		_loading_stage("Preparing the world ...", 0.4)
+		_confirm_from_menu()
+		return
 	name_dialog.visible = true
 	get_tree().paused = true
 	if _is_touch_web():
@@ -134,6 +187,14 @@ func _ask_for_name() -> void:
 		name_edit.grab_focus()
 		name_edit.select_all()
 	_set_status("Choose a name")
+
+
+# Waits for the Builder's start-up (it needs two frames before it spawns citizens), so an offline start spawns on solid ground
+func _confirm_from_menu() -> void:
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_on_name_confirmed()
 
 
 # Phones/tablets in the browser (itch.io mobile page)
@@ -158,6 +219,10 @@ func _on_name_confirmed(_text: String = "") -> void:
 	if clean.length() < MIN_NAME_LENGTH:
 		name_error.text = "Please enter at least %d characters." % MIN_NAME_LENGTH
 		return
+	var problem := NameFilter.rejection_reason(clean)
+	if not problem.is_empty():
+		name_error.text = problem
+		return
 	player_name = clean
 	_save_name(clean)
 	if Globals.player != null and Globals.player.has_method("set_body_color"):
@@ -167,16 +232,30 @@ func _on_name_confirmed(_text: String = "") -> void:
 		own_plate.set_player_name(clean) # your own name above your own head
 	name_dialog.visible = false
 	name_edit.release_focus()
-	DisplayServer.virtual_keyboard_hide()
+	if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		DisplayServer.virtual_keyboard_hide()
 	get_tree().paused = false
-	_play_intro()
-	_connect()
+	if loading_screen != null:
+		# The fly-in waits until the loading cover lifts, otherwise it would play out behind it
+		if not loading_screen.finished.is_connected(_play_intro):
+			loading_screen.finished.connect(_play_intro, CONNECT_ONE_SHOT)
+	else:
+		_play_intro()
+	if Globals.menu_offline:
+		_go_standalone()
+	else:
+		_connect()
 
 
 # Camera fly-in from above the huts into the game (view.gd, IntroCamTransition). Runs for the client once the name is
 # confirmed, and straight away on the server (which has no name dialog), otherwise View would sit on the opening shot.
 func _play_intro() -> void:
-	var view_node := get_tree().get_first_node_in_group("view")
+	if _exiting or not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	var view_node := tree.get_first_node_in_group("view")
 	if view_node != null and view_node.has_method("play_intro"):
 		view_node.call("play_intro")
 
@@ -185,21 +264,28 @@ static func sanitize_name(text: String) -> String:
 	var out := ""
 	for ch in text.strip_edges():
 		var code := ch.unicode_at(0)
-		if code >= 32 and code != 127:
+		# No control characters, and none of the invisible/stacking ones (zero-width, text direction overrides, combining marks)
+		var invisible := (code >= 0x200B and code <= 0x200F) or (code >= 0x202A and code <= 0x202E) \
+				or (code >= 0x2060 and code <= 0x206F) or code == 0xFEFF or (code >= 0x0300 and code <= 0x036F)
+		if code >= 32 and code != 127 and not invisible:
 			out += ch
 	return out.substr(0, MAX_NAME_LENGTH).strip_edges()
 
 
-func _load_saved_name() -> String:
+static func load_saved_name() -> String:
 	var cfg := ConfigFile.new()
 	if cfg.load(PROFILE_PATH) != OK:
 		return ""
-	return sanitize_name(str(cfg.get_value("player", "name", "")))
+	var saved := sanitize_name(str(cfg.get_value("player", "name", "")))
+	return saved if NameFilter.is_acceptable(saved) else "" # a name saved before the filter existed may no longer pass
 
 
 # Random hue (that is what tells players apart), kept bright enough to read against the ground. Stored with the
 # name, so the same player keeps the same colour from visit to visit.
 func _load_saved_color() -> Color:
+	var cloud_color = CloudAccount.saved_color_or_null()
+	if cloud_color is Color:
+		return cloud_color
 	var cfg := ConfigFile.new()
 	if cfg.load(PROFILE_PATH) == OK and cfg.has_section_key("player", "color"):
 		return Color.html(str(cfg.get_value("player", "color")))
@@ -214,69 +300,99 @@ func _save_name(value: String) -> void:
 	cfg.save(PROFILE_PATH)
 
 
-# The client tells the server its name once connected; the server stores it on the avatar, which replicates it.
-@rpc("any_peer", "call_remote", "reliable")
+# The client tells the host its name once connected; the host stores it on the avatar, which replicates it.
 func register_player(requested_name: String, requested_color: Color) -> void:
-	if not multiplayer.is_server():
+	if not GDSync.is_host():
 		return
-	var id := multiplayer.get_remote_sender_id()
+	var id: int = GDSync.get_sender_id()
+	var now := Time.get_ticks_msec()
+	if now - int(_register_times.get(id, 0)) < 1000:
+		return
+	_register_times[id] = now
 	var clean := sanitize_name(requested_name)
-	if clean.is_empty():
+	if clean.is_empty() or not NameFilter.is_acceptable(clean): # the host doesn't trust the client's own check
 		clean = "Player"
 	_names[id] = clean
-	var color := Color(clampf(requested_color.r, 0.0, 1.0), clampf(requested_color.g, 0.0, 1.0), clampf(requested_color.b, 0.0, 1.0))
+	var r := clampf(requested_color.r, 0.0, 1.0) if is_finite(requested_color.r) else 1.0
+	var g := clampf(requested_color.g, 0.0, 1.0) if is_finite(requested_color.g) else 0.55
+	var b := clampf(requested_color.b, 0.0, 1.0) if is_finite(requested_color.b) else 0.2
+	var color := Color(r, g, b)
 	_colors[id] = color
-	var avatar := net_players.get_node_or_null(str(id)) as NetPlayer
+	var avatar := find_avatar(id)
 	if avatar != null:
 		avatar.player_name = clean
 		avatar.player_color = color
+	_broadcast_roster()
+
+
+## Host -> everybody: every player's name and colour. The avatars' "Sync" only sends changes, so a player who joins later never
+## received what was set before they arrived (other players showed up orange with no nametag). The full roster is re-sent whenever
+## somebody registers, and NetPlayer reads names and colours from here.
+func _broadcast_roster() -> void:
+	var names := _names.duplicate()
+	var colors := _colors.duplicate()
+	names[GDSync.get_client_id()] = player_name
+	colors[GDSync.get_client_id()] = player_color
+	GDSync.call_func(apply_roster, names, colors)
+
+
+func apply_roster(names: Dictionary, colors: Dictionary) -> void:
+	if GDSync.is_host() or names.size() > MAX_LOBBY_PLAYERS * 2 or colors.size() > MAX_LOBBY_PLAYERS * 2:
+		return
+	var clean_names := {}
+	for id in names:
+		if id is int and names[id] is String:
+			var clean := sanitize_name(names[id])
+			clean_names[id] = clean if NameFilter.is_acceptable(clean) else "Player"
+	var clean_colors := {}
+	for id in colors:
+		var c = colors[id]
+		if id is int and c is Color and is_finite(c.r) and is_finite(c.g) and is_finite(c.b):
+			clean_colors[id] = Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0))
+	_names = clean_names
+	_colors = clean_colors
+
+
+func roster_name(peer_id: int) -> String:
+	return String(_names.get(peer_id, ""))
+
+
+## null when this peer's colour is not known yet
+func roster_color(peer_id: int):
+	return _colors.get(peer_id, null)
 
 
 # --- Connecting ---
 
-func _start_server() -> void:
-	var port := int(_user_arg("--port=", str(DEFAULT_PORT)))
-	_release_old_peer() # a reload (loading a save) leaves the previous run's socket open on this port
-	var peer := WebSocketMultiplayerPeer.new()
-	peer.inbound_buffer_size = BUFFER_SIZE # a late joiner is sent the world's history in big chunks
-	peer.outbound_buffer_size = BUFFER_SIZE
-	var err := peer.create_server(port, "*", _tls_options())
-	if err != OK:
-		if err == ERR_ALREADY_IN_USE:
-			push_error("Network: port %d is already in use -- is another server (or a second copy of the game started as a server) running?" % port)
-		else:
-			push_error("Network: could not start the server on port %d (error %d)." % [port, err])
-		_set_status("Server failed to start (error %d)" % err)
-		return
-	multiplayer.multiplayer_peer = peer
-	print("Network: server listening on port %d" % port)
-
-
 func _connect() -> void:
 	_retry_left = -1.0
-	var peer := WebSocketMultiplayerPeer.new()
-	peer.inbound_buffer_size = BUFFER_SIZE
-	peer.outbound_buffer_size = BUFFER_SIZE
-	var err := peer.create_client(server_url)
-	if err != OK:
-		_fail()
-		return
-	multiplayer.multiplayer_peer = peer
 	_connect_left = connect_timeout
-	_set_status("Connecting to the server ...")
+	_awaiting_snapshot = false
+	_snapshot_received = false
+	if GDSync.is_active():
+		if GDSync.get_client_id() >= 0:
+			print("Network: GD-Sync already connected (client_id=%d), joining lobby..." % GDSync.get_client_id())
+			_on_gdsync_connected.call_deferred()
+			return
+		print("Network: GD-Sync connection already in progress...")
+	else:
+		print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
+		GDSync.start_multiplayer()
+	_set_status("Connecting to GD-Sync ...")
+	_loading_stage("Connecting to the server ...", 0.5)
 
 
 # Back to offline and try again shortly
 func _fail() -> void:
+	if _exiting or _standalone or not is_inside_tree():
+		return
 	_connected = false
 	_connect_left = -1.0
 	if offline_fallback and not _ever_connected:
 		_go_standalone()
 		return
-	var peer := multiplayer.multiplayer_peer
-	if peer != null:
-		peer.close()
-	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if GDSync.is_active():
+		GDSync.stop_multiplayer()
 	for avatar in net_players.get_children():
 		avatar.queue_free()
 	_retry_left = retry_seconds
@@ -285,14 +401,12 @@ func _fail() -> void:
 # No server to talk to: become our own server. The Builder and the citizens run here, and nothing waits for requests
 # that would never be answered (every click on an object, a tree or a build site is a request while online_client).
 func _go_standalone() -> void:
-	if _standalone:
+	if _standalone or _exiting or not is_inside_tree():
 		return
 	_standalone = true
 	_retry_left = -1.0
-	var peer := multiplayer.multiplayer_peer
-	if peer != null and not (peer is OfflineMultiplayerPeer):
-		peer.close()
-	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if GDSync.is_active():
+		GDSync.stop_multiplayer()
 	for avatar in net_players.get_children():
 		avatar.queue_free()
 	Globals.hosting_world = true
@@ -300,28 +414,15 @@ func _go_standalone() -> void:
 	var builder := Globals.builder as Builder
 	if builder != null:
 		builder.spawn_citizens(builder.starting_citizens) # a client never spawns them, the server does
-	print("Network: no server reachable, playing offline")
-	_set_status("Offline (no server reachable)")
-
-
-func _tls_options() -> TLSOptions:
-	var key_path := _user_arg("--tls-key=", "")
-	var cert_path := _user_arg("--tls-cert=", "")
-	if key_path.is_empty() or cert_path.is_empty():
-		return null
-	var key := CryptoKey.new()
-	var cert := X509Certificate.new()
-	if key.load(key_path) != OK or cert.load(cert_path) != OK:
-		push_error("Network: could not load the TLS key/certificate, starting without TLS.")
-		return null
-	return TLSOptions.server(key, cert)
-
-
-func _user_arg(prefix: String, default: String) -> String:
-	for arg in OS.get_cmdline_user_args() + OS.get_cmdline_args():
-		if arg.begins_with(prefix):
-			return arg.trim_prefix(prefix)
-	return default
+	if Globals.menu_offline:
+		print("Network: playing offline")
+		_set_status("Offline")
+		_finish_loading()
+	else:
+		print("Network: GD-Sync unreachable, playing offline")
+		_set_status("Offline (GD-Sync unreachable)")
+		_loading_stage("Could not reach the server.\nStarting an offline game ...", 0.9)
+		_finish_loading_after(1.5)
 
 
 func _set_status(text: String) -> void:
@@ -331,48 +432,263 @@ func _set_status(text: String) -> void:
 			status_label.text = text
 
 
-# --- Avatars (only the server creates/removes them; the spawner replicates that to everyone) ---
+# --- Avatars & replicated nodes (only the host creates/removes them; NodeInstantiator replicates to everyone) ---
+
+func can_replicate_nodes() -> bool:
+	return GDSync.is_active() and GDSync.is_host()
+
+
+func instantiate_citizen() -> Node:
+	return citizen_spawner.instantiate_node()
+
+
+func find_avatar(peer_id: int) -> NetPlayer:
+	for child in net_players.get_children():
+		var avatar := child as NetPlayer
+		if avatar != null and avatar.owner_id == peer_id:
+			return avatar
+	return null
+
 
 func _add_avatar(peer_id: int) -> void:
-	if net_players.has_node(str(peer_id)):
+	if find_avatar(peer_id) != null:
 		return
-	var avatar := net_player_scene.instantiate() as NetPlayer
-	avatar.name = str(peer_id) # must be set before it enters the tree: NetPlayer reads its owner from it
-	avatar.player_name = _names.get(peer_id, "")
-	avatar.player_color = _colors.get(peer_id, avatar.player_color)
-	net_players.add_child(avatar)
+	var avatar := (spawner.instantiate_node() if can_replicate_nodes() else net_player_scene.instantiate()) as NetPlayer
+	avatar.owner_id = peer_id
+	if peer_id == GDSync.get_client_id():
+		avatar.player_name = player_name
+		avatar.player_color = player_color
+	else:
+		avatar.player_name = _names.get(peer_id, "")
+		avatar.player_color = _colors.get(peer_id, avatar.player_color)
+	if not can_replicate_nodes():
+		net_players.add_child(avatar)
 
 
 func _remove_avatar(peer_id: int) -> void:
-	var avatar := net_players.get_node_or_null(str(peer_id))
+	var avatar := find_avatar(peer_id)
 	if avatar != null:
 		avatar.queue_free()
 	_names.erase(peer_id)
 	_colors.erase(peer_id)
+	_register_times.erase(peer_id)
 
 
 # --- Connection signals ---
 
+func _on_gdsync_connected() -> void:
+	if _ignoring_gdsync():
+		return
+	print("Network: GD-Sync connected (client_id=%d), joining lobby '%s'..." % [GDSync.get_client_id(), lobby_name])
+	_set_status("Joining lobby ...")
+	_loading_stage("Joining the world ...", 0.65)
+	GDSync.lobby_join(lobby_name)
+
+
+func _on_lobby_join_failed(_name: String, _error: int) -> void:
+	if _ignoring_gdsync():
+		return
+	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_IS_FULL:
+		push_warning("Network: lobby '%s' is full (max %d players)" % [_name, MAX_LOBBY_PLAYERS])
+		leave_to_menu("Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
+		return
+	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_DOES_NOT_EXIST:
+		print("Network: lobby_join('%s') failed (does not exist), creating lobby (max %d)..." % [_name, MAX_LOBBY_PLAYERS])
+		GDSync.lobby_create(lobby_name, "", true, MAX_LOBBY_PLAYERS)
+		return
+	push_warning("Network: lobby_join('%s') failed (error=%d)" % [_name, _error])
+	_fail.call_deferred()
+
+
+func _on_lobby_created(_name: String) -> void:
+	if _ignoring_gdsync():
+		return
+	print("Network: lobby '%s' created, joining..." % _name)
+	GDSync.lobby_join(lobby_name)
+
+
+func _on_lobby_creation_failed(_name: String, _error: int) -> void:
+	if _ignoring_gdsync():
+		return
+	push_warning("Network: GD-Sync lobby_creation_failed('%s', error=%d)" % [_name, _error])
+	_fail.call_deferred()
+
+
+func _on_lobby_joined(_name: String) -> void:
+	if _ignoring_gdsync():
+		return
+	_connected = true
+	_ever_connected = true
+	_connect_left = -1.0
+	var is_host: bool = GDSync.is_host()
+	Globals.hosting_world = is_host
+	Globals.online_client = not is_host
+	if is_host:
+		for client_id in GDSync.lobby_get_all_clients():
+			_add_avatar(client_id)
+		var builder := Globals.builder as Builder
+		if builder != null and builder.citizens.is_empty():
+			builder.spawn_citizens(builder.starting_citizens)
+		_finish_loading()
+	else:
+		GDSync.call_func_on(GDSync.get_host(), register_player, player_name, player_color)
+		# The host streams the world to a joining client; wait for it so the player doesn't drop into an empty map
+		_awaiting_snapshot = not _snapshot_received
+		if _awaiting_snapshot:
+			_snapshot_left = SNAPSHOT_TIMEOUT
+			_snapshot_retry_left = 1.5
+			if Globals.world_sync != null:
+				(Globals.world_sync as WorldSync).request_snapshot()
+			_loading_stage("Receiving the world ...", 0.85)
+		else:
+			_finish_loading()
+
+
+func _on_host_changed(is_host: bool, new_host_id: int) -> void:
+	if _ignoring_gdsync():
+		return
+	Globals.hosting_world = is_host
+	Globals.online_client = not is_host
+	if is_host:
+		for client_id in GDSync.lobby_get_all_clients():
+			_add_avatar(client_id)
+		for node in get_tree().get_nodes_in_group("resource_prop"):
+			var prop := node as ResourceProp
+			if prop != null:
+				prop.become_authoritative()
+		var builder := Globals.builder as Builder
+		if builder != null and not _snapshot_received and builder.citizens.is_empty():
+			builder.spawn_citizens(builder.starting_citizens)
+		_finish_loading() # nobody is going to send us a snapshot
+	elif _awaiting_snapshot and new_host_id >= 0:
+		GDSync.call_func_on(new_host_id, register_player, player_name, player_color)
+		if Globals.world_sync != null:
+			(Globals.world_sync as WorldSync).request_snapshot()
+
+
 func _on_peer_connected(peer_id: int) -> void:
-	if multiplayer.is_server():
+	if _ignoring_gdsync():
+		return
+	if GDSync.is_host():
+		if GDSync.lobby_get_all_clients().size() > MAX_LOBBY_PLAYERS:
+			GDSync.kick_player(peer_id, "Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
+			return
 		_add_avatar(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
-	if multiplayer.is_server():
+	if GDSync.is_host():
 		_remove_avatar(peer_id)
 
 
-func _on_connected_to_server() -> void:
-	_connected = true
-	_ever_connected = true
-	_connect_left = -1.0
-	register_player.rpc_id(1, player_name, player_color)
-
-
-func _on_connection_failed() -> void:
+func _on_connection_failed(_error: int = 0) -> void:
+	var reason := "unknown"
+	match _error:
+		ENUMS.CONNECTION_FAILED.INVALID_PUBLIC_KEY:
+			reason = "INVALID_PUBLIC_KEY"
+		ENUMS.CONNECTION_FAILED.TIMEOUT:
+			reason = "TIMEOUT"
+		ENUMS.CONNECTION_FAILED.LOCAL_PORT_ERROR:
+			reason = "LOCAL_PORT_ERROR"
+	push_warning("Network: GD-Sync connection_failed (error=%d: %s)" % [_error, reason])
+	_print_gdsync_log()
 	_fail.call_deferred()
 
 
 func _on_server_disconnected() -> void:
+	push_warning("Network: GD-Sync disconnected from server")
 	_fail.call_deferred()
+
+
+# GD-Sync never prints its own errors: it only writes them to user://GD-Sync/Logs (debug builds only, flushed about once a second).
+# After a failed connection, echo the tail of the newest log so the Output panel says why.
+func _print_gdsync_log() -> void:
+	await get_tree().create_timer(2.5).timeout
+	var dir := "user://GD-Sync/Logs"
+	var newest := ""
+	var newest_time := 0
+	for file_name in DirAccess.get_files_at(dir):
+		var modified := FileAccess.get_modified_time(dir + "/" + file_name)
+		if modified >= newest_time:
+			newest_time = modified
+			newest = file_name
+	if newest.is_empty():
+		print("Network: no GD-Sync log found in ", ProjectSettings.globalize_path(dir))
+		return
+	var path := dir + "/" + newest
+	var lines := FileAccess.get_file_as_string(path).split("\n")
+	var tail := lines.slice(maxi(0, lines.size() - 25))
+	print("Network: tail of GD-Sync log ", ProjectSettings.globalize_path(path))
+	for line in tail:
+		print("    ", line)
+	var err_lines: Array[String] = []
+	for line in tail:
+		if "[ERROR]" in line:
+			err_lines.append(line)
+	if not err_lines.is_empty():
+		push_warning("Network: GD-Sync log errors:\n" + "\n".join(err_lines.slice(maxi(0, err_lines.size() - 5))))
+
+
+# --- Loading screen ---
+
+# Shows the cover (if it is not up yet) with this message, and moves its bar to `progress` (0..1)
+func _loading_stage(text: String, progress: float) -> void:
+	if loading_screen == null:
+		return
+	if loading_screen.is_showing():
+		loading_screen.set_message(text)
+		loading_screen.set_progress(progress)
+	else:
+		loading_screen.begin(text, progress)
+	loading_screen.show_cancel(true)
+
+
+func _finish_loading() -> void:
+	if _exiting or not is_inside_tree():
+		return
+	_awaiting_snapshot = false
+	if not _cloud_applied and CloudAccount.is_logged_in() and Globals.player != null:
+		_cloud_applied = true
+		CloudAccount.apply_to_player(Globals.player)
+	if loading_screen != null and loading_screen.is_showing():
+		loading_screen.finish()
+	else:
+		if loading_screen != null and loading_screen.finished.is_connected(_play_intro):
+			loading_screen.finished.disconnect(_play_intro)
+		_play_intro()
+
+
+func _finish_loading_after(seconds: float) -> void:
+	if _exiting or not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	await tree.create_timer(seconds).timeout
+	if _exiting or not is_inside_tree():
+		return
+	_finish_loading()
+
+
+# WorldSync: the host has sent everything a joining client needs
+func _on_snapshot_received() -> void:
+	_snapshot_received = true
+	if _awaiting_snapshot:
+		_finish_loading()
+
+
+# Cancel on the loading screen: leave the server and go back to the main menu (_exit_tree stops GD-Sync)
+func _on_loading_cancelled() -> void:
+	_exiting = true
+	get_tree().paused = false
+	get_tree().change_scene_to_file(MENU_SCENE)
+
+
+## Leaves the server and returns to the main menu, which shows `notice` (WorldSync uses this when the host misbehaves)
+func leave_to_menu(notice: String) -> void:
+	if _exiting or not is_inside_tree():
+		return
+	_exiting = true
+	Globals.menu_notice = notice
+	get_tree().paused = false
+	get_tree().change_scene_to_file(MENU_SCENE)

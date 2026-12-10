@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://baygpy8l7ld7i"]
+
+[ext_resource type="PackedScene" uid="uid://c2mkut1vnf0od" path="res://combined-assets/scene-editing/structures.glb" id="1_3bq30"]
+
+[node name="structures" unique_id=1052219091 instance=ExtResource("1_3bq30")]
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." index="1" unique_id=427188526]
+height = 0.75
+vertices = PackedVector3Array(0.007715583, 0, -0.46048295, -0.43256208, 0, -0.19216692, -0.45830703, 0, 0.18284261, -0.3379603, 0, 0.35949516, -0.1574431, 0, 0.44109505, 0.05790651, 0, 0.48228633, 0.22562535, 0, 0.42597353, 0.37099975, 0, 0.3116299, 0.4717365, 0, 0.14274836, 0.46141064, 0, -0.025898814, 0.45084012, 0, -0.20192912, 0.34925795, 0, -0.33230677, 0.18824899, 0, -0.41285336)
+avoidance_layers = 2
+use_3d_avoidance = false

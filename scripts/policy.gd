@@ -30,6 +30,12 @@ class_name Policy
 ## true = skipped while the citizen is busy (chopping, building, eating...), so a rule such as "gather" does not keep
 ## restarting the very task the citizen is already doing. Rules made in the policy editor start with this on.
 @export var only_when_idle: bool = false
+## The version of the rule book this rule was last passed in (see PolicyEngine.board_version). A citizen follows it only once they have
+## heard of that version, which they do by standing near the NoticeBoard. 0 = a starting tradition, known to everyone from the start.
+@export var revision: int = 0
+## What this rule said before it was last changed. Citizens who have not yet heard of the change keep following this older wording
+## (null for a rule that is brand new: those who have not heard of it simply do not follow it). Forgotten once everyone has caught up.
+@export var previous: Policy = null
 
 ## The FIRST action, for code (and the editor's single action dropdown) that still deals with one action per rule.
 ## Setting it replaces the first action and keeps the rest; setting null removes the first action.
@@ -45,26 +51,14 @@ var action: Action:
 		else:
 			actions[0] = value
 
-func behaviour_actions() -> Array[Action]:
-	var list: Array[Action] = []
-	for a in actions:
-		if a != null and not a.is_permission():
-			list.append(a)
-	return list
-
-func permission_actions() -> Array[Action]:
-	var list: Array[Action] = []
-	for a in actions:
-		if a != null and a.is_permission():
-			list.append(a)
-	return list
-
 ## A deep copy. The policy editor edits a copy (a draft) and only writes it back when the player passes the policy.
 func clone() -> Policy:
 	var copy := Policy.new()
 	copy.copy_rule_from(self)
 	copy.priority = priority
 	copy.is_default = is_default
+	copy.revision = revision
+	copy.previous = previous
 	return copy
 
 ## Overwrites what the player can edit (name, condition, actions, switches) with a deep copy of `other`'s.

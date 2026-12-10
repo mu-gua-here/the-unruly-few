@@ -74,6 +74,7 @@ var camera_rotation: Vector3
 var current_rotation: Vector3
 
 var _springarm_collision_mask := 0
+var _ignoring_trees := false
 var _held_length := INF
 var _clear_time := 0.0
 var _last_zoom := 6.0
@@ -88,6 +89,11 @@ var _pointer_lock_pending_until_msec := 0
 var _intro_time := 0.0
 var _intro_skipping := false
 var _intro_tween: Tween
+var _touch_points: Dictionary = {}
+var _pinch_last_dist := 0.0
+var _third_person_zoom := 6.0
+var _intro_origin := Transform3D.IDENTITY
+var _has_intro_origin := false
 
 @onready var spring_arm := $SpringArm3D as SpringArm3D
 @onready var copy_target := $SpringArm3D/CopyMe as Marker3D
@@ -106,7 +112,7 @@ func _ready() -> void:
 		intro_player.animation_finished.connect(_on_intro_finished)
 	if _can_play_intro():
 		intro_blend = 0.0
-		camera.global_transform = intro_start.global_transform
+		_place_backdrop_orbit(0.0)
 
 
 func _exit_tree() -> void:
@@ -138,8 +144,14 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if intro_playing:
 		_intro_time += delta
+		if not _intro_skipping and not intro_player.is_playing():
+			_end_intro()
+	elif intro_blend < 1.0 and _can_play_intro():
+		_place_backdrop_orbit(delta)
 
 	_sync_shift_lock_state()
+	if crosshair != null:
+		crosshair.visible = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED # only while the pointer is locked
 	var target_h_offset := shift_lock_shoulder * (1.0 - smoothstep(0.0, 1.0, _fp_blend)) if shift_locked else 0.0
 	camera.h_offset = lerpf(camera.h_offset, target_h_offset, minf(delta * 10.0, 1.0))
 
@@ -148,8 +160,19 @@ func _process(delta: float) -> void:
 	current_rotation.y = rad_to_deg(lerp_angle(deg_to_rad(current_rotation.y), deg_to_rad(camera_rotation.y), lerp_weight))
 	rotation_degrees = current_rotation
 
-	current_springarm_enabled = zoom < max_springarm_dist if springarm_enabled else false
-	spring_arm.collision_mask = _springarm_collision_mask if current_springarm_enabled else 0
+	current_springarm_enabled = springarm_enabled
+	# Zoomed out past max_springarm_dist: ignore trees (canopy_collision_mask layer) but keep colliding with ground.
+	var ignore_trees := zoom >= max_springarm_dist
+	if ignore_trees != _ignoring_trees:
+		_ignoring_trees = ignore_trees
+		_held_length = INF
+		_clear_time = 0.0
+	if not current_springarm_enabled:
+		spring_arm.collision_mask = 0
+	elif ignore_trees:
+		spring_arm.collision_mask = _springarm_collision_mask & ~canopy_collision_mask
+	else:
+		spring_arm.collision_mask = _springarm_collision_mask
 	if current_springarm_enabled:
 		_update_spring_length(delta)
 	else:
@@ -211,10 +234,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_shift_lock(not shift_locked)
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("toggle_pov") and not event.is_echo():
+		toggle_pov()
+		get_viewport().set_input_as_handled()
+		return
 
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton and event.pressed and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if web_auto_pointer_lock and OS.has_feature("web") and not shift_locked \
-				and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION:
+				and event.button_index == MOUSE_BUTTON_LEFT:
 			set_shift_lock(true)
 		match event.button_index:
 			MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
@@ -222,7 +249,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_LEFT:
 				# Defer until motion so gameplay clicks (gather/build/orders) resolve first.
 				_drag_state = DragState.PENDING
-	elif event is InputEventMouseMotion and _drag_state != DragState.NONE and not shift_locked:
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and _drag_state != DragState.NONE and not shift_locked:
 		if _drag_state == DragState.PENDING:
 			_drag_state = DragState.ROTATING if _left_drag_allowed() else DragState.BLOCKED
 		if _drag_state == DragState.ROTATING:
@@ -235,15 +262,39 @@ func _input(event: InputEvent) -> void:
 	if intro_playing:
 		if _intro_time > intro_skip_delay \
 				and ((event is InputEventKey and event.pressed and not event.echo and event.keycode != KEY_ESCAPE) \
-				or (event is InputEventMouseButton and event.pressed)):
+				or (event is InputEventMouseButton and event.pressed) \
+				or (event is InputEventScreenTouch and event.pressed)):
 			skip_intro()
 			get_viewport().set_input_as_handled()
 		return
 
 	if Globals.is_gameplay_input_blocked():
+		_touch_points.clear()
+		_pinch_last_dist = 0.0
 		return
 
-	if shift_locked and event is InputEventMouseMotion:
+	if event is InputEventScreenTouch:
+		if event.index != Globals.mobile_joystick_touch:
+			if event.pressed:
+				_touch_points[event.index] = event.position
+			else:
+				_touch_points.erase(event.index)
+			if _touch_points.size() < 2:
+				_pinch_last_dist = 0.0
+	elif event is InputEventScreenDrag and event.index != Globals.mobile_joystick_touch and _touch_points.has(event.index):
+		_touch_points[event.index] = event.position
+		if _touch_points.size() >= 2:
+			var pts := _touch_points.values()
+			var dist := (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+			if _pinch_last_dist > 0.0:
+				zoom = clampf(zoom - (dist - _pinch_last_dist) * 0.03, min_zoom, max_zoom)
+			_pinch_last_dist = dist
+		elif _left_drag_allowed():
+			camera_rotation.y -= event.relative.x * drag_sensitivity
+			camera_rotation.x -= event.relative.y * drag_sensitivity
+			_clamp_pitch()
+
+	if (shift_locked or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED) and event is InputEventMouseMotion:
 		camera_rotation.y -= event.relative.x * shift_lock_sensitivity
 		camera_rotation.x -= event.relative.y * shift_lock_sensitivity
 		_clamp_pitch()
@@ -283,12 +334,15 @@ func play_intro() -> void:
 	if not _can_play_intro():
 		intro_blend = 1.0
 		return
+	_intro_origin = camera.global_transform
+	_has_intro_origin = true
 	intro_playing = true
 	_intro_time = 0.0
 	_intro_skipping = false
 	_tp_pos_valid = false
 	intro_blend = 0.0
 	cancel_gameplay_input()
+	intro_player.stop()
 	intro_player.play(intro_animation)
 
 
@@ -300,6 +354,21 @@ func skip_intro() -> void:
 	_intro_tween = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_intro_tween.tween_property(self, "intro_blend", 1.0, intro_skip_duration)
 	_intro_tween.finished.connect(_end_intro)
+
+
+func toggle_pov() -> void:
+	var min_tp := first_person_distance + first_person_hysteresis + 0.5
+	if _first_person:
+		zoom = clampf(_third_person_zoom, min_tp, max_zoom)
+		_held_length = INF
+		spring_arm.spring_length = zoom
+		_first_person = false
+	else:
+		if zoom >= min_tp:
+			_third_person_zoom = zoom
+		zoom = min_zoom
+		spring_arm.spring_length = zoom
+		_first_person = true
 
 
 func set_shift_lock(on: bool) -> void:
@@ -314,6 +383,8 @@ func set_shift_lock(on: bool) -> void:
 func cancel_gameplay_input() -> void:
 	zoom_speed = 0.0
 	_drag_state = DragState.NONE
+	_touch_points.clear()
+	_pinch_last_dist = 0.0
 
 
 func _can_play_intro() -> bool:
@@ -340,10 +411,19 @@ func _end_intro() -> void:
 func _apply_intro_blend() -> void:
 	if intro_blend >= 1.0 or intro_start == null:
 		return
-	var from := intro_start.global_transform
+	var from := _intro_origin if _has_intro_origin else intro_start.global_transform
 	var to := camera.global_transform
 	camera.global_position = from.origin.lerp(to.origin, intro_blend)
 	camera.global_basis = Basis(from.basis.get_rotation_quaternion().slerp(to.basis.get_rotation_quaternion(), intro_blend))
+
+
+func _place_backdrop_orbit(delta: float) -> void:
+	Globals.menu_backdrop_time += delta
+	Globals.menu_backdrop_angle += deg_to_rad(2.5) * delta
+	var pivot := Vector3(-4.0, 5.0, -14.0)
+	var offset := Vector3(cos(Globals.menu_backdrop_angle) * 30.0, 14.0 + sin(Globals.menu_backdrop_time * 0.2) * 0.8, sin(Globals.menu_backdrop_angle) * 30.0)
+	_intro_origin = Transform3D(Basis.IDENTITY, pivot + offset).looking_at(pivot, Vector3.UP)
+	_has_intro_origin = true
 
 
 func _update_canopy() -> void:
@@ -436,10 +516,15 @@ func _clamp_pitch() -> void:
 
 
 func _sync_shift_lock_state() -> void:
-	if not shift_locked:
-		return
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_pointer_lock_pending_until_msec = 0
+		if not shift_locked:
+			shift_locked = true
+			if crosshair != null:
+				crosshair.visible = true
+			_drag_state = DragState.NONE
+		return
+	if not shift_locked:
 		return
 	if Time.get_ticks_msec() >= _pointer_lock_pending_until_msec:
 		set_shift_lock(false)

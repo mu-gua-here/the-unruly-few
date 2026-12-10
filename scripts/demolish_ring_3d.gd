@@ -5,7 +5,13 @@ class_name DemolishRing3D
 ## player's labour (enter with Command+B, then click and hold the structure) damages it, and the structure only disappears once
 ## the circle is complete. Same idea as ProgressIndicator3D, but a ring instead of a bar.
 
+@onready var _sprite: Sprite3D = $Sprite3D
+@onready var _viewport: SubViewport = $Sprite3D/SubViewport
 @onready var _ring: TextureProgressBar = $Sprite3D/SubViewport/Ring
+
+
+func _ready() -> void:
+	_sprite.texture = _viewport.get_texture()
 
 
 func set_progress(progress01: float) -> void:

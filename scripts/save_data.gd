@@ -9,9 +9,13 @@ extends Resource
 ##  * Loose props (logs, fruit) are parallel packed arrays, not one dictionary each: smaller and faster.
 ##  * Bump CURRENT_VERSION when a field changes meaning and migrate in SaveManager._migrate(); new fields just take defaults.
 
-const CURRENT_VERSION := 1
+const CURRENT_VERSION := 2
+## Saves from this version on carry a checksum (SaveManager._verify_checksum). Version 1 saves were written before it existed.
+const CHECKSUM_MIN_VERSION := 2
 
-@export var save_version := CURRENT_VERSION
+## A file that does not store its version (every save from before versions changed) reads back as this default, i.e. as version 1.
+## Godot leaves a property out of a .tres when it equals the default, so the default must stay 1 and SaveManager sets CURRENT_VERSION explicitly when saving.
+@export var save_version := 1
 @export var saved_unix_time := 0
 @export var build_version := "" # project setting application/config/version, for debugging only
 @export var time_of_day := -1.0 # DayNightCycle.time_of_day (0..1); -1 in saves from before it was kept: the fresh start time stays
@@ -40,5 +44,9 @@ const CURRENT_VERSION := 1
 
 # --- Gatherables in the authored world ---
 @export var felled_object_names := PackedStringArray() # static tree/bush node names
+@export var cleared_stump_names := PackedStringArray() # felled hand-placed trees whose stumps were cleared
 @export var fruit_bush_names := PackedStringArray() # bushes with fewer fruits than their full count
 @export var fruit_bush_fruits_left := PackedInt32Array() # parallel to fruit_bush_names
+
+# --- Integrity check ---
+@export var checksum := ""

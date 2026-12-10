@@ -1,40 +1,58 @@
-# First Stone
+# The Unruly Few
 
 A low-poly society simulator built in Godot 4. Begin with five fellow tribespeople and guide them as they gather, build, and organise themselves into a civilisation.
 
-Play it in your browser or download it: https://mu-gua-here.itch.io/first-stone
+Play it in your browser or download it: https://mu-gua-here.itch.io/the-unruly-few
 
 ## About
 
 You play a character in the world, not a cursor in the sky. Walk up to trees, cut them down, grab fruit, and work alongside your citizens. Each citizen has their own name, health, energy and happiness, and you can assign them jobs such as cutting trees, gathering fruit, hauling logs and building.
 
-What your people gather goes to the stockpiles. Trees yield logs, and food and hay are stored as physical resources too. Hay patches are harvestable nodes; place instances of [hay_patch.tscn](scenes/hay_patch.tscn) in open fields. Planned construction waits for assigned citizens to carry those resources from the stockpile to the site before building begins.
+What your people gather goes to the stockpiles. Trees yield logs, and food and hay are stored as physical resources too. Planned construction waits for assigned citizens to carry those resources from the stockpile to the site before building begins.
 
 ## Goal
 
 The long-term goal is a society that changes as it grows, with you shaping the rules instead of micromanaging every task.
 
-- **Policy editor** (in design): write laws in a "Legal Mad Libs" style, such as `WHEN [Age] > [12] THEN [Assign] [Forager]`, with a live preview of the population impact and cost. You reach it through a centrepiece in your settlement. It starts as a signboard in a tribal settlement and upgrades as you advance.
-- **Fluid progression**: variables like wealth, taxation and ideology unlock as your society researches technologies and builds administrative infrastructure.
-- **Saving**: persist your progress across sessions and builds.
-- **Online play**: a multiplayer server for the web build.
-- **Automation**: later eras bring machines such as bulldozers and trucks.
+- **Policy editor**: write laws in a "Legal Mad Libs" style, such as `WHEN [Age] > [12] THEN [Assign] [Forager]`, with a live preview of the population impact and cost. You reach it through a centrepiece in your settlement or with `Tab`.
+- **Research & progression**: unlock new buildings and mechanics as your society gains insight.
+- **Saving**: persist your progress across sessions in offline play.
+- **Online play**: multiplayer lobbies powered by GD-Sync.
 
-These are planned and not all of them are in the game yet. See `BUCKET_LIST.md` for the current task list.
+## Default Controls
 
-## Controls
+All actions below can be rebound in **Pause Menu → Settings → Keybinds**.
 
 | Key | Action |
 | --- | --- |
-| Mouse drag | Orbit the camera |
-| Esc | Open / close the game menu |
-| Tab | Open the policy editor |
-| B | Enter / leave build mode |
-| Command+B | Demolish mode (while in build mode) |
-| Ctrl | Lock / free the mouse pointer |
-| E | Grab fruit and other small items |
-| Q | Drop carried items |
-| V | Attack citizens or other players |
+| `W` `A` `S` `D` | Move |
+| `Space` | Jump / swim up |
+| `C` | Swim down |
+| `Shift` | Run |
+| `Left Click` | Gather, chop, build, grab/pick items, or select citizens |
+| `Right` / `Middle Drag` / `Arrow Keys` | Orbit camera |
+| `Scroll` / `-` `=` | Zoom camera |
+| `Ctrl` | Lock / free mouse pointer (shift lock) |
+| `V` | Toggle 1st / 3rd person POV |
+| `Q` (tap / hold) | Drop carried item / hold to drop all carried items |
+| `F` (hold) | Eat carried fruit |
+| `J` | Attack citizens or other players |
+| `H` (hold) | Bury a fallen citizen |
+| `U` (hold) | Sleep anywhere (under 80% energy) |
+| `E` | Sleep / wake at a shelter |
+| `B` | Open / close Build Menu |
+| `N` | Quick build mode |
+| `Y` | Toggle zone painting |
+| `X` | Demolish mode |
+| `R` | Rotate building |
+| `0`–`9` | Select hotbar / inventory slot |
+| `,` / `.` | Previous / next hotbar page |
+| `Tab` | Open Policy Editor |
+| `G` | Open Research window |
+| `T` | Show / hide clock |
+| `[` / `]` / `Backslash` | Game speed slower / faster / normal (offline) |
+| `F1` / `F2` | Quick save / quick load (offline) |
+| `Esc` / `M` | Open / close Pause Menu |
 
 You can only interact with things within a short reach of your character. Selectable objects are outlined in yellow when you are close enough.
 

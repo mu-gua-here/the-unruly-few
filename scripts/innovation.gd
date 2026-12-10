@@ -13,7 +13,7 @@ class_name Innovation
 ##   need      = up to 1 + need_bonus while the society is short of what the discovery's need_tag names (necessity)
 ## sqrt(population): more people share more ideas, but with diminishing returns, so tiny groups stall and huge ones don't explode.
 ##
-## Runs where the world is simulated (offline / dedicated server). Rates are per IN-GAME day, so they follow the day length
+## Runs where the world is simulated (offline / host). Rates are per IN-GAME day, so they follow the day length
 ## and stand still when the clock is stopped, like regrowth and births.
 
 signal insight_changed(current: float, cost: float)

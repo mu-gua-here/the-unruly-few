@@ -92,12 +92,6 @@ const ACTIONS := [
 ]
 
 
-static func field_ids() -> Array[String]:
-	var ids: Array[String] = []
-	for id in FIELDS:
-		ids.append(id)
-	return ids
-
 ## Field ids of one category, in table order
 static func field_ids_in(category: String) -> Array[String]:
 	var ids: Array[String] = []
@@ -208,6 +202,23 @@ static func paint(text: String, color: Color, rich: bool) -> String:
 
 # --- Reading a rule back as a sentence ("Legal Mad Libs") -------------------------------------------------------
 
+# The values a CHOICE field offers. The zone field is live (it includes the zones the player defined); the others are fixed lists.
+static func choices_for(field: String) -> Array:
+	if field == "zone":
+		var out: Array = ["none"]
+		for type in ZoneMap.zone_types():
+			out.append(ZoneMap.item_name(type))
+		return out
+	return FIELDS[field]["choices"]
+
+# How a choice is shown: zones by their name (a player-defined zone's item name is just "zone_<id>"), the rest as they are
+static func choice_label(field: String, choice) -> String:
+	if field == "zone" and str(choice) != "none":
+		var type := ZoneMap.type_from_item(str(choice))
+		if type != ZoneMap.Type.NONE:
+			return ZoneMap.label(type)
+	return str(choice)
+
 static func format_value(field: String, value) -> String:
 	match field_type(field):
 		ValueType.BOOL:
@@ -215,6 +226,8 @@ static func format_value(field: String, value) -> String:
 		ValueType.NUMBER:
 			if (value is float or value is int) and is_equal_approx(float(value), roundf(float(value))):
 				return str(int(value))
+	if field == "zone":
+		return choice_label(field, value)
 	return str(value)
 
 static func _describe_leaf(c: Condition, rich: bool) -> String:

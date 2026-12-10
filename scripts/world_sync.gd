@@ -7,23 +7,54 @@ class_name WorldSync
 ## - `props_state`: unreliable transforms for moving physics props.
 ## - `req_*`: validated client requests executed on the server.
 
-const STATE_INTERVAL := 0.1
-const SNAPSHOT_CHUNK := 40
-const CLIENT_SEND_INTERVAL := 0.1
+const PlayerScript := preload("res://scripts/player.gd")
+
+const STATE_INTERVAL := 0.2 # was 0.1: halves the reliable state traffic
+const SNAPSHOT_CHUNK := 20
+const SNAPSHOT_PROP_CHUNK := 40
+const CLIENT_SEND_INTERVAL := 0.15
 const MAX_CHOP_STEP := 0.35
 const REACH_SLACK := 3.0
 const MAX_PROP_IMPULSE := 40.0
 const PROP_PUSH_RANGE := 4.0
 const GRAB_RANGE := 15.0
+const MAX_COORD := 10000.0
+const MAX_CELL_COORD := 1000
+const MAX_ZONE_REQUEST_CELLS := 256
+## How far (flat metres) from a peer's avatar a zone tile may be for that peer to paint or erase it (Builder._zone_paint_step applies the same limit client-side)
+const ZONE_PAINT_REACH := 50.0
+## Log size that first triggers compaction (see _compact_log). The log is never cut off at this size: a joining player must get every permanent change.
+const MAX_LOG_ENTRIES := 10000
+## Hard ceilings against a hostile host flooding a client. Both sit far above anything a legitimate world reaches (placed structures and trees are
+## capped by Builder, zones compact), so they only ever bite on abuse.
+const MAX_LOG_HARD := 100000 # client history memory
+const MAX_SNAPSHOT_EVENTS := 60000 # events one join may receive outside the normal event allowance
+const MAX_SNAPSHOT_BYTES := 32 * 1024 * 1024 # total size of one join's snapshot batches (a real world is a few MB at most)
+const MAX_BATCH_BYTES := 4 * 1024 * 1024 # largest single batch a client will process (a legit chunk is 20 small events, or one big zone list)
+const MAX_CLIENT_PROPS := 5000 # physics props (logs, fruit) a client will create from replicated events
+## Hostile-host detection (clients only): clear abuse earns strikes, enough of them and the client leaves the server (see _flag_host)
+const MAX_HOST_STRIKES := 3
+const STRIKE_DECAY_SEC := 30.0 # one strike is forgiven this often, so a rare legitimate burst never adds up to a kick
+const SNAPSHOT_TIMEOUT := 120.0 # a joining client leaves if the host has not finished the snapshot by then
+const MAX_REL_POS := 10.0
+const MAX_CLIENT_EVENTS_PER_SEC := 250.0
+const MAX_CLIENT_EVENT_BURST := 1500.0
 
 signal assign_result(ok: bool, reason: String)
 signal grab_result(prop_name: String, ok: bool)
+## A joining client has received everything the host's snapshot holds (Network keeps its loading screen up until then)
+signal snapshot_loaded
 
 @export var builder: Builder
 @export var day_night: DayNightCycle
 
+## True while at least one other player is in the lobby. Everything that only exists for other players' benefit (citizen/avatar
+## replication, state broadcasts) checks this, so a player alone on the server uses next to no GD-Sync data.
+var others_present := false
+
 # Server state
 var _log: Array = []
+var _compact_at := MAX_LOG_ENTRIES # log size that triggers the next compaction (grows with the permanent history, see _compact_log)
 var _timer := 0.0
 var _time_timer := 0.0
 var _chop_latest := {}
@@ -34,18 +65,67 @@ var _props_sent := {}
 var _carry_facing := {}
 var _carry_last_pos := {}
 var _held_by := {}
+var _rate_buckets := {}
 
 # Client state
 var _chop_pending := {}
 var _demolish_pending := {}
 var _prop_pending := {}
 var _send_timer := 0.0
+var _client_evt_tokens := MAX_CLIENT_EVENT_BURST
+var _client_evt_last_msec := 0
+## False until the host's snapshot has fully arrived. Snapshot batches are not charged against the client event allowance (a big world would exhaust it and drop permanent changes).
+var _snapshot_done := false
+var _snapshot_events := 0
+var _snapshot_bytes := 0
+var _host_strikes := 0
+var _strike_decay := 0.0
+var _snapshot_wait := -1.0 # seconds a joining client has waited for snapshot_complete (-1 = not waiting)
 
 
 func _ready() -> void:
 	Globals.world_sync = self
-	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	GDSync.client_joined.connect(_on_peer_connected)
+	GDSync.client_left.connect(_on_peer_disconnected)
+	GDSync.client_joined.connect(func(_id: int): _refresh_peers.call_deferred())
+	GDSync.client_left.connect(func(_id: int): _refresh_peers.call_deferred())
+	GDSync.lobby_joined.connect(func(_n: String):
+		_snapshot_done = false
+		_snapshot_events = 0
+		_snapshot_bytes = 0
+		_host_strikes = 0
+		_snapshot_wait = 0.0
+		_refresh_peers.call_deferred())
+	GDSync.host_changed.connect(func(is_host: bool, _id: int):
+		_host_strikes = 0 # a new host starts with a clean sheet
+		if is_host:
+			_snapshot_wait = -1.0
+		_refresh_peers.call_deferred())
+	GDSync.disconnected.connect(func(): others_present = false)
+	PolicyEngine.policies_changed.connect(_on_policies_changed)
+	GDSync.expose_func(evt, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(evt_batch, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(snapshot_batch, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(state, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(props_state, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(snapshot_complete, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(grant_hunger, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(answer_assign, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(answer_prop_grab, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(_req_build)
+	GDSync.expose_func(_req_zones)
+	GDSync.expose_func(_req_assign_builder)
+	GDSync.expose_func(_req_release_builder)
+	GDSync.expose_func(_req_go_to)
+	GDSync.expose_func(_req_prop_grab)
+	GDSync.expose_func(_req_pick_bush)
+	GDSync.expose_func(_req_clear_stump)
+	GDSync.expose_func(req_demolish_progress)
+	GDSync.expose_func(req_chop)
+	GDSync.expose_func(req_prop_impulse)
+	GDSync.expose_func(_req_snapshot)
+	GDSync.expose_func(_req_attack_player)
+	GDSync.expose_func(_req_attack_citizen)
 
 
 func _exit_tree() -> void:
@@ -55,11 +135,12 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	if not _online():
+		others_present = false
 		_chop_pending.clear()
 		_demolish_pending.clear()
 		_prop_pending.clear()
 		return
-	if multiplayer.is_server():
+	if GDSync.is_host():
 		_carry_held_props()
 		_server_tick(delta)
 	else:
@@ -67,14 +148,21 @@ func _process(delta: float) -> void:
 
 
 func _online() -> bool:
-	var peer := multiplayer.multiplayer_peer
-	return not (peer is OfflineMultiplayerPeer) and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	return GDSync.is_active()
+
+
+func _refresh_peers() -> void:
+	others_present = GDSync.is_active() and GDSync.lobby_get_all_clients().size() > 1
+
+
+func _has_other_peers() -> bool:
+	return others_present
 
 
 func _avatar(peer_id: int) -> NetPlayer:
 	if Globals.network == null:
 		return null
-	return Globals.network.net_players.get_node_or_null(str(peer_id)) as NetPlayer
+	return Globals.network.find_avatar(peer_id)
 
 
 # =====================================================================================================
@@ -83,8 +171,46 @@ func _avatar(peer_id: int) -> NetPlayer:
 
 func broadcast(event: String, args: Array) -> void:
 	_log.append([event, args])
-	if not multiplayer.get_peers().is_empty():
-		evt.rpc(event, args)
+	if _log.size() > _compact_at:
+		_compact_log()
+	if _has_other_peers():
+		GDSync.call_func(evt, event, args)
+
+
+## Shrinks the late-joiner log WITHOUT dropping any permanent world change: zone paint strokes collapse to one entry per zone and
+## only the latest zone definitions are kept, everything else (place / site_start / site_complete / remove / ...) stays, in order.
+## (Dropping the oldest entries instead would lose e.g. a site_start whose site_complete is still in the log, or bring a felled tree back.)
+## The next compaction waits until the log has grown by half again, so a long game is not re-scanned on every broadcast.
+func _compact_log() -> void:
+	var latest_zone_by_cell := {}
+	var latest_defs = null
+	var compacted: Array = []
+	for entry in _log:
+		if entry[0] == "zones":
+			var z_args: Array = entry[1]
+			if z_args.size() >= 2 and z_args[0] is Array:
+				var z_type := int(z_args[1])
+				for c in z_args[0]:
+					latest_zone_by_cell[c] = z_type
+		elif entry[0] == "zone_defs":
+			latest_defs = entry
+		else:
+			compacted.append(entry)
+	var by_zone := {}
+	for c in latest_zone_by_cell:
+		var z_type: int = latest_zone_by_cell[c]
+		if z_type == ZoneMap.Type.NONE or not ZoneMap.is_valid(z_type):
+			continue # cleared, or a zone that has since been deleted
+		if not by_zone.has(z_type):
+			by_zone[z_type] = []
+		by_zone[z_type].append(c)
+	for z_type in by_zone:
+		compacted.append(["zones", [by_zone[z_type], z_type]])
+	if latest_defs != null:
+		compacted.push_front(latest_defs) # definitions must reach a joining client before the tiles that use them
+	_log = compacted
+	@warning_ignore("integer_division")
+	_compact_at = maxi(MAX_LOG_ENTRIES, _log.size() + MAX_LOG_ENTRIES / 2)
 
 
 func server_chop_progress(id: String, progress: float) -> void:
@@ -99,18 +225,77 @@ func forget_prop(prop_name: String) -> void:
 	_props_sent.erase(prop_name)
 
 
-@rpc("authority", "call_remote", "reliable")
+func _allow_client_events(count: int) -> bool:
+	var now := Time.get_ticks_msec()
+	if _client_evt_last_msec == 0:
+		_client_evt_last_msec = now
+	var elapsed := maxf(0.0, float(now - _client_evt_last_msec) / 1000.0)
+	_client_evt_last_msec = now
+	_client_evt_tokens = minf(MAX_CLIENT_EVENT_BURST, _client_evt_tokens + elapsed * MAX_CLIENT_EVENTS_PER_SEC)
+	if _client_evt_tokens < float(count):
+		_flag_host("event flood", 1)
+		return false
+	_client_evt_tokens -= float(count)
+	return true
+
+
 func evt(event: String, args: Array) -> void:
+	if not GDSync.is_host():
+		# Same limits as evt_batch / _ingest_events: a hostile host must not be able to fill client memory one event at a time
+		if var_to_bytes(args).size() > MAX_BATCH_BYTES:
+			_flag_host("oversized event", MAX_HOST_STRIKES)
+			return
+		if not _allow_client_events(1):
+			return
+		if _log.size() < MAX_LOG_HARD:
+			_log.append([event, args])
+			if _log.size() > _compact_at:
+				_compact_log()
 	_apply(event, args)
 
 
-@rpc("authority", "call_remote", "reliable")
 func evt_batch(events: Array) -> void:
+	if not GDSync.is_host():
+		if var_to_bytes(events).size() > MAX_BATCH_BYTES:
+			_flag_host("oversized event batch", MAX_HOST_STRIKES)
+			return
+		if not _allow_client_events(events.size()):
+			return
+	_ingest_events(events)
+
+
+## Host -> a joining client: one chunk of the world history. Until snapshot_complete arrives these skip the client event allowance, so a
+## big world is never partly dropped, but the whole snapshot has a fixed budget of events AND bytes that does not depend on the host ever
+## sending snapshot_complete: once it is spent, further snapshot batches are dropped. After snapshot_complete they are charged like any batch.
+func snapshot_batch(events: Array) -> void:
+	if not GDSync.is_host():
+		var bytes := var_to_bytes(events).size()
+		if bytes > MAX_BATCH_BYTES:
+			_flag_host("oversized snapshot batch", MAX_HOST_STRIKES)
+			return
+		if _snapshot_done:
+			if not _allow_client_events(events.size()):
+				return
+		else:
+			if _snapshot_events + events.size() > MAX_SNAPSHOT_EVENTS or _snapshot_bytes + bytes > MAX_SNAPSHOT_BYTES:
+				_flag_host("snapshot over budget", MAX_HOST_STRIKES)
+				return
+			_snapshot_events += events.size()
+			_snapshot_bytes += bytes
+	_ingest_events(events)
+
+
+func _ingest_events(events: Array) -> void:
+	var is_host := GDSync.is_host()
 	for e in events:
-		_apply(e[0], e[1], true)
+		if e is Array and e.size() >= 2:
+			if not is_host and _log.size() < MAX_LOG_HARD:
+				_log.append([e[0], e[1]]) # clients keep the full history too, so one that becomes host can snapshot new joiners
+			_apply(e[0], e[1], true)
+	if not is_host and _log.size() > _compact_at:
+		_compact_log()
 
 
-@rpc("authority", "call_remote", "reliable")
 func state(event: String, args: Array) -> void:
 	match event:
 		"chop_progress":
@@ -125,28 +310,40 @@ func state(event: String, args: Array) -> void:
 		"time":
 			if day_night != null:
 				day_night.time_of_day = args[0]
+		"policies":
+			if args.size() >= 1 and args[0] is Array:
+				PolicyEngine.apply_serialized_policies(args[0])
 
 
-@rpc("authority", "call_remote", "unreliable_ordered")
 func props_state(props: Array) -> void:
 	for p in props:
+		if not (p is Array and p.size() >= 3 and p[1] is Vector3 and p[2] is Vector3 and p[1].is_finite() and p[2].is_finite()):
+			continue
 		var prop := builder.get_node_or_null(NodePath(p[0])) as ResourceProp
 		if prop != null:
 			prop.set_net_target(p[1], p[2])
 
 
-@rpc("authority", "call_remote", "reliable")
+# Host -> a joining client: the last message of the snapshot
+func snapshot_complete() -> void:
+	if not GDSync.is_host():
+		_snapshot_done = true
+		_snapshot_wait = -1.0
+		print("WorldSync: snapshot_complete received")
+		snapshot_loaded.emit()
+
+
 func grant_hunger(amount: float) -> void:
+	if not is_finite(amount) or amount <= 0.0:
+		return
 	if Globals.player != null:
 		Globals.player.hunger += amount
 
 
-@rpc("authority", "call_remote", "reliable")
 func answer_assign(ok: bool, reason: String) -> void:
 	assign_result.emit(ok, reason)
 
 
-@rpc("authority", "call_remote", "reliable")
 func answer_prop_grab(prop_name: String, ok: bool) -> void:
 	grab_result.emit(prop_name, ok)
 
@@ -154,14 +351,15 @@ func answer_prop_grab(prop_name: String, ok: bool) -> void:
 func _apply(event: String, a: Array, replay: bool = false) -> void:
 	match event:
 		"place":
-			if not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._cell_ids.has(a[1]) and builder.can_place_more():
 				builder._place_structure(a[0], a[1], a[2])
 		"plant":
-			var root: Node = builder.objects_root if builder.objects_root != null else builder
-			if root.get_node_or_null(NodePath(a[3])) == null:
-				builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
+			if a.size() >= 4 and a[0] >= 0 and a[0] < builder.structures.size():
+				var root: Node = builder.objects_root if builder.objects_root != null else builder
+				if builder.can_plant_more() and root.get_node_or_null(NodePath(a[3])) == null:
+					builder._plant_object(builder.structures[a[0]], a[1], a[3], a[2])
 		"site_start":
-			if not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]):
+			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]) and builder.can_place_more():
 				builder._start_construction(a[1], a[2], a[0])
 		"site_cancel":
 			if builder.construction_sites.has(a[0]):
@@ -174,44 +372,90 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 			if builder.placed_structures.has(a[0]):
 				builder.remove_structure_instance(a[0])
 		"regrow":
-			builder._regrow_tree(a[0], a[1], a[2], a[3])
+			# Capped like "plant": _regrow_tree instantiates a scene whenever the name is free, so an unchecked host could spawn nodes without limit
+			if a.size() >= 4 and builder.can_plant_more():
+				builder._regrow_tree(a[0], a[1], a[2], a[3])
 		"prop_spawn":
-			builder._create_prop(a[0], a[1], a[2], a[3], a[4], true)
+			# Props already consumed are left out of the group straight away (see "prop_consume"), so replayed history never counts against the cap
+			if a.size() >= 5 and get_tree().get_node_count_in_group("resource_prop") < MAX_CLIENT_PROPS:
+				builder._create_prop(a[0], a[1], a[2], a[3], a[4], true)
+			else:
+				_flag_host("too many props", 1)
 		"prop_collected":
 			builder.mark_prop_collected(a[0], not replay)
 		"prop_consume":
+			# consume() keeps the node alive for its 0.3 s shrink animation: take it out of the prop group (and the count against
+			# MAX_CLIENT_PROPS) at once, and during a snapshot replay skip the animation and free it immediately
+			var consumed := builder.get_node_or_null(NodePath(String(a[0]))) as ResourceProp
 			builder.consume_prop(a[0])
+			if consumed != null and is_instance_valid(consumed):
+				consumed.remove_from_group("resource_prop")
+				if replay:
+					consumed.queue_free()
+		"zone_defs":
+			if a.size() >= 1 and a[0] is Array:
+				builder.apply_zone_defs(a[0])
 		"zones":
-			builder.apply_zones(a[0], a[1])
+			if a.size() >= 2 and a[0] is Array:
+				builder.apply_zones(a[0], int(a[1]))
+		"bush_fruits":
+			if a.size() >= 2:
+				var bush := get_node_or_null(NodePath(String(a[0]))) as FruitBush
+				if bush != null:
+					bush.set_fruits_left(int(a[1]))
+		"stump_clear":
+			if a.size() >= 2:
+				builder.apply_stump_clear(String(a[0]), String(a[1]))
 
 
 func _on_peer_connected(peer_id: int) -> void:
-	if multiplayer.is_server():
+	if GDSync.is_host():
 		_send_snapshot(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
-	if multiplayer.is_server():
+	if GDSync.is_host():
 		builder.release_builder("player_%d" % peer_id)
 		_drop_held(peer_id)
+		_rate_buckets.erase(peer_id)
 
 
 func _send_snapshot(peer_id: int) -> void:
+	var all_props := _moved_props(true)
+	print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
 	for i in range(0, _log.size(), SNAPSHOT_CHUNK):
-		evt_batch.rpc_id(peer_id, _log.slice(i, i + SNAPSHOT_CHUNK))
-	state.rpc_id(peer_id, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
+		GDSync.call_func_on(peer_id, snapshot_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
+	GDSync.call_func_on(peer_id, state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
+	GDSync.call_func_on(peer_id, state, "policies", [PolicyEngine.serialize_policies()])
 	if day_night != null:
-		state.rpc_id(peer_id, "time", [day_night.time_of_day])
+		GDSync.call_func_on(peer_id, state, "time", [day_night.time_of_day])
 	for id in builder.gather_progress:
-		state.rpc_id(peer_id, "chop_progress", [id, builder.gather_progress[id]])
+		GDSync.call_func_on(peer_id, state, "chop_progress", [id, builder.gather_progress[id]])
 	for id in builder.demolish_progress:
-		state.rpc_id(peer_id, "demolish_progress", [id, builder.demolish_progress[id]])
+		GDSync.call_func_on(peer_id, state, "demolish_progress", [id, builder.demolish_progress[id]])
 	for id in builder.construction_sites:
 		var site: ConstructionSite = builder.construction_sites[id]
-		state.rpc_id(peer_id, "site_state", [id, site.progress, builder.is_site_resourced(id), site.resources_committed.duplicate()])
-	var all_props := _moved_props(true)
-	if not all_props.is_empty():
-		props_state.rpc_id(peer_id, all_props)
+		GDSync.call_func_on(peer_id, state, "site_state", [id, site.progress, builder.is_site_resourced(id), site.resources_committed.duplicate()])
+	for i in range(0, all_props.size(), SNAPSHOT_PROP_CHUNK):
+		GDSync.call_func_on(peer_id, props_state, all_props.slice(i, i + SNAPSHOT_PROP_CHUNK))
+	GDSync.call_func_on(peer_id, snapshot_complete) # last, so the joining client knows it has the whole world
+
+
+func request_snapshot() -> void:
+	if _online() and not GDSync.is_host() and GDSync.get_host() >= 0:
+		_snapshot_done = false
+		_snapshot_events = 0
+		_snapshot_bytes = 0
+		GDSync.call_func_on(GDSync.get_host(), _req_snapshot)
+
+
+func _req_snapshot() -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "snapshot", 3.0, 0.5):
+		return
+	_send_snapshot(sender)
 
 
 func _server_tick(delta: float) -> void:
@@ -220,18 +464,18 @@ func _server_tick(delta: float) -> void:
 		return
 	_timer = STATE_INTERVAL
 
-	if multiplayer.get_peers().is_empty():
+	if not _has_other_peers():
 		_chop_latest.clear()
 		_demolish_latest.clear()
 		_props_sent.clear()
 		return
 
 	for id in _chop_latest:
-		state.rpc("chop_progress", [id, _chop_latest[id]])
+		GDSync.call_func(state, "chop_progress", [id, _chop_latest[id]])
 	_chop_latest.clear()
 
 	for id in _demolish_latest:
-		state.rpc("demolish_progress", [id, _demolish_latest[id]])
+		GDSync.call_func(state, "demolish_progress", [id, _demolish_latest[id]])
 	_demolish_latest.clear()
 
 	for id in builder.construction_sites:
@@ -240,7 +484,7 @@ func _server_tick(delta: float) -> void:
 		var key := "%.3f|%s|%s" % [site.progress, resourced, str(site.resources_committed)]
 		if _site_sent.get(id, "") != key:
 			_site_sent[id] = key
-			state.rpc("site_state", [id, site.progress, resourced, site.resources_committed.duplicate()])
+			GDSync.call_func(state, "site_state", [id, site.progress, resourced, site.resources_committed.duplicate()])
 	for id in _site_sent.keys():
 		if not builder.construction_sites.has(id):
 			_site_sent.erase(id)
@@ -248,16 +492,16 @@ func _server_tick(delta: float) -> void:
 	var stock_key := str(builder.map.stockpile) + str(builder.map.lifetime_gathered)
 	if stock_key != _stock_sent:
 		_stock_sent = stock_key
-		state.rpc("stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
+		GDSync.call_func(state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
 
 	var moved := _moved_props(false)
 	if not moved.is_empty():
-		props_state.rpc(moved)
+		GDSync.call_func(props_state, moved)
 
 	_time_timer += STATE_INTERVAL
-	if _time_timer >= 5.0 and day_night != null:
+	if _time_timer >= 15.0 and day_night != null: # was 5 s; clients run their own clock between syncs
 		_time_timer = 0.0
-		state.rpc("time", [day_night.time_of_day])
+		GDSync.call_func(state, "time", [day_night.time_of_day])
 
 
 func _moved_props(full: bool) -> Array:
@@ -276,26 +520,63 @@ func _moved_props(full: bool) -> Array:
 
 
 # =====================================================================================================
+# Hostile host detection (clients only)
+# =====================================================================================================
+
+## Records that the host sent something no legitimate host ever would. Severe abuse (oversized or over-budget data) is worth all the
+## strikes at once; milder signs add one, and one strike is forgiven every STRIKE_DECAY_SEC. At MAX_HOST_STRIKES the client leaves.
+## There is no real "ban": GD-Sync ids only last for a session and names are self-chosen, so leaving is the enforceable part.
+func _flag_host(reason: String, weight: int) -> void:
+	if GDSync.is_host():
+		return
+	_host_strikes += weight
+	push_warning("WorldSync: host misbehaved (%s), strikes %d/%d" % [reason, _host_strikes, MAX_HOST_STRIKES])
+	if _host_strikes >= MAX_HOST_STRIKES:
+		_leave_server("You left the server: the host sent invalid data (%s)." % reason)
+
+
+## Strike decay, and giving up on a snapshot that never finishes (a hostile host can just not send snapshot_complete)
+func _watch_host(delta: float) -> void:
+	if _host_strikes > 0:
+		_strike_decay += delta
+		if _strike_decay >= STRIKE_DECAY_SEC:
+			_strike_decay = 0.0
+			_host_strikes -= 1
+	if _snapshot_wait >= 0.0 and not _snapshot_done:
+		_snapshot_wait += delta
+		if _snapshot_wait > SNAPSHOT_TIMEOUT:
+			_leave_server("You left the server: the host never finished sending the world.")
+
+
+func _leave_server(notice: String) -> void:
+	_snapshot_wait = -1.0
+	_host_strikes = 0
+	if Globals.network != null and Globals.network.has_method("leave_to_menu"):
+		Globals.network.leave_to_menu(notice)
+
+
+# =====================================================================================================
 # Clients -> Server
 # =====================================================================================================
 
 func _client_tick(delta: float) -> void:
+	_watch_host(delta)
 	_send_timer -= delta
 	if _send_timer > 0.0:
 		return
 	_send_timer = CLIENT_SEND_INTERVAL
 
 	for id in _chop_pending:
-		req_chop.rpc_id(1, id, _chop_pending[id])
+		GDSync.call_func_on(GDSync.get_host(), req_chop, id, _chop_pending[id])
 	_chop_pending.clear()
 
 	for id in _demolish_pending:
-		req_demolish_progress.rpc_id(1, id, _demolish_pending[id])
+		GDSync.call_func_on(GDSync.get_host(), req_demolish_progress, id, _demolish_pending[id])
 	_demolish_pending.clear()
 
 	for prop_name in _prop_pending:
 		var p: Array = _prop_pending[prop_name]
-		req_prop_impulse.rpc_id(1, prop_name, p[0], p[1])
+		GDSync.call_func_on(GDSync.get_host(), req_prop_impulse, prop_name, p[0], p[1])
 	_prop_pending.clear()
 
 
@@ -314,68 +595,148 @@ func send_prop_impulse(prop_name: String, impulse: Vector3, rel_position: Vector
 
 func req_build(structure_index: int, cell: Vector3i, rotation_y: float, world_position: Vector3) -> void:
 	if _online():
-		_req_build.rpc_id(1, structure_index, cell, rotation_y, world_position)
+		GDSync.call_func_on(GDSync.get_host(), _req_build, structure_index, cell, rotation_y, world_position)
 
 
 func req_zones(cells: Array, zone: int) -> void:
 	if _online():
-		_req_zones.rpc_id(1, cells, zone)
+		GDSync.call_func_on(GDSync.get_host(), _req_zones, cells, zone)
 
 
 func req_assign_builder(site_id: String) -> void:
 	if _online():
-		_req_assign_builder.rpc_id(1, site_id)
+		GDSync.call_func_on(GDSync.get_host(), _req_assign_builder, site_id)
 
 
 func req_release_builder() -> void:
 	if _online():
-		_req_release_builder.rpc_id(1)
-
-
-func req_assign(kind: int, citizen_id: String, target_id: String) -> void:
-	if _online():
-		_req_assign.rpc_id(1, kind, citizen_id, target_id)
+		GDSync.call_func_on(GDSync.get_host(), _req_release_builder)
 
 
 func req_go_to(citizen_id: String, world_position: Vector3) -> void:
 	if _online():
-		_req_go_to.rpc_id(1, citizen_id, world_position)
+		GDSync.call_func_on(GDSync.get_host(), _req_go_to, citizen_id, world_position)
 
 
 func req_prop_grab(prop_name: String, want: bool) -> void:
 	if _online():
-		_req_prop_grab.rpc_id(1, prop_name, want)
+		GDSync.call_func_on(GDSync.get_host(), _req_prop_grab, prop_name, want)
+
+
+func req_pick_bush(bush_path: String) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_pick_bush, bush_path)
+
+
+func req_clear_stump(tree_name: String, stump_path: String) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_clear_stump, tree_name, stump_path)
+
+
+func req_attack_player(target_peer_id: int) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_attack_player, target_peer_id)
+
+
+func req_attack_citizen(citizen_id: String) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_attack_citizen, citizen_id)
+
+
+func _on_policies_changed() -> void:
+	if _online() and GDSync.is_host() and _has_other_peers():
+		GDSync.call_func(state, "policies", [PolicyEngine.serialize_policies()])
 
 
 # --- Server Handlers ---
 
-@rpc("any_peer", "call_remote", "reliable")
+func _allow_rpc(peer_id: int, category: String, capacity: float, refill_per_sec: float) -> bool:
+	var now := Time.get_ticks_msec()
+	var buckets: Dictionary = _rate_buckets.get_or_add(peer_id, {})
+	var bucket: Dictionary = buckets.get_or_add(category, {"tokens": capacity, "last": now})
+	var elapsed := maxf(0.0, float(now - int(bucket["last"])) / 1000.0)
+	var tokens := minf(capacity, float(bucket["tokens"]) + elapsed * refill_per_sec)
+	bucket["last"] = now
+	if tokens < 1.0:
+		bucket["tokens"] = tokens
+		return false
+	bucket["tokens"] = tokens - 1.0
+	return true
+
+
+static func _pos_in_bounds(p: Vector3) -> bool:
+	return p.is_finite() and absf(p.x) <= MAX_COORD and absf(p.y) <= 1000.0 and absf(p.z) <= MAX_COORD
+
+
+static func _cell_in_bounds(c: Vector3i) -> bool:
+	return absi(c.x) <= MAX_CELL_COORD and absi(c.y) <= 200 and absi(c.z) <= MAX_CELL_COORD
+
+
 func _req_build(structure_index: int, cell: Vector3i, rotation_y: float, world_position: Vector3) -> void:
-	if multiplayer.is_server():
-		builder.perform_build(structure_index, cell, rotation_y, world_position)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _req_zones(cells: Array, zone: int) -> void:
-	if multiplayer.is_server():
-		builder.perform_paint_zones(cells, zone)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func req_demolish_progress(id: String, amount: float) -> void:
-	if not multiplayer.is_server() or not builder.can_demolish(id):
+	if not GDSync.is_host():
 		return
-	var avatar := _avatar(multiplayer.get_remote_sender_id())
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if not _pos_in_bounds(world_position) or not is_finite(rotation_y) or not _cell_in_bounds(cell):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null or avatar.net_position == Vector3.ZERO:
+		return
+	var max_reach := (Builder.BUILD_RANGE_CELLS * builder.world.cell_size.x if builder.world != null else 20.0) + REACH_SLACK
+	if Builder.flat_distance(avatar.net_position, world_position) > max_reach:
+		return
+	if structure_index >= 0 and structure_index < builder.structures.size() and builder.structures[structure_index].scene == null and builder.world != null:
+		var cell_pos: Vector3 = builder.world.to_global(builder.world.map_to_local(cell))
+		if Builder.flat_distance(avatar.net_position, cell_pos) > max_reach:
+			return
+	builder.perform_build(structure_index, cell, rotation_y, world_position)
+
+
+func _req_zones(cells: Array, zone: int) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if cells.is_empty() or cells.size() > MAX_ZONE_REQUEST_CELLS or not ZoneMap.is_valid(zone):
+		return
+	# Same reach rule as the other mutating handlers: the sender needs a reported avatar, and only tiles near it can be painted or erased
+	var avatar := _avatar(sender)
+	if avatar == null or avatar.net_position == Vector3.ZERO:
+		return
+	var grid: GridMap = builder.zone_overlay if builder.zone_overlay != null else builder.world
+	if grid == null:
+		return
+	var valid_cells: Array = []
+	for cell in cells:
+		if not (cell is Vector3i and _cell_in_bounds(cell)):
+			continue
+		var tile_pos: Vector3 = grid.to_global(grid.map_to_local(cell))
+		if Builder.flat_distance(avatar.net_position, tile_pos) <= ZONE_PAINT_REACH + REACH_SLACK:
+			valid_cells.append(cell)
+	if not valid_cells.is_empty():
+		builder.perform_paint_zones(valid_cells, zone)
+
+
+func req_demolish_progress(id: String, amount: float) -> void:
+	if not GDSync.is_host() or not is_finite(amount) or not builder.can_demolish(id):
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "tick", 40.0, 30.0):
+		return
+	var avatar := _avatar(sender)
 	if avatar == null or Builder.flat_distance(avatar.net_position, builder.get_demolish_position(id)) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
 	builder.add_demolish_progress(id, clampf(amount, 0.0, MAX_CHOP_STEP))
 
 
-@rpc("any_peer", "call_remote", "reliable")
 func req_chop(id: String, amount: float) -> void:
-	if not multiplayer.is_server() or not builder.placed_structures.has(id):
+	if not GDSync.is_host() or not is_finite(amount) or not builder.placed_structures.has(id):
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "tick", 40.0, 30.0):
+		return
 	var avatar := _avatar(sender)
 	if avatar == null:
 		return
@@ -385,63 +746,47 @@ func req_chop(id: String, amount: float) -> void:
 	var result: Dictionary = builder.add_chop_progress(id, clampf(amount, 0.0, MAX_CHOP_STEP))
 	var bonus: float = result.get("hunger_bonus", 0.0)
 	if result.get("completed", false) and bonus > 0.0:
-		grant_hunger.rpc_id(sender, bonus)
+		GDSync.call_func_on(sender, grant_hunger, bonus)
 
 
-@rpc("any_peer", "call_remote", "reliable")
 func _req_assign_builder(site_id: String) -> void:
-	if multiplayer.is_server():
-		builder.assign_builder_to_site("player_%d" % multiplayer.get_remote_sender_id(), site_id)
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	builder.assign_builder_to_site("player_%d" % sender, site_id)
 
 
-@rpc("any_peer", "call_remote", "reliable")
 func _req_release_builder() -> void:
-	if multiplayer.is_server():
-		builder.release_builder("player_%d" % multiplayer.get_remote_sender_id())
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _req_assign(kind: int, citizen_id: String, target_id: String) -> void:
-	if not multiplayer.is_server():
+	if not GDSync.is_host():
 		return
-	var sender := multiplayer.get_remote_sender_id()
-	var citizen = _find_citizen(citizen_id)
-	var ok := false
-	if citizen != null:
-		match kind:
-			Action.Kind.ASSIGN_BUILD_TASK:
-				ok = PolicyEngine.execute(Action.new_assign_build_task(), citizen, target_id)
-			Action.Kind.ASSIGN_GATHER:
-				ok = PolicyEngine.execute(Action.new_assign_gather(), citizen, target_id)
-			Action.Kind.ASSIGN_HAUL:
-				ok = PolicyEngine.execute(Action.new_assign_haul(), citizen, target_id)
-			Action.Kind.ASSIGN_HOUSING:
-				if builder.buildings.has(target_id):
-					ok = PolicyEngine.execute(Action.new_assign_housing(), citizen, builder.buildings[target_id])
-			Action.Kind.ASSIGN_JOB:
-				if builder.buildings.has(target_id):
-					ok = PolicyEngine.execute(Action.new_assign_job(), citizen, builder.buildings[target_id])
-	answer_assign.rpc_id(sender, ok, PolicyEngine.last_failure)
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	builder.release_builder("player_%d" % sender)
 
 
-@rpc("any_peer", "call_remote", "reliable")
 func _req_go_to(citizen_id: String, world_position: Vector3) -> void:
-	if not multiplayer.is_server():
+	if not GDSync.is_host():
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
 	var ok := false
-	if world_position.is_finite():
+	if _pos_in_bounds(world_position):
 		var citizen = _find_citizen(citizen_id)
 		if citizen != null:
 			ok = PolicyEngine.execute(Action.new_go_to_position(), citizen, world_position)
-	answer_assign.rpc_id(sender, ok, PolicyEngine.last_failure)
+	GDSync.call_func_on(sender, answer_assign, ok, PolicyEngine.last_failure)
 
 
-@rpc("any_peer", "call_remote", "reliable")
 func _req_prop_grab(prop_name: String, want: bool) -> void:
-	if not multiplayer.is_server():
+	if not GDSync.is_host():
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
 	if not want:
 		_drop_held(sender, prop_name)
 		return
@@ -454,19 +799,101 @@ func _req_prop_grab(prop_name: String, want: bool) -> void:
 		prop.grab()
 		carried.append(prop.name)
 		_held_by[sender] = carried
-	answer_prop_grab.rpc_id(sender, prop_name, ok)
+	GDSync.call_func_on(sender, answer_prop_grab, prop_name, ok)
 
 
-@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _req_pick_bush(bush_path: String) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null:
+		return
+	var bush := get_node_or_null(NodePath(bush_path)) as FruitBush
+	if bush == null or bush.is_depleted():
+		return
+	if Builder.flat_distance(avatar.net_position, bush.global_position) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
+		return
+	var carried: Array = _held_by.get(sender, [])
+	if carried.size() >= ResourceProp.MAX_CARRY:
+		return
+	var fruit: ResourceProp = builder.pick_bush_fruit(bush)
+	if fruit == null:
+		return
+	if _has_room_for(carried, fruit) and not carried.has(fruit.name) and fruit.can_be_grabbed():
+		fruit.grab()
+		carried.append(fruit.name)
+		_held_by[sender] = carried
+		GDSync.call_func_on(sender, answer_prop_grab, String(fruit.name), true)
+
+
+func _req_clear_stump(tree_name: String, stump_path: String) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null:
+		return
+	var stump: Node3D = builder._stump_nodes.get(tree_name) as Node3D if tree_name != "" else null
+	if stump == null and stump_path != "":
+		stump = get_node_or_null(NodePath(stump_path)) as Node3D
+	if stump == null or not is_instance_valid(stump) or not stump.is_in_group("depleted_object"):
+		return
+	if Builder.flat_distance(avatar.net_position, stump.global_position) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
+		return
+	builder.clear_stump(stump)
+
+
 func req_prop_impulse(prop_name: String, impulse: Vector3, rel_position: Vector3) -> void:
-	if not multiplayer.is_server() or impulse.length() > MAX_PROP_IMPULSE:
+	if not GDSync.is_host() or not impulse.is_finite() or not rel_position.is_finite():
+		return
+	if impulse.length() > MAX_PROP_IMPULSE or rel_position.length() > MAX_REL_POS:
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "tick", 40.0, 30.0):
 		return
 	var prop := builder.get_node_or_null(NodePath(prop_name)) as ResourceProp
-	var avatar := _avatar(multiplayer.get_remote_sender_id())
+	var avatar := _avatar(sender)
 	if prop == null or prop.is_puppet or avatar == null:
 		return
 	if avatar.net_position.distance_to(prop.global_position) <= PROP_PUSH_RANGE:
 		prop.apply_impulse(impulse, rel_position)
+
+
+func _req_attack_player(target_peer_id: int) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if sender == target_peer_id or not _allow_rpc(sender, "attack", 3.0, 2.0):
+		return
+	var attacker := _avatar(sender)
+	var target := _avatar(target_peer_id)
+	if attacker == null or target == null or attacker.net_position == Vector3.ZERO or target.net_position == Vector3.ZERO:
+		return
+	if absf(attacker.net_position.y - target.net_position.y) > 2.5:
+		return
+	if Builder.flat_distance(attacker.net_position, target.net_position) <= PlayerScript.ATTACK_REACH + REACH_SLACK:
+		GDSync.call_func_on(target_peer_id, target.apply_damage, PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK)
+
+
+func _req_attack_citizen(citizen_id: String) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "attack", 3.0, 2.0):
+		return
+	var attacker := _avatar(sender)
+	var citizen = _find_citizen(citizen_id)
+	if attacker == null or citizen == null or attacker.net_position == Vector3.ZERO or citizen.get("is_in_hut") == true:
+		return
+	if absf(attacker.net_position.y - citizen.global_position.y) > 2.5:
+		return
+	if Builder.flat_distance(attacker.net_position, citizen.global_position) <= PlayerScript.ATTACK_REACH + REACH_SLACK and citizen.has_method("hit_by_player"):
+		citizen.hit_by_player(PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK)
 
 
 func _find_citizen(citizen_id: String):

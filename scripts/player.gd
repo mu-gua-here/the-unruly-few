@@ -12,6 +12,8 @@ const GRAB_REACH := 6.0
 var _held_props: Array = [] # ResourceProps carried overhead, oldest first (up to ResourceProp.MAX_CARRY)
 var _held_prop_names: Array = [] # online client: names of the props the server let us pick up (some still optimistic)
 
+var vitality_mult := 0.0
+
 func set_body_color(color: Color) -> void:
 	var base := body_mesh.get_active_material(0)
 	if base is BaseMaterial3D:
@@ -27,7 +29,9 @@ var build_target_id: String = NO_ID
 var _build_assigned := false # true while the crosshair / cursor is over the site being built (see _update_building_task)
 var demolish_target_id: String = NO_ID # structure / site being taken apart (delete mode, click and hold it)
 
-var spawn_point: Vector3
+const DEFAULT_SPAWN_POINT := Vector3(0.0, 7.0, 0.0)
+var spawn_point: Vector3 = DEFAULT_SPAWN_POINT
+var _has_spawn_point := false
 
 @export_category("Devmode")
 @export var DEV_SPEED := 10.0
@@ -49,47 +53,46 @@ var bounce_active := false
 @export var invuln_time: float = 0.5  # seconds of immunity after being hit
 var invuln_timer: float = 0.0
 
-# Knockback
-var knockback: Vector3 = Vector3.ZERO
-const KNOCKBACK_FRICTION = 6.0  # how fast knockback decays per second
+var direction := Vector3.ZERO
+
+# Knockback / lunge are applied as one-time velocity impulses (decayed by Carrier friction)
+
+func _resolve_spawn_point() -> Vector3:
+	if _has_spawn_point and spawn_point.is_finite() and spawn_point != Vector3.ZERO and spawn_point.y > 0.5:
+		return spawn_point
+	if is_inside_tree() and global_position.is_finite() and global_position != Vector3.ZERO and global_position.y > 0.5:
+		return global_position
+	if builder != null and builder.has_method("ground_height_at"):
+		var ground_y: float = builder.ground_height_at(Vector3.ZERO)
+		if not is_nan(ground_y):
+			return Vector3(0.0, ground_y + 1.0, 0.0)
+	return DEFAULT_SPAWN_POINT
 
 func _ready():
+	if not global_position.is_finite() or global_position == Vector3.ZERO or global_position.y <= 0.5:
+		global_position = _resolve_spawn_point()
 	spawn_point = global_position
+	_has_spawn_point = true
 	add_to_group("player")
-	_add_avoidance_obstacle()
 	if view_node == null:
 		view_node = get_tree().get_first_node_in_group("view")
 		if view_node == null:
 			push_warning("Player: no view node found (expected a node in group \"view\").")
 	Globals.register_player(self)
 	_carrier_ready() # sets `builder` (see carrier.gd)
+	_set_grab_hint("")
 
 func _exit_tree() -> void:
 	Globals.clear_player(self)
 
-# --- Citizens steer around the player ---
-# A moving avoidance obstacle on the same layer the citizens' agents listen to (avoidance_mask 2, see citizen.tscn).
-# Only steering: citizens that chase or touch the player still can.
-const AVOIDANCE_RADIUS := 0.55
-var _avoidance_obstacle: NavigationObstacle3D
-
-func _add_avoidance_obstacle() -> void:
-	_avoidance_obstacle = NavigationObstacle3D.new()
-	_avoidance_obstacle.name = "AvoidanceObstacle"
-	_avoidance_obstacle.radius = AVOIDANCE_RADIUS
-	_avoidance_obstacle.height = 1.8
-	_avoidance_obstacle.use_3d_avoidance = false
-	_avoidance_obstacle.avoidance_layers = 2
-	_avoidance_obstacle.avoidance_enabled = true
-	add_child(_avoidance_obstacle)
-
 func _physics_process(delta: float) -> void:
-	if Globals.is_gameplay_input_blocked():
-		cancel_gameplay_input()
-		velocity = Vector3.ZERO
+	if is_dead:
+		_tick_dead(delta)
 		return
+	var input_blocked := Globals.is_gameplay_input_blocked()
+	if input_blocked:
+		cancel_gameplay_input()
 
-	_avoidance_obstacle.velocity = velocity # (so citizens steer around where you are going, not just where you are)
 	_update_grab()
 	_update_hut_sleep()
 	_update_burying(delta)
@@ -98,12 +101,13 @@ func _physics_process(delta: float) -> void:
 	_update_sleep_hold(delta)
 	if not is_resting and _sleep_msg_timer > 0.0:
 		_sleep_msg_timer = maxf(_sleep_msg_timer - delta / maxf(Engine.time_scale, 0.01), 0.0) # (real seconds)
-		if _sleep_msg_timer > 0.0 and (grab_hint == null or not grab_hint.visible or grab_hint_label == null or grab_hint_label.text == ""):
+		if _sleep_msg_timer > 0.0:
 			_set_grab_hint(_sleep_msg)
 			if grab_hint != null:
 				grab_hint.modulate.a = clampf(_sleep_msg_timer / SLEEP_MSG_FADE, 0.0, 1.0)
 	if is_resting:
-		_set_grab_hint("You passed out from exhaustion..." if collapsed else ("Sleeping... [E] or [X] to get up" if sleeping_in_shelter else "Sleeping... [X] to get up (or you wake when rested, or when something hurts you)")) # (a sleeping player is not carrying anything the hint could be about)
+		var sk := _sleep_key_name()
+		_set_grab_hint("You passed out from exhaustion..." if collapsed else ("Sleeping... [E] or [%s] to get up" % sk if sleeping_in_shelter else "Sleeping... [%s] to get up (or you wake when rested, or when something hurts you)" % sk)) # (a sleeping player is not carrying anything the hint could be about)
 	
 	if not Globals.dev_mode:
 		_apply_gravity(delta) # see carrier.gd -- gradual sink in water, normal gravity on land
@@ -127,14 +131,15 @@ func _physics_process(delta: float) -> void:
 	
 	# Injury, hunger AND tiredness slow movement and weaken jumps. The three multipliers stack, so being hurt, starving and
 	# worn out together slow the player far more than any one alone.
-	var vitality_mult := _vitality_mult()
+	vitality_mult = _vitality_mult()
 	
 	# Jump (solid ground only -- swimming is handled by the swim_up/swim_down axis below)
 	var just_jumped := false
-	if energy > 0.0 and not collapsed and not is_resting:
+	if energy > 0.0 and not collapsed and not is_resting and not input_blocked:
 		if Input.is_action_just_pressed("player_jump") and not in_fluid and (is_on_floor() or bounce_active):
 			velocity.y = JUMP_HEIGHT * vitality_mult * 0.5 * (2 - int(_holding_log()))
-			energy -= jump_energy
+			if not Globals.dev_mode:
+				energy -= jump_energy
 			bounce_active = false
 			just_jumped = true
 			_jumping = true
@@ -142,7 +147,7 @@ func _physics_process(delta: float) -> void:
 	
 	# Hold jump to keep accelerating upward; release just stops the extra acceleration (no cut)
 	if _jumping:
-		if velocity.y <= 0.0 or in_fluid or Globals.dev_mode:
+		if velocity.y <= 0.0 or in_fluid or Globals.dev_mode or input_blocked:
 			_jumping = false
 		elif Input.is_action_pressed("player_jump") and _jump_held_for < JUMP_HOLD_TIME:
 			velocity.y += JUMP_HOLD_ACCEL * vitality_mult * delta
@@ -151,14 +156,17 @@ func _physics_process(delta: float) -> void:
 			_jumping = false
 	
 	# Movement input, rotated to follow the camera
-	var input_dir := Vector2.ZERO if collapsed or is_resting else Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	var up_down := 0.0 if collapsed or is_resting else Input.get_axis("descend", "ascend")
+	var input_dir := Vector2.ZERO if (collapsed or is_resting or input_blocked) else Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if not collapsed and not is_resting and not input_blocked and input_dir.length_squared() < 0.001 and Globals.mobile_move.length_squared() > 0.001:
+		input_dir = Globals.mobile_move
+	var sprinting := not input_blocked and (Input.is_action_pressed("run") or Globals.mobile_sprint)
+	var up_down := 0.0 if (collapsed or is_resting or input_blocked) else Input.get_axis("descend", "ascend")
 	var move_vec := Vector3(input_dir.x, up_down if in_fluid or Globals.dev_mode else 0.0, input_dir.y)
-	var direction := move_vec.rotated(Vector3.UP, view_node.rotation.y if view_node else 0.0).normalized()
+	direction = move_vec.rotated(Vector3.UP, view_node.rotation.y if view_node else 0.0).normalized()
 	
 	# Run & walk speed for player/dev mode
 	var speed: float
-	if Input.is_action_pressed("run"):
+	if sprinting:
 		speed = DEV_RUN_SPEED if Globals.dev_mode else RUN_SPEED
 	else:
 		speed = DEV_SPEED if Globals.dev_mode else SPEED
@@ -166,6 +174,11 @@ func _physics_process(delta: float) -> void:
 	# Horizontal movement steers toward the wanted velocity (see Carrier.steer_horizontal) instead of
 	# piling onto velocity, so outside impacts can be steered against and decay normally.
 	var wanted := Vector3(direction.x, 0.0, direction.z) * speed * vitality_mult * _carry_speed_mult() # hurt, hungry, tired, or carrying a log all slow you down
+	var slide_off := _net_player_slide_off()
+	if slide_off != Vector3.ZERO:
+		wanted = slide_off
+		if is_on_floor() and velocity.y < 1.5:
+			velocity.y = 2.0
 
 	if Globals.dev_mode:
 		# Free-fly: ease straight toward the wanted 3D velocity
@@ -175,7 +188,7 @@ func _physics_process(delta: float) -> void:
 		steer_horizontal(wanted, delta)
 		
 		if wanted.length() > 0.0:
-			_spend_travel_energy(delta, in_fluid, Input.is_action_pressed("run")) # walking tires you out, swimming more so, running twice as much
+			_spend_travel_energy(delta, in_fluid, sprinting) # walking tires you out, swimming more so, running twice as much
 	
 	# Asleep (toggled with SLEEP_KEY, see _toggle_sleep): you can't move, and ONLY being hurt (any health loss, a hit or starving)
 	# wakes you -- or a full recharge, or ending up in water / dev flight. Sleeping beside a shelter recharges energy faster than
@@ -187,7 +200,15 @@ func _physics_process(delta: float) -> void:
 	if is_resting:
 		sleeping_in_shelter = builder != null and builder.is_near_shelter(global_position)
 	is_active = input_dir != Vector2.ZERO or in_fluid or is_working() # awake and doing nothing recharges energy slowly (Carrier.idle_recharge)
-	_tick_vitals(delta) # hunger burns, healing costs hunger, starving / exhaustion hurt, resting recharges energy (carrier.gd)
+	if Globals.dev_mode:
+		if health < max_health:
+			health = max_health
+		if hunger < max_hunger:
+			hunger = max_hunger
+		if energy < max_energy:
+			energy = max_energy
+	else:
+		_tick_vitals(delta) # hunger burns, healing costs hunger, starving / exhaustion hurt, resting recharges energy (carrier.gd)
 	
 	if in_fluid:
 		# Scaled by vertical/horizontal drag so top swim speed is unchanged now that vertical drag is weaker.
@@ -203,15 +224,11 @@ func _physics_process(delta: float) -> void:
 					velocity.y += temp_vel
 					bounce_active = true
 	
-	# Knockback from attackers, decaying over time
-	if knockback.length() > 0.01:
-		velocity += knockback
-		knockback = knockback.move_toward(Vector3.ZERO, KNOCKBACK_FRICTION * delta)
-	
 	if invuln_timer > 0.0:
 		invuln_timer -= delta
 	
-	_check_out_of_world() # falling out of the world kills, see carrier.gd
+	if not Globals.dev_mode:
+		_check_out_of_world() # falling out of the world kills, see carrier.gd
 	
 	_update_gathering(delta)
 	_update_building_task(delta)
@@ -229,6 +246,19 @@ func _physics_process(delta: float) -> void:
 	_push_colliding_bodies() # move any moveable objects on player collision
 	
 	_update_eating(delta)
+
+func _net_player_slide_off() -> Vector3:
+	if Globals.dev_mode or not is_on_floor():
+		return Vector3.ZERO
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var body := col.get_collider() as NetPlayer
+		if body != null and _is_deck_contact(col):
+			var away := Vector3(global_position.x - body.global_position.x, 0.0, global_position.z - body.global_position.z)
+			if away.length_squared() < 0.001:
+				away = Vector3.FORWARD
+			return away.normalized() * 5.0
+	return Vector3.ZERO
 
 # --- Eating ---
 # Standing at the stockpile while hungry (hunger below Builder.hungry_below) eats its food one bite at a time, until
@@ -255,21 +285,65 @@ func _update_eating(delta: float) -> void:
 	_eat_bite_timer = EAT_BITE_INTERVAL
 	hunger += builder.take_food()
 
-# --- Fighting back: V swings at the nearest citizen within reach. Offline / hosting only (citizens live on the server). ---
-const ATTACK_KEY := KEY_V
+# --- Fighting back: swings at the nearest citizen or remote player within reach, with a forward lunge. ---
+const ATTACK_ACTION := &"attack"
 const ATTACK_REACH := 2.5 # flat metres
 const ATTACK_DAMAGE := 5.0 # same as a citizen's hit on you (Citizen.attack_damage)
 const ATTACK_KNOCKBACK := 5.0
+const ATTACK_LUNGE := 17.0
 const ATTACK_COOLDOWN_MS := 500
+const LUNGE_ENERGY := 0.2
+const LUNGE_HUNGER := 0.1
 var _last_attack_ms := -ATTACK_COOLDOWN_MS
 
-func _try_attack() -> void:
-	if Globals.online_client or builder == null:
+func _try_attack(_direction: Vector3) -> void:
+	if builder == null:
 		return
 	var now := Time.get_ticks_msec()
 	if now - _last_attack_ms < ATTACK_COOLDOWN_MS:
 		return
 	_last_attack_ms = now # a swing that misses still costs the cooldown
+	var delta_vel := _direction * ATTACK_LUNGE if velocity.length() > 0.0 else _direction
+	velocity += delta_vel * vitality_mult
+	energy -= LUNGE_ENERGY
+	hunger -= LUNGE_HUNGER
+	if is_on_floor():
+		velocity.y = maxf(velocity.y, 1.8)
+	var target_player := _nearest_attackable_player()
+	var target_citizen := _nearest_attackable()
+	var player_dist := Builder.flat_distance(target_player.global_position, global_position) if target_player != null else INF
+	var citizen_dist := Builder.flat_distance(target_citizen.global_position, global_position) if target_citizen != null else INF
+	if target_player != null and player_dist <= citizen_dist:
+		if Globals.online_client:
+			if Globals.world_sync != null:
+				Globals.world_sync.req_attack_player(target_player.owner_id)
+		else:
+			GDSync.call_func_on(target_player.owner_id, target_player.apply_damage, ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+	elif target_citizen != null:
+		if Globals.online_client:
+			var c_data = target_citizen.get("data")
+			if Globals.world_sync != null and c_data != null:
+				Globals.world_sync.req_attack_citizen(c_data.id)
+		else:
+			target_citizen.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+
+func _nearest_attackable_player() -> NetPlayer:
+	if Globals.network == null or Globals.network.net_players == null:
+		return null
+	var best: NetPlayer = null
+	var best_dist := ATTACK_REACH
+	for child in Globals.network.net_players.get_children():
+		var avatar := child as NetPlayer
+		if avatar == null or avatar._is_mine() or avatar.net_position == Vector3.ZERO or absf(avatar.global_position.y - global_position.y) > 1.8:
+			continue
+		var d := Builder.flat_distance(avatar.global_position, global_position)
+		if d < best_dist:
+			best_dist = d
+			best = avatar
+	return best
+
+## The citizen a swing would hit right now (null = nobody in reach)
+func _nearest_attackable() -> Node3D:
 	var best: Node3D = null
 	var best_dist := ATTACK_REACH
 	for c in get_tree().get_nodes_in_group("citizen"):
@@ -279,12 +353,11 @@ func _try_attack() -> void:
 		if d < best_dist:
 			best_dist = d
 			best = c
-	if best != null:
-		best.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+	return best
 
 # Called by attackers (e.g. angry citizens). Ignored while invulnerable.
 func take_damage(amount: float, source_position: Vector3 = global_position, knockback_force: float = 4.0) -> void:
-	if invuln_timer > 0.0:
+	if Globals.dev_mode or invuln_timer > 0.0:
 		return
 	invuln_timer = invuln_time
 	if not collapsed:
@@ -293,21 +366,52 @@ func take_damage(amount: float, source_position: Vector3 = global_position, knoc
 	# Push the player directly away from whatever hit them
 	var push_dir := global_position - source_position
 	push_dir = push_dir.normalized() if push_dir.length() > 0.01 else Vector3.FORWARD
-	knockback = push_dir * knockback_force
+	velocity += (push_dir * knockback_force).limit_length(MAX_IMPACT_SPEED)
 	health -= amount # may trigger _on_death() via the setter
+
+const DEATH_ANIM_DURATION := 0.9
+var _death_anim_t := 0.0
+
+func _tick_dead(delta: float) -> void:
+	_death_anim_t = minf(_death_anim_t + delta, DEATH_ANIM_DURATION)
+	var t := _death_anim_t / DEATH_ANIM_DURATION
+	var eased := 1.0 - pow(1.0 - t, 2.0)
+	rotation.x = lerpf(0.0, -PI / 2.0, eased)
+	if not Globals.dev_mode:
+		_apply_gravity(delta)
+	steer_horizontal(Vector3.ZERO, delta)
+	_before_slide()
+	move_and_slide()
+	_push_colliding_bodies()
 
 # Unlike citizens (who leave a body, see Citizen._on_death), an online player respawns. Offline, dying is game over.
 func _on_death() -> void:
-	if Globals.is_offline():
+	if not is_node_ready():
 		velocity = Vector3.ZERO
+		health = max_health
+		hunger = max_hunger
+		energy = max_energy
+		is_dead = false
+		return
+	if Globals.is_offline():
+		_stop_work()
+		is_resting = false
+		collapsed = false
+		_set_hover_outline(null)
+		_set_grab_hint("")
+		for prop in _held_props:
+			if is_instance_valid(prop):
+				(prop as ResourceProp).release(Vector3(velocity.x, 0.0, velocity.z))
+		_held_props.clear()
+		_death_anim_t = 0.0
 		Globals.trigger_game_over("You died")
 		return
-	position = spawn_point
+	global_position = _resolve_spawn_point()
 	velocity = Vector3.ZERO
-	knockback = Vector3.ZERO
 	health = max_health
 	hunger = max_hunger
 	energy = max_energy
+	invuln_timer = invuln_time
 	is_dead = false
 	
 ## Small items (fruit) can't be shoved around reliably, so E picks one up and stacks it overhead; keep pressing E to
@@ -327,14 +431,18 @@ func _update_grab() -> void:
 	var carry_forward := Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else Vector3.FORWARD # carried in front of the player (the way the camera looks)
 	for i in _held_props.size():
 		(_held_props[i] as ResourceProp).carry_to(global_position + ResourceProp.carry_offset(i, carry_forward), carry_forward, self)
+	if Globals.is_gameplay_input_blocked():
+		_set_grab_hint("")
+		return
 	_auto_drop_in_stockpile()
+	_auto_deliver_to_site()
 	_eat_held_fruit()
-	if Input.is_action_just_pressed("drop") and not is_resting and not _held_props.is_empty():
+	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("drop") and not is_resting and not _held_props.is_empty():
 		var top := _held_props.pop_back() as ResourceProp
 		top.release(Vector3(velocity.x, 0.0, velocity.z))
-	var full := _held_props.size() >= ResourceProp.MAX_CARRY or _holding_log() # no room for fruit (a log fills your arms)
+	var full := _held_props.size() >= ResourceProp.MAX_CARRY
 	_update_pick_hover(false, full) # outlines the prop / bush under the cursor; a left click grabs it (_try_click_grab)
-	var drop_hint := ("   [Q] Drop  (hold [E]: all)" + ("   [F] Eat" if _holding_food() else "")) if not _held_props.is_empty() else ""
+	var drop_hint := ("   [Q] Drop  (hold [Q]: all)" + ("   [F] Eat" if _holding_food() else "")) if not _held_props.is_empty() else ""
 	if _hover_prop != null:
 		if _hover_prop.is_log():
 			_set_grab_hint("Click to grab log%s" % drop_hint)
@@ -343,9 +451,7 @@ func _update_grab() -> void:
 	elif _hover_bush != null:
 		_set_grab_hint("Click to pick fruit (%d/%d)%s" % [_held_props.size(), ResourceProp.MAX_CARRY, drop_hint])
 	elif not _held_props.is_empty():
-		if _holding_log():
-			_set_grab_hint("Carrying a log - [Q] Drop")
-		elif full:
+		if full:
 			_set_grab_hint("Hands full (%d/%d) - [Q] Drop" % [_held_props.size(), ResourceProp.MAX_CARRY])
 		else:
 			_set_grab_hint("[Q] Drop (%d/%d)" % [_held_props.size(), ResourceProp.MAX_CARRY])
@@ -355,9 +461,12 @@ func _update_grab() -> void:
 # Holding fruit: hold F to eat it right out of your hands, one bite per EAT_BITE_INTERVAL (offline / host only, like eating at the store)
 const EAT_HELD_KEY := KEY_F
 var _eat_held_timer := 0.0
+var mobile_eat_held := false
+var mobile_bury_held := false
+var mobile_sleep_held := false
 
 func _eat_held_fruit() -> void:
-	if not Input.is_key_pressed(EAT_HELD_KEY) or Globals.online_client or Globals.dev_mode or is_resting or hunger >= 100.0:
+	if Globals.is_gameplay_input_blocked() or not (Input.is_key_pressed(EAT_HELD_KEY) or mobile_eat_held) or Globals.online_client or Globals.dev_mode or is_resting or hunger >= 100.0:
 		_eat_held_timer = 0.0
 		return
 	_eat_held_timer -= get_physics_process_delta_time()
@@ -456,7 +565,7 @@ func _grabbable_prop_at(screen_pos: Vector2, is_client: bool) -> ResourceProp:
 			prop = candidate
 	if prop == null or prop.collected:
 		return null
-	if not prop.can_be_grabbed():
+	if not prop.can_be_grabbed(is_client):
 		return null
 	if not is_client and (prop.held or prop.is_puppet):
 		return null
@@ -532,7 +641,7 @@ func _update_pick_hover(is_client: bool, full: bool) -> void:
 	if _can_pick_by_click():
 		var screen_pos := Globals.aim_position()
 		_hover_prop = _grabbable_prop_at(screen_pos, is_client)
-		if _hover_prop == null and not full and not is_client:
+		if _hover_prop == null and not full:
 			_hover_bush = builder.pick_bush_at(screen_pos, global_position, GRAB_REACH)
 	var target: Node3D = _hover_prop
 	if target == null:
@@ -574,11 +683,19 @@ func _try_click_grab(screen_pos: Vector2) -> bool:
 			_held_props.append(prop)
 		_set_hover_outline(null)
 		return true
-	if is_client or _held_props.size() >= ResourceProp.MAX_CARRY or _holding_log():
+	var carried_count := _held_prop_names.size() if is_client else _held_props.size()
+	if carried_count >= ResourceProp.MAX_CARRY:
 		return false
 	var bush: FruitBush = builder.pick_bush_at(screen_pos, global_position, GRAB_REACH)
 	if bush == null:
 		return false
+	if is_client:
+		var sync = Globals.world_sync
+		if sync == null:
+			return false
+		sync.req_pick_bush(String(bush.get_path()))
+		_set_hover_outline(null)
+		return true
 	var fruit: ResourceProp = builder.pick_bush_fruit(bush)
 	if fruit == null:
 		return false
@@ -597,16 +714,18 @@ func _update_grab_online() -> void:
 		var held := builder.get_node_or_null(NodePath(String(_held_prop_names[i]))) as ResourceProp
 		if held == null or held.collected:
 			_held_prop_names.remove_at(i) # it was collected (or is gone)
-	var full := _held_prop_names.size() >= ResourceProp.MAX_CARRY or _holding_log()
+	var full := _held_prop_names.size() >= ResourceProp.MAX_CARRY
 	_update_pick_hover(true, full)
-	if Input.is_action_just_pressed("drop") and not _held_prop_names.is_empty():
+	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("drop") and not _held_prop_names.is_empty():
 		sync.req_prop_grab(String(_held_prop_names.pop_back()), false)
-	var drop_hint := "   [Q] Drop" if not _held_prop_names.is_empty() else ""
+	var drop_hint := "   [Q] Drop  (hold [Q]: all)" if not _held_prop_names.is_empty() else ""
 	if _hover_prop != null:
 		if _hover_prop.is_log():
 			_set_grab_hint("Click to grab log%s" % drop_hint)
 		else:
 			_set_grab_hint("Click to grab (%d/%d)%s" % [_held_prop_names.size(), ResourceProp.MAX_CARRY, drop_hint])
+	elif _hover_bush != null:
+		_set_grab_hint("Click to pick fruit (%d/%d)%s" % [_held_prop_names.size(), ResourceProp.MAX_CARRY, drop_hint])
 	elif not _held_prop_names.is_empty():
 		if full:
 			_set_grab_hint("Hands full (%d/%d) - [Q] Drop" % [_held_prop_names.size(), ResourceProp.MAX_CARRY])
@@ -616,7 +735,10 @@ func _update_grab_online() -> void:
 		_set_grab_hint("")
 
 func _on_grab_result(prop_name: String, ok: bool) -> void:
-	if not ok:
+	if ok:
+		if not _held_prop_names.has(prop_name):
+			_held_prop_names.append(prop_name)
+	else:
 		_held_prop_names.erase(prop_name)
 
 func _set_grab_hint(text: String) -> void:
@@ -631,7 +753,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.keycode == KEY_F8 and event.pressed and not event.echo:
 		Globals.dev_mode = not Globals.dev_mode
-	if event is InputEventKey and event.keycode == SLEEP_KEY and not event.echo:
+	if event is InputEventKey and event.is_action(SLEEP_ACTION) and not event.echo:
 		if not event.pressed:
 			_cancel_sleep_hold()
 		elif is_resting or Globals.dev_mode:
@@ -651,6 +773,7 @@ func _auto_drop_in_stockpile() -> void:
 	_last_zone = zone
 	if not entered or collapsed or is_resting:
 		return
+	var dropped: Array[ResourceProp] = []
 	for i in range(_held_props.size() - 1, -1, -1):
 		var held_prop := _held_props[i] as ResourceProp
 		if not is_instance_valid(held_prop):
@@ -659,9 +782,21 @@ func _auto_drop_in_stockpile() -> void:
 		if resource_type == "" or builder.zone_for_resource(resource_type) != zone or builder.is_stockpile_full(resource_type):
 			continue
 		_held_props.remove_at(i)
-		held_prop.drop_into_stockpile()
+		dropped.append(held_prop)
+	if not dropped.is_empty():
+		builder.drop_props_into_stockpile(dropped)
 
-# --- Hold DROP_ALL_KEY (the "grab" action, E) to put down everything you are carrying at once; Q still drops the top one ---
+func _auto_deliver_to_site() -> void:
+	if collapsed or is_resting or _held_props.is_empty() or builder == null:
+		return
+	for site_id in builder.construction_sites.keys():
+		var site = builder.construction_sites[site_id]
+		if _flat_distance_to(site.position) <= BUILD_MATERIAL_DELIVERY_REACH:
+			_try_deliver_build_material(site_id)
+			if _held_props.is_empty():
+				return
+
+# --- Hold the "drop" action (Q) to put down everything you are carrying at once; tap Q drops the top one ---
 const DROP_ALL_HOLD := 0.9 # seconds: long enough that dropping everything is never an accident
 var _drop_all_timer := 0.0
 var _drop_ring: DemolishRing3D # the arc over your head that fills while you hold the key (the demolish ring, reused)
@@ -678,7 +813,7 @@ func _show_drop_ring(progress01: float) -> void:
 func _update_drop_all(delta: float) -> void:
 	var online := Globals.online_client
 	var holding := not (_held_prop_names.is_empty() if online else _held_props.is_empty())
-	if not holding or collapsed or is_resting or not Input.is_action_pressed("grab"):
+	if Globals.is_gameplay_input_blocked() or not holding or collapsed or is_resting or not Input.is_action_pressed("drop"):
 		if _drop_all_timer > 0.0:
 			_drop_all_timer = 0.0
 			_show_drop_ring(0.0)
@@ -708,8 +843,6 @@ var _stump_progress := 0.0
 
 ## Click-and-hold on a stump in reach (like chopping a tree): a bar fills, then it is gone for good (Builder.clear_stump)
 func _try_start_stump(screen_pos: Vector2) -> void:
-	if Globals.online_client:
-		return
 	var stump: Node3D = builder.pick_stump_node_at(screen_pos)
 	if stump != null and Builder.flat_distance(global_position, stump.global_position) <= Builder.PLAYER_WORK_REACH:
 		_stump_target = stump
@@ -734,11 +867,15 @@ func _update_stump_clearing(delta: float) -> void:
 	if _stump_progress >= STUMP_CLEAR_TIME:
 		var stump := _stump_target
 		_stop_stump_clearing()
-		builder.clear_stump(stump)
+		if Globals.online_client:
+			if Globals.world_sync != null:
+				Globals.world_sync.req_clear_stump(builder.stump_tree_name(stump), String(stump.get_path()))
+		else:
+			builder.clear_stump(stump)
 var _bury_progress := 0.0
 
 func _update_burying(delta: float) -> void:
-	if Globals.online_client or Globals.dev_mode or collapsed or is_resting:
+	if Globals.online_client or Globals.dev_mode or collapsed or is_resting or Globals.is_gameplay_input_blocked():
 		_bury_progress = 0.0
 		return
 	var corpse: Node3D = null
@@ -751,7 +888,7 @@ func _update_burying(delta: float) -> void:
 	if corpse == null:
 		_bury_progress = 0.0
 		return
-	if Input.is_key_pressed(BURY_KEY):
+	if Input.is_key_pressed(BURY_KEY) or mobile_bury_held:
 		_bury_progress += delta
 		_set_grab_hint("Burying... %d%%" % int(minf(_bury_progress / BURY_TIME, 1.0) * 100.0))
 		if _bury_progress >= BURY_TIME:
@@ -762,7 +899,7 @@ func _update_burying(delta: float) -> void:
 		_set_grab_hint("Hold [H] to bury")
 
 func _update_hut_sleep() -> void:
-	if collapsed or is_dead or builder == null:
+	if collapsed or is_dead or builder == null or Globals.is_gameplay_input_blocked():
 		return
 	if is_resting:
 		if Input.is_action_just_pressed("grab"):
@@ -783,7 +920,15 @@ func _update_hut_sleep() -> void:
 
 ## Lie down / get up. Sleeping recharges energy much faster than standing around (and fastest beside a shelter), but only works
 ## while you are standing on the ground and not already fully rested.
-const SLEEP_KEY := KEY_X # (Z is zone mode, C is descend)
+const SLEEP_ACTION := &"sleep"
+const SLEEP_MAX_ENERGY_RATIO := 0.8
+
+func _sleep_key_name() -> String:
+	if InputMap.has_action(SLEEP_ACTION):
+		for ev in InputMap.action_get_events(SLEEP_ACTION):
+			if ev is InputEventKey:
+				return ev.as_text_physical_keycode() if ev.physical_keycode != KEY_NONE else ev.as_text_keycode()
+	return "U"
 const SLEEP_WAKE_DAMAGE := 1.0 # health lost since falling asleep (or since the best health reached asleep) that wakes you
 const SLEEP_MSG_DURATION := 2.5
 const SLEEP_MSG_FADE := 1.0
@@ -816,11 +961,55 @@ func _cancel_sleep_hold() -> void:
 	_sleep_holding = false
 	_sleep_hold = 0.0
 
+func mobile_attack() -> void:
+	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
+		_try_attack(direction)
+
+## Which context actions make sense right now ("drop", "eat", "sleep", "bury", "attack"): the mobile HUD shows only these,
+## instead of every button at once (see MobileHUD). Mirrors the conditions the keyboard actions check.
+func mobile_context_actions() -> PackedStringArray:
+	var out := PackedStringArray()
+	if builder == null or is_dead or collapsed:
+		return out
+	if is_resting:
+		out.append("sleep") # the only thing to do asleep is get up
+		return out
+	var online := Globals.online_client
+	var holding := not (_held_prop_names.is_empty() if online else _held_props.is_empty())
+	if holding:
+		out.append("drop")
+		if not online and not Globals.dev_mode and hunger < 100.0 and _holding_food():
+			out.append("eat")
+	elif builder.is_near_shelter(global_position) or (energy < max_energy * 0.5 and _sleep_block_reason() == ""):
+		out.append("sleep")
+	if not online and not Globals.dev_mode and _corpse_in_reach():
+		out.append("bury")
+	if not online and _nearest_attackable() != null:
+		out.append("attack")
+	return out
+
+func _corpse_in_reach() -> bool:
+	for node in get_tree().get_nodes_in_group("corpse"):
+		var body := node as Node3D
+		if body != null and not body.is_queued_for_deletion() and Builder.flat_distance(global_position, body.global_position) < BURY_REACH:
+			return true
+	return false
+
+func mobile_sleep_pressed(pressed: bool) -> void:
+	mobile_sleep_held = pressed
+	if not pressed:
+		_cancel_sleep_hold()
+	elif not Globals.is_gameplay_input_blocked():
+		if is_resting or Globals.dev_mode:
+			_toggle_sleep()
+		else:
+			_begin_sleep_hold()
+
 func _update_sleep_hold(delta: float) -> void:
 	if not _sleep_holding:
 		return
-	if is_resting or collapsed or is_dead or Globals.is_gameplay_input_blocked() or not Input.is_key_pressed(SLEEP_KEY) \
-			or Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down").length() > 0.1:
+	if is_resting or collapsed or is_dead or Globals.is_gameplay_input_blocked() or not (Input.is_action_pressed(SLEEP_ACTION) or mobile_sleep_held) \
+			or Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down").length() > 0.1 or Globals.mobile_move.length() > 0.1:
 		_cancel_sleep_hold()
 		return
 	_sleep_hold += delta / maxf(Engine.time_scale, 0.01) # (real seconds)
@@ -828,7 +1017,7 @@ func _update_sleep_hold(delta: float) -> void:
 		_cancel_sleep_hold()
 		_toggle_sleep() # re-checks everything, and refuses with a message if it no longer works
 	else:
-		_set_grab_hint("Hold [X] to sleep... %d%%" % int(100.0 * _sleep_hold / SLEEP_HOLD_TIME))
+		_set_grab_hint("Hold [%s] to sleep... %d%%" % [_sleep_key_name(), int(100.0 * _sleep_hold / SLEEP_HOLD_TIME)])
 
 ## Why you can't lie down right now ("" = you can)
 func _sleep_block_reason() -> String:
@@ -837,8 +1026,8 @@ func _sleep_block_reason() -> String:
 	# (standing on a slope or a log can flicker is_on_floor(), so a nearly still body counts as standing)
 	if not is_on_floor() and absf(velocity.y) > 0.5:
 		return "You can't sleep in mid-air"
-	if energy >= max_energy:
-		return "Energy is already full"
+	if energy >= max_energy * SLEEP_MAX_ENERGY_RATIO:
+		return "You're not tired enough to sleep (energy must be under 80%)"
 	if hunger <= 0.0:
 		return "You're starving: eat something first" # starving hurts, which would wake you at once
 	return ""
@@ -871,8 +1060,8 @@ func _toggle_sleep() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked() or collapsed or is_resting:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == ATTACK_KEY:
-		_try_attack()
+	if event.is_action_pressed(ATTACK_ACTION) and not event.is_echo():
+		_try_attack(direction)
 		return
 	# Click-AND-HOLD to gather a resource OR help build a construction site --
 	# same gesture, branches on what's under the cursor (see _try_start_work).
@@ -976,7 +1165,8 @@ func _update_gathering(delta: float) -> void:
 		return
 	
 	var structure: Structure = builder.structures[structure_index]
-	energy -= structure.energy_required * delta
+	if not Globals.dev_mode:
+		energy -= structure.energy_required * delta
 	
 	var result: Dictionary = builder.add_chop_progress(gather_target_id, delta / structure.gather_time)
 	if result.get("completed", false):
@@ -994,7 +1184,8 @@ func _update_demolishing(delta: float) -> void:
 	if _flat_distance_to(builder.get_demolish_position(demolish_target_id)) > Builder.PLAYER_WORK_REACH:
 		demolish_target_id = NO_ID # wandered off
 		return
-	energy -= delta # same energy cost as any other labour
+	if not Globals.dev_mode:
+		energy -= delta # same energy cost as any other labour
 	if builder.add_demolish_progress(demolish_target_id, delta / builder.get_demolish_time(demolish_target_id)):
 		demolish_target_id = NO_ID
 
@@ -1026,9 +1217,10 @@ func _update_building_task(delta: float) -> void:
 		return # no labour, so no energy cost either
 	if _flat_distance_to(site.position) <= BUILD_MATERIAL_DELIVERY_REACH:
 		_try_deliver_build_material(build_target_id)
-	energy -= builder.structures[site.structure_index].build_energy_required * delta
+	if not Globals.dev_mode:
+		energy -= builder.structures[site.structure_index].build_energy_required * delta
 
-const BUILD_MATERIAL_DELIVERY_REACH := 1.5
+const BUILD_MATERIAL_DELIVERY_REACH := Builder.SITE_DELIVERY_REACH
 
 func _try_deliver_build_material(site_id: String) -> void:
 	if Globals.online_client or _held_props.is_empty():

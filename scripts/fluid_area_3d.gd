@@ -5,9 +5,6 @@ class_name FluidArea3D
 ## The surface height comes from WaterSurface.height_at() -- the same function that drives the
 ## rendered waves -- so buoyancy, the underwater-camera check and the visible water agree.
 
-@export var density: float = 1.0
-@export var simulate_turbulence := true
-
 @export var water_surface : WaterSurface
 ## How far below the VISIBLE surface the effective water starts for things that use get_height()
 ## (player, citizens). A body only feels the water once it's roughly half submerged, so you
@@ -17,7 +14,7 @@ class_name FluidArea3D
 ## How far below sea level the trigger volume extends.
 @export var depth := 80.0
 ## Horizontal size of the trigger volume (square). Match the playable world.
-@export var extent := 500.0
+@export var extent := 1000.0
 ## Extra room above the highest possible wave so a body riding a crest never leaves the volume.
 @export var headroom := 2.0
 

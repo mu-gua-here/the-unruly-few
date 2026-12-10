@@ -62,14 +62,6 @@ func _physics_process(_delta: float) -> void:
 		apply_force(Vector3.UP * lift + drag, lever)
 
 
-## World positions of the floaters, for debug drawing.
-func get_floater_world_positions() -> PackedVector3Array:
-	var out := PackedVector3Array()
-	for local_pos in _floaters:
-		out.append(global_transform * local_pos)
-	return out
-
-
 # Called by FluidArea3D.body_enter/body_exit via duck typing.
 func fluid_area_enter(area: FluidArea3D) -> void:
 	_fluid = area

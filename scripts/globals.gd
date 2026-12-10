@@ -6,16 +6,32 @@ extends Node3D
 ## Globals.player or connect to Player.health_changed.
 
 var dev_mode := false
+var mobile_move := Vector2.ZERO
+var mobile_sprint := false
+var mobile_joystick_touch := -1
+
+func is_mobile() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or DisplayServer.is_touchscreen_available()
 
 var player: CharacterBody3D = null
 var builder: Node = null
 var day_night: Node = null # the DayNightCycle: the game's clock (see game_days)
 var innovation: Innovation = null # the society's insight pool and known discoveries
 
-## Multiplayer (set by Network in its _ready). The dedicated server runs the world's simulation -- the Builder and
-## every citizen's AI. Clients get their citizens as puppets replicated from the server.
+## Set by the main menu (scripts/main_menu.gd) before it loads the game scene: Network then skips its own name dialog and joins
+## with `menu_player_name` (or plays alone when `menu_offline`). All false when the game scene is run directly from the editor.
+var came_from_menu := false
+var menu_player_name := ""
+var menu_offline := false
+var menu_backdrop_angle := deg_to_rad(20.0)
+var menu_backdrop_time := 0.0
+
+## Multiplayer (set by Network in its _ready). With GD-Sync the lobby's host (a player, not a dedicated server) runs the
+## world's simulation -- the Builder and every citizen's AI. Clients get their citizens as puppets replicated from the host.
 var hosting_world := false
 var online_client := false
+## One-off message the main menu shows (then clears), e.g. why the player was dropped from a server
+var menu_notice := ""
 var network: Node = null
 var world_sync: Node = null
 

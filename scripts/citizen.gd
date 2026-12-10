@@ -13,7 +13,6 @@ var chase_repath_timer := 0.0
 const CHASE_REPATH_INTERVAL := 0.25
 
 # Distance a citizen needs to be from a gatherable/build cell to start contributing
-const WORK_REACH := 1.5
 const WORK_UPDATE_INTERVAL := 0.1
 var _work_update_timer := randf() * WORK_UPDATE_INTERVAL
 var _work_elapsed := 0.0
@@ -34,9 +33,9 @@ var _wanted_velocity := Vector3.ZERO
 @export var data: CitizenData
 
 # --- Multiplayer (see network.gd) ---
-# Only the SERVER runs a citizen's AI. On a client the copy spawned by the MultiplayerSpawner is a PUPPET: it
-# skips all the AI below and just follows the net_* values, which the server fills in every physics frame and
-# the "Sync" MultiplayerSynchronizer (citizen.tscn) replicates. The puppet copies them into `data` / `health`,
+# Only the HOST runs a citizen's AI. On a client the copy spawned by Network/CitizenSpawner (NodeInstantiator) is a
+# PUPPET: it skips all the AI below and just follows the net_* values, which the host fills in every physics frame
+# and the "Sync" PropertySynchronizer (citizen.tscn) replicates. The puppet copies them into `data` / `health`,
 # so everything that reads a citizen (the selection panel, happiness colour) works unchanged.
 var is_puppet := false
 var net_position := Vector3.ZERO # Vector3.ZERO = nothing received yet
@@ -50,10 +49,11 @@ var net_hunger := 100.0
 var net_energy := 100.0
 var net_health := 100.0
 var net_hostile := false
+var net_uninformed := false
 const PUPPET_SMOOTHING := 15.0
 const ATTACK_RANGE := 1.8 # flat distance at which a chasing citizen hits a player (capsule radii + avoidance margin)
 const PUSH_RPC_INTERVAL := 0.1 # a client's player shoving a puppet reports it to the server at most this often
-const NET_PUBLISH_INTERVAL := 0.05 # matches the citizen synchronizer's replication interval
+const NET_PUBLISH_INTERVAL := 0.1 # matches the citizen PropertySynchronizer's replication interval (refresh_rate 10 in citizen.tscn)
 var _push_rpc_cooldown := 0.0
 var _net_publish_timer := 0.0
 
@@ -79,8 +79,10 @@ var is_building: bool = false
 var build_target_id: String = NO_ID
 var _building_courier := false
 var _building_courier_timer := 0.0
+var _build_fetch_target: ResourceProp = null
+var _build_fetch_time := 0.0
 const BUILD_MATERIAL_CHECK_INTERVAL := 1.0
-const BUILD_MATERIAL_DELIVERY_REACH := 1.5
+const BUILD_MATERIAL_DELIVERY_REACH := Builder.SITE_DELIVERY_REACH
 
 # Carrying a gathered resource prop (log, fruit) to its stockpile after a gather completes. The state keeps the old name
 # (is_pushing, task name "pushing") because policies and saves refer to it, but the shoving itself is gone: it is always a carry run.
@@ -104,7 +106,6 @@ var _bush_pick_timer := 0.0
 var _fruit_bush_search_timer := 0.0
 var _resource_search_timer := 0.0
 var _fruit_run_bush: FruitBush = null
-var _fruit_run := false # the current task is a carrying run (fruit, logs, hay)
 var _log_run := false # ...and what it carries is a log: just MAX_CARRY_LOGS at a time, and it slows the citizen down
 var _manual_foraging := false # a direct fruit-bush order repeats until another order or a policy takes over
 var _forage_target_id := ""
@@ -197,13 +198,25 @@ func _init() -> void:
 	# lag had sent tumbling flung them away with it.
 	platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 
+var _uninformed_marker: Label3D = null
+
 func _ready():
 	if data == null:
 		data = CitizenData.new()
 	
-	is_puppet = not multiplayer.is_server()
+	is_puppet = not Globals.hosting_world
+	GDSync.expose_func(request_push)
 	add_to_group("citizen")
 	nameplate.set_shown(false) # a citizen's nameplate only shows while the mouse is on them (see CitizenSelector)
+	_uninformed_marker = Label3D.new()
+	_uninformed_marker.text = "!"
+	_uninformed_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_uninformed_marker.modulate = Color(1.0, 0.85, 0.2)
+	_uninformed_marker.font_size = 64
+	_uninformed_marker.outline_size = 10
+	_uninformed_marker.position = Vector3(0.0, 2.05, 0.0)
+	_uninformed_marker.visible = false
+	add_child(_uninformed_marker)
 	_carrier_ready() # sets `builder` (see carrier.gd)
 	if _water_probe != null and _water_probe.shape is CapsuleShape3D:
 		_feet_offset = (_water_probe.shape as CapsuleShape3D).height * 0.5 - _water_probe.position.y # the capsule is centred on the origin, not standing on it
@@ -216,13 +229,14 @@ func _ready():
 	update_happiness_color()
 	
 	if is_puppet:
-		# No AI / navigation here: wait for the server's first position, then follow it (see _puppet_process)
+		# No AI / navigation here: wait for the host's first position, then follow it (see _puppet_process)
 		visible = net_position != Vector3.ZERO
 		if visible:
 			global_position = net_position
+		_update_uninformed_marker()
 		return
 	
-	# Spawners set global_position after add_child(), so choose the first target only after that has happened.
+	# NodeInstantiator sets global_position after add_child(), so choose the first target only after that has happened.
 	_initial_navigation_pending = true
 	call_deferred("_request_initial_wander")
 
@@ -282,6 +296,7 @@ func _physics_process(delta):
 		_refresh_housing_status()
 	
 	_update_policies(delta)
+	_update_reading_board(delta)
 	_update_going_to_position(delta)
 	_update_going_to_zone(delta)
 	_update_wandering(delta)
@@ -325,6 +340,7 @@ func _physics_process(delta):
 		is_chasing_player = false
 	
 	if is_chasing_player:
+		_drop_tasks_for_fight()
 		chase_repath_timer -= delta
 		if chase_repath_timer <= 0.0:
 			chase_repath_timer = CHASE_REPATH_INTERVAL
@@ -344,13 +360,14 @@ func _physics_process(delta):
 	# Wander timer (skipped while actively gathering, building, pushing, eating or resting)
 	_stand_still_timer = maxf(_stand_still_timer - delta, 0.0)
 	if not is_gathering and not is_building and not is_pushing and not is_eating and not is_foraging and not is_burying and not is_clearing_stump and not is_heading_to_rest and not is_resting and not is_going_to_position and not is_going_to_zone:
+		if not is_wandering:
+			idle_timer -= delta # counts down every frame they stand idle; at 0 wander_ready() lets the innate stroll start (see _update_policies)
 		wander_timer -= delta
 		if is_on_floor() and wander_timer > 0:
 			if hunger > 0.0:
 				velocity.y = BOUNCE_HEIGHT
 		else:
 			wander_timer = randf_range(0, 2) * (100 - data.happiness)
-			idle_timer -= delta # when it runs out, the innate idle behavior starts a stroll
 	else:
 		# Working: the walk to the tree / site / prop used to have NO hop at all (only wandering did), which
 		# looked like the citizen had frozen. Hop while travelling, stand still once at the work spot.
@@ -411,6 +428,12 @@ func _physics_process(delta):
 				_wanted_velocity = desired_velocity
 	else:
 		_wanted_velocity = Vector3.ZERO
+	if (is_going_to_position or is_going_to_zone) and not _near_navmesh and not _perched and not collapsed and not swimming:
+		var recovery_dir := Vector3(_nav_closest.x - global_position.x, 0.0, _nav_closest.z - global_position.z) if _nav_closest_ok else Vector3.ZERO
+		if recovery_dir.length() <= 0.25 and is_going_to_position:
+			recovery_dir = Vector3(_go_target.x - global_position.x, 0.0, _go_target.z - global_position.z)
+		if recovery_dir.length() > 0.1:
+			_wanted_velocity = recovery_dir.normalized() * actual_speed
 	
 	# Walk off raised surfaces toward the navmesh; do not jump while perched.
 	if _perched and not is_resting and not _is_at_stump_target():
@@ -426,7 +449,7 @@ func _physics_process(delta):
 		_unstick_detour_time = maxf(_unstick_detour_time - delta, 0.0)
 		if wanted.length() > 0.01:
 			wanted = wanted.rotated(Vector3.UP, _unstick_detour_sign * UNSTICK_DETOUR_ANGLE)
-	if _is_at_stump_target():
+	if _is_at_stump_target() or is_reading_board:
 		wanted = Vector3.ZERO
 	
 	steer_horizontal(wanted, delta)
@@ -458,7 +481,7 @@ func _physics_process(delta):
 		if target != null and Vector2(target.net_position.x - global_position.x, target.net_position.z - global_position.z).length() <= ATTACK_RANGE \
 				and absf(target.net_position.y - global_position.y) < 1.8:
 			# The hit is applied by the victim's own client (their Player lives there)
-			target.apply_damage.rpc_id(target.owner_id, attack_damage, global_position, attack_knockback_force)
+			GDSync.call_func_on(target.owner_id, target.apply_damage, attack_damage, global_position, attack_knockback_force)
 			attack_cooldown = attack_cooldown_time
 		elif target == null and Globals.is_offline():
 			# Playing offline: your own Player is the one they are angry at (there is no networked avatar to hit)
@@ -788,7 +811,6 @@ func _begin_pushing(prop: RigidBody3D) -> void:
 	push_target = prop
 	push_repath_timer = 0.0
 	_log_run = builder.is_stacked_type(String(prop.get_meta("resource_type", "")))
-	_fruit_run = true # everything is carried now, never shoved
 	_fruit_delivering = false
 	_fruit_leg_time = 0.0
 	_resource_search_timer = RESOURCE_SEARCH_INTERVAL
@@ -817,7 +839,6 @@ func _start_fruit_run(target_id := "") -> bool:
 	var loose_fruit := _nearest_pushable_prop(true)
 	if bush == null and loose_fruit == null:
 		is_pushing = false
-		_fruit_run = false
 		_fruit_delivering = false
 		push_target = null
 		return false
@@ -827,7 +848,6 @@ func _start_fruit_run(target_id := "") -> bool:
 	is_going_to_zone = false
 	is_wandering = false
 	is_pushing = true
-	_fruit_run = true
 	_log_run = false
 	_fruit_delivering = false
 	push_target = loose_fruit
@@ -973,7 +993,6 @@ func _update_fruit_run(delta: float) -> void:
 func _finish_fruit_run() -> void:
 	is_pushing = false
 	push_target = null
-	_fruit_run = false
 	_log_run = false
 	_fruit_delivering = false
 	_fruit_run_bush = null
@@ -991,7 +1010,7 @@ func _hold_carried() -> void:
 		var held_prop := _carried[i] as ResourceProp
 		if not is_instance_valid(held_prop) or held_prop.collected:
 			_carried.remove_at(i)
-	if not (is_pushing and _fruit_run) and not (is_building and _building_courier):
+	if not is_pushing and not (is_building and _building_courier):
 		_drop_carried()
 		return
 	var flat_velocity := Vector3(velocity.x, 0.0, velocity.z)
@@ -1001,14 +1020,17 @@ func _hold_carried() -> void:
 		(_carried[i] as ResourceProp).carry_to(global_position + ResourceProp.carry_offset(i, _carry_forward), _carry_forward, self)
 
 func _drop_carried(into_stockpile: bool = false) -> void:
+	var to_drop: Array[ResourceProp] = []
 	for node in _carried:
 		var prop := node as ResourceProp
 		if is_instance_valid(prop) and prop.is_inside_tree() and not prop.collected:
-			if into_stockpile:
-				prop.drop_into_stockpile()
-			else:
-				prop.release()
+			to_drop.append(prop)
 	_carried.clear()
+	if into_stockpile and builder != null:
+		builder.drop_props_into_stockpile(to_drop)
+	else:
+		for prop in to_drop:
+			prop.release()
 
 func _update_pushing(delta: float) -> void:
 	_hold_carried()
@@ -1129,6 +1151,8 @@ func _start_building(site_id: String) -> void:
 	is_going_to_position = false
 	_building_courier = false
 	_building_courier_timer = 0.0
+	_build_fetch_target = null
+	_build_fetch_time = 0.0
 	build_target_id = site_id
 	is_building = true
 	set_new_destination(builder.construction_sites[site_id].position)
@@ -1138,12 +1162,14 @@ func _update_building(delta: float) -> void:
 		return
 	if builder == null:
 		is_building = false
+		_build_fetch_target = null
 		return
 	
 	# Site finished, got demolished, or was unassigned -- stop walking toward it
 	if not builder.construction_sites.has(build_target_id):
 		is_building = false
 		_building_courier = false
+		_build_fetch_target = null
 		build_target_id = NO_ID
 		return
 	
@@ -1151,11 +1177,14 @@ func _update_building(delta: float) -> void:
 	if not data.id in site.assigned_builders:
 		is_building = false
 		_building_courier = false
+		_build_fetch_target = null
 		build_target_id = NO_ID
 		return
 
 	var missing_resource: String = builder.get_site_missing_resource(build_target_id)
 	if missing_resource == "":
+		_build_fetch_target = null
+		_build_fetch_time = 0.0
 		if _building_courier:
 			_building_courier = false
 			_drop_carried()
@@ -1174,15 +1203,38 @@ func _update_building(delta: float) -> void:
 			cargo = null
 
 		if cargo == null:
-			_building_courier_timer -= delta
-			if _building_courier_timer <= 0.0:
-				_building_courier_timer = BUILD_MATERIAL_CHECK_INTERVAL
-				var prop: ResourceProp = builder.get_stockpile_resource_prop(missing_resource, global_position)
-				if prop != null:
-					prop.grab()
-					_carried.append(prop)
-					cargo = prop
-					set_new_destination(site.position)
+			if _build_fetch_target != null and (not is_instance_valid(_build_fetch_target) or not _build_fetch_target.can_be_grabbed() or String(_build_fetch_target.get_meta("resource_type", "")) != missing_resource):
+				_build_fetch_target = null
+				_build_fetch_time = 0.0
+			if _build_fetch_target == null:
+				_building_courier_timer -= delta
+				if _building_courier_timer <= 0.0:
+					_building_courier_timer = BUILD_MATERIAL_CHECK_INTERVAL
+					var prop: ResourceProp = builder.get_available_resource_prop(missing_resource, global_position, _ignored_props)
+					if prop != null:
+						_build_fetch_target = prop
+						_build_fetch_time = 0.0
+						set_new_destination(prop.global_position)
+					else:
+						set_new_destination(site.position)
+			if _build_fetch_target != null:
+				_build_fetch_time += delta
+				_building_courier_timer -= delta
+				if _building_courier_timer <= 0.0:
+					_building_courier_timer = PUSH_REPATH_INTERVAL
+					set_new_destination(_build_fetch_target.global_position)
+				if Builder.flat_distance(global_position, _build_fetch_target.global_position) <= FRUIT_GRAB_REACH:
+					if _build_fetch_target.can_be_grabbed():
+						_build_fetch_target.grab()
+						_carried.append(_build_fetch_target)
+						cargo = _build_fetch_target
+						_build_fetch_target = null
+						_build_fetch_time = 0.0
+						set_new_destination(site.position)
+				elif _build_fetch_time >= FRUIT_LEG_TIMEOUT:
+					_ignored_props[_build_fetch_target.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + PUSH_IGNORE_TIME
+					_build_fetch_target = null
+					_build_fetch_time = 0.0
 
 		if cargo != null and is_instance_valid(cargo):
 			cargo.carry_to(global_position + ResourceProp.carry_offset(0, _carry_forward), _carry_forward, self)
@@ -1258,14 +1310,10 @@ func _swim_wanted(delta: float) -> Vector3:
 const NAV_FAIL_COOLDOWN_MS := 750
 var _unreachable_general := 0.0
 var _nav_cooldown_until_ms := 0
-var _nav_warn_ms := -100000
 var _has_nav_target := false
 
 func _abandon_unreachable_path() -> void:
 	var now := Time.get_ticks_msec()
-	if not is_wandering and now - _nav_warn_ms > 10000: # (a wander target across the water is normal and not worth a warning)
-		_nav_warn_ms = now
-		push_warning("Citizen %s (%s): no path from %s to %s -- one end is on a piece of navmesh that is not connected to the other (across water? inside a structure?). Standing still." % [name, task_name(), global_position, nav_agent.target_position])
 	_has_nav_target = false
 	nav_agent.target_position = global_position
 	_nav_cooldown_until_ms = now + NAV_FAIL_COOLDOWN_MS
@@ -1396,6 +1444,14 @@ func _is_blocked_by_pile() -> bool:
 			return true
 	return false
 
+func _is_blocked_by_structure() -> bool:
+	if builder == null or builder.world == null:
+		return false
+	for i in get_slide_collision_count():
+		if get_slide_collision(i).get_collider() == builder.world:
+			return true
+	return false
+
 func _try_unstick_jump(wanted: Vector3, delta: float) -> void:
 	_stuck_cooldown = maxf(_stuck_cooldown - delta, 0.0)
 	var want := Vector2(wanted.x, wanted.z).length()
@@ -1422,8 +1478,8 @@ func _try_unstick_jump(wanted: Vector3, delta: float) -> void:
 		return
 	if not is_on_floor() or _stuck_cooldown > 0.0:
 		return
-	# Repeated failed jumps or running into a stacked logpile: steer sideways around it instead of hopping in place
-	if _stuck_fail_count >= 1 or _is_blocked_by_pile():
+	# Repeated failed jumps or running into a stacked logpile or placed structure: steer sideways around it instead of hopping in place
+	if _stuck_fail_count >= 1 or _is_blocked_by_pile() or _is_blocked_by_structure():
 		_unstick_detour_time = UNSTICK_DETOUR_TIME
 		_unstick_detour_sign = -_unstick_detour_sign
 		_stuck_cooldown = STUCK_JUMP_COOLDOWN
@@ -1528,6 +1584,7 @@ func _tick_off_navmesh(delta: float, in_fluid: bool) -> void:
 		back = off_dir.normalized() * actual_speed * 0.8
 	_wanted_velocity = back
 	steer_horizontal(back, delta)
+	_update_going_to_position(delta)
 	_update_stranded(delta)
 	_hand_eat_tick(delta)
 	is_active = false
@@ -1544,13 +1601,19 @@ func _tick_off_navmesh(delta: float, in_fluid: bool) -> void:
 ## Can this citizen walk to `pos` on the current navmesh? Used to refuse an assignment up front instead of letting the
 ## citizen wander off and give up (the Policy Engine reports the refusal to the player).
 func can_reach(pos: Vector3) -> bool:
-	if _off_navmesh and not _nav_back_ok:
+	var swimming := is_in_fluid() and not is_on_floor()
+	if _off_navmesh and not _nav_back_ok and not swimming:
 		return false # (one that can still get back onto the navmesh accepts the order and hops back first)
 	var map_rid:RID = nav_agent.get_navigation_map()
 	if not _navigation_ready():
 		return true # map not synced yet: can't tell, don't refuse
+	var start := global_position
+	if not _near_navmesh or _off_navmesh or _perched or swimming:
+		start = NavigationServer3D.map_get_closest_point(map_rid, global_position)
+		if not swimming and start.distance_to(global_position) > NAV_BACK_MAX_DISTANCE:
+			return false
 	var goal := NavigationServer3D.map_get_closest_point(map_rid, pos)
-	var path := NavigationServer3D.map_get_path(map_rid, global_position, goal, true)
+	var path := NavigationServer3D.map_get_path(map_rid, start, goal, true)
 	if path.is_empty():
 		return false
 	return path[path.size() - 1].distance_to(goal) < 1.0
@@ -1568,7 +1631,7 @@ func stand_still(seconds: float) -> void:
 # Situation getters read by PolicyEngine's citizen fields, and the actions its default traditions run.
 
 func is_busy() -> bool:
-	return is_gathering or is_building or is_pushing or is_eating or is_foraging or is_burying or is_clearing_stump or is_heading_to_rest or is_resting \
+	return is_gathering or is_building or is_pushing or is_eating or is_foraging or is_burying or is_clearing_stump or is_reading_board or is_heading_to_rest or is_resting \
 			or is_going_to_position or is_going_to_zone or is_chasing_player
 
 func task_name() -> String:
@@ -1576,6 +1639,7 @@ func task_name() -> String:
 	if is_foraging: return "foraging"
 	if is_burying: return "burying"
 	if is_clearing_stump: return "clearing a stump"
+	if is_reading_board: return "reading notices"
 	if is_going_to_position: return "walking"
 	if is_going_to_zone: return "walking to zone"
 	if is_resting or is_heading_to_rest: return "resting"
@@ -1763,8 +1827,18 @@ func start_go_to_position(pos: Vector3) -> bool:
 	push_target = null
 	is_hauling = false
 	is_going_to_zone = false
+	is_wandering = false
+	if is_in_hut:
+		_leave_hut()
 	if is_resting or is_heading_to_rest:
 		_stop_resting(0.0)
+	_nav_cooldown_until_ms = 0
+	_unreachable_general = 0.0
+	_unstick_detour_time = 0.0
+	_stuck_fail_count = 0
+	_stuck_cooldown = 0.0
+	_stuck_sample_time = 0.0
+	_stranded_time = 0.0
 	_go_target = NavigationServer3D.map_get_closest_point(nav_agent.get_navigation_map(), pos)
 	_go_elapsed = 0.0
 	is_going_to_position = true
@@ -1778,17 +1852,52 @@ func _update_going_to_position(delta: float) -> void:
 	if is_gathering or is_building or is_pushing or is_eating or is_heading_to_rest or is_resting:
 		is_going_to_position = false # something else took over
 		return
+	if not _has_nav_target and _near_navmesh and not _off_navmesh and _navigation_ready() and Time.get_ticks_msec() >= _nav_cooldown_until_ms:
+		set_new_destination(_go_target)
 	var arrived: bool = Builder.flat_distance(global_position, _go_target) <= GO_TO_REACH \
-			or (_go_elapsed > 0.5 and _navigation_ready() and nav_agent.is_navigation_finished()) # (not on the first frames: the path may not exist yet)
+			or (_go_elapsed > 0.5 and _near_navmesh and not _off_navmesh and not _perched and _has_nav_target and _navigation_ready() and nav_agent.is_navigation_finished()) # (not on the first frames: the path may not exist yet)
 	if arrived or _go_elapsed > GO_TO_TIMEOUT:
 		is_going_to_position = false
 		_has_nav_target = false
 		nav_agent.target_position = global_position # stand here; the idle timer decides when wandering resumes
 		idle_timer = clamp(randf_range(0.0, data.happiness * 0.2), 5.0, 20.0)
 
+const BOARD_READ_TIME := 2.0
+var is_reading_board := false
+var _board_read_timer := 0.0
+var _board_look_pos := Vector3.ZERO
+
+func start_reading_board(board_pos: Vector3) -> void:
+	if is_reading_board or is_puppet or is_dead or is_corpse or collapsed or is_in_hut or is_chasing_player or is_eating or is_resting or is_heading_to_rest:
+		return
+	is_reading_board = true
+	_board_read_timer = BOARD_READ_TIME
+	_board_look_pos = board_pos
+	is_going_to_position = false
+	is_going_to_zone = false
+	is_wandering = false
+
+func _update_reading_board(delta: float) -> void:
+	if not is_reading_board:
+		return
+	if is_chasing_player or collapsed or is_eating or is_resting or is_heading_to_rest:
+		is_reading_board = false
+		return
+	var to_board := Vector3(_board_look_pos.x - global_position.x, 0.0, _board_look_pos.z - global_position.z)
+	if to_board.length_squared() > 0.01:
+		var target_yaw := atan2(-to_board.x, -to_board.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-10.0 * delta))
+	_board_read_timer -= delta
+	if _board_read_timer <= 0.0:
+		is_reading_board = false
+		PolicyEngine.complete_reading_notices(self)
+		_update_uninformed_marker()
+
 func _update_policies(delta: float) -> void:
 	if manual_task and not (is_gathering or is_building or is_pushing or is_hauling or is_eating or is_heading_to_rest or is_resting or is_going_to_position or is_going_to_zone):
 		manual_task = false # the task the player gave them is finished
+	if is_reading_board:
+		return
 	_policy_timer -= delta
 	if _policy_timer > 0.0:
 		return
@@ -1797,6 +1906,8 @@ func _update_policies(delta: float) -> void:
 		if energy <= collapse_below:
 			_collapse()
 		return
+	if _is_working_for_player() and strike_reason() != "":
+		_stop_working() # worn out / miserable / lost faith: they down tools mid-task
 	if _update_needs():
 		return # the body comes first: no policy gets to overrule hunger, exhaustion or bedtime
 	if PolicyEngine.think(self):
@@ -1950,6 +2061,7 @@ func _update_foraging(delta: float) -> void:
 ## Whatever they were doing on their own account (foraging, burying, clearing a stump) is dropped: the player gave an order
 func cancel_innate_tasks() -> void:
 	_nav_cooldown_until_ms = 0 # an order is never swallowed by the path-failure cooldown
+	is_reading_board = false
 	if is_foraging:
 		is_foraging = false
 		_forage_prop = null
@@ -1963,7 +2075,6 @@ func cancel_innate_tasks() -> void:
 func _drop_tasks_for_food() -> void:
 	is_pushing = false
 	push_target = null
-	_fruit_run = false
 	_log_run = false
 	_fruit_delivering = false
 	is_gathering = false
@@ -2121,6 +2232,8 @@ var _corpse_wet_time := 0.0
 const CORPSE_SLEEP_SPEED := 0.05 # m/s: slower than this on the ground counts as still
 const CORPSE_SLEEP_AFTER := 1.0 # seconds still before it stops simulating
 const CORPSE_WATER_DESPAWN := 8.0 # seconds in the water before the body is swept away (it sinks, then is gone)
+const DEATH_ANIM_DURATION := 0.9
+var _death_anim_t := 0.0
 
 func _on_death() -> void:
 	if is_puppet:
@@ -2141,17 +2254,17 @@ func _on_death() -> void:
 	is_wandering = false
 	is_hauling = false
 	is_burying = false
-	_fruit_run = false
+	is_reading_board = false
 	_log_run = false
 	is_chasing_player = false
 	remove_from_group("citizen")
 	add_to_group("corpse")
 	for other in get_tree().get_nodes_in_group("citizen"): # (this body just left the group, so it does not grieve for itself)
 		if other.has_method("witness_death") and Builder.flat_distance(other.global_position, global_position) <= DEATH_WITNESS_RADIUS:
-			other.witness_death()
+			other.witness_death(self)
 	nameplate.set_shown(false)
 	nav_agent.avoidance_enabled = false
-	rotation = Vector3(-PI / 2.0, rotation.y, 0.0) # flat on its back at once, collision shape included: it then drops the last half metre to the ground
+	_death_anim_t = 0.0
 	_corpse_asleep = false
 	var selector := get_tree().get_first_node_in_group("citizen_selector")
 	if selector != null and selector.has_method("on_citizen_gone"):
@@ -2167,6 +2280,12 @@ func _on_death() -> void:
 func _tick_corpse(delta: float) -> void:
 	if not is_corpse:
 		return
+	if _death_anim_t < DEATH_ANIM_DURATION:
+		_death_anim_t = minf(_death_anim_t + delta, DEATH_ANIM_DURATION)
+		var t := _death_anim_t / DEATH_ANIM_DURATION
+		var eased := 1.0 - pow(1.0 - t, 2.0)
+		rotation.x = lerpf(0.0, -PI / 2.0, eased)
+		rotation.z = 0.0
 	if _corpse_asleep:
 		_corpse_wake_timer -= delta
 		if _corpse_wake_timer > 0.0:
@@ -2185,7 +2304,7 @@ func _tick_corpse(delta: float) -> void:
 			return
 	else:
 		_corpse_wet_time = 0.0
-	if is_on_floor() and not is_in_fluid() and Vector2(velocity.x, velocity.z).length() < CORPSE_SLEEP_SPEED:
+	if _death_anim_t >= DEATH_ANIM_DURATION and is_on_floor() and not is_in_fluid() and Vector2(velocity.x, velocity.z).length() < CORPSE_SLEEP_SPEED:
 		_corpse_rest_time += delta
 		if _corpse_rest_time >= CORPSE_SLEEP_AFTER:
 			_corpse_rest_time = 0.0
@@ -2303,6 +2422,8 @@ func _update_job(delta: float) -> void:
 	if _job_timer > 0.0:
 		return
 	_job_timer = JOB_CHECK_INTERVAL
+	if strike_reason() != "":
+		return # on strike
 	match data.job_task:
 		Structure.JobTask.GATHER:
 			_start_gathering()
@@ -2363,8 +2484,9 @@ var _shown_energy := -1
 ## Keeps the floating nameplate in step with the citizen. Only touches it when a value actually changed
 ## (each bar is a small viewport, so redrawing them every frame for every citizen would be wasteful).
 func _update_nameplate() -> void:
+	_update_uninformed_marker()
 	if DisplayServer.get_name() == "headless":
-		return # dedicated server: nothing to draw
+		return # headless host: nothing to draw
 	if data.citizen_name != _shown_name:
 		_shown_name = data.citizen_name
 		nameplate.set_player_name(_shown_name if _shown_name != "" else "Unnamed")
@@ -2376,6 +2498,17 @@ func _update_nameplate() -> void:
 		_shown_hunger = hunger_pct
 		_shown_energy = energy_pct
 		nameplate.set_stats(health_pct, hunger_pct, energy_pct)
+
+func _update_uninformed_marker() -> void:
+	if _uninformed_marker == null:
+		return
+	if is_dead or is_corpse or is_in_hut:
+		_uninformed_marker.visible = false
+		return
+	if is_puppet:
+		_uninformed_marker.visible = net_uninformed
+	else:
+		_uninformed_marker.visible = data != null and data.known_policy_version < PolicyEngine.board_version
 
 # --- Mood: happiness and approval --------------------------------------------------------------------------------------
 # Happiness is how the citizen feels right now. It chases a target built from how they are doing (health, hunger, energy, home,
@@ -2402,10 +2535,15 @@ const NO_SHELTER_BLAME := 10.0 # approval target drop for the same
 const APPROVAL_EASE := 0.1 # points per second: opinions lag behind moods by roughly a game day (1 day = 1200 s)
 const APPROVAL_FOLLOWS_MOOD := 0.6 # share of happiness's distance from neutral (50) that carries into approval
 const NO_FOOD_BLAME := 15.0 # approval target drop while hungry with nothing in the food stockpile
-const GRIEF_FADE := 0.05 # points per second (one death's shock lasts about five minutes)
-const DEATH_GRIEF := 15.0
-const MAX_GRIEF := 40.0
-const DEATH_WITNESS_RADIUS := 15.0 # flat metres within which a citizen who sees someone die grieves
+const GRIEF_FADE := 0.05 # points per second (scaled by mood_recovery)
+const DEATH_GRIEF := 45.0
+const MAX_GRIEF := 80.0
+const DEATH_WITNESS_RADIUS := 15.0 # flat metres within which a citizen who sees someone die or finds a body grieves
+const DEATH_RECOVERY_COEFF := 0.01 # witnessing a death drops happiness/approval/grief recovery to 1%
+const RECOVERY_HEAL_RATE := 0.0005 # how fast mood_recovery slowly returns toward 1.0 over time
+const SHOCK_NUMBING_DECAY := 0.7 # multiplier applied to shock_numbing on each shock witnessed
+const MIN_SHOCK_NUMBING := 0.2 # floor so repeated shocks still have some impact
+var _seen_corpses: Dictionary = {} # corpse instance id -> true, so each body triggers the discovery shock once per citizen
 var _mood_timer := randf() * MOOD_INTERVAL
 var _mood_elapsed := 0.0
 
@@ -2417,7 +2555,8 @@ func _update_mood(delta: float) -> void:
 	_mood_timer = MOOD_INTERVAL
 	var dt := _mood_elapsed
 	_mood_elapsed = 0.0
-	data.grief = move_toward(data.grief, 0.0, GRIEF_FADE * dt)
+	data.grief = move_toward(data.grief, 0.0, GRIEF_FADE * data.mood_recovery * dt)
+	data.mood_recovery = move_toward(data.mood_recovery, 1.0, RECOVERY_HEAL_RATE * dt)
 	_scan_neighbours()
 	var c := data.compassion
 	var happiness_target := MOOD_BASE \
@@ -2431,7 +2570,8 @@ func _update_mood(delta: float) -> void:
 		happiness_target += (_nb_happiness - 50.0) * EMPATHY_GAIN * c
 		happiness_target -= minf(_nb_suffering * SUFFERING_PENALTY * c, MAX_SUFFERING_PENALTY)
 	happiness_target = clampf(happiness_target, 0.0, 100.0)
-	data.happiness = move_toward(data.happiness, happiness_target, (HAPPINESS_FALL_EASE if happiness_target < data.happiness else HAPPINESS_EASE) * dt)
+	var happiness_rate := HAPPINESS_FALL_EASE if happiness_target < data.happiness else HAPPINESS_EASE * data.mood_recovery
+	data.happiness = move_toward(data.happiness, happiness_target, happiness_rate * dt)
 	# A need they cannot meet crashes their mood on the spot (and the leadership is blamed). Foraging / eating means it is being met.
 	var ceiling := 100.0
 	var blame := 0.0
@@ -2443,11 +2583,13 @@ func _update_mood(delta: float) -> void:
 			ceiling = minf(ceiling, UNMET_SLEEP_CEILING)
 			blame += NO_SHELTER_BLAME
 	data.happiness = minf(data.happiness, ceiling)
-	var approval_target := 50.0 + (data.happiness - 50.0) * APPROVAL_FOLLOWS_MOOD - blame
+	var approval_target := clampf(50.0 + (data.happiness - 50.0) * APPROVAL_FOLLOWS_MOOD - blame, 0.0, 100.0)
 	if _nb_count > 0:
 		approval_target += (_nb_approval - 50.0) * CONFORMITY
 		approval_target -= minf(_nb_suffering * SUFFERING_BLAME * c, MAX_SUFFERING_BLAME)
-	data.approval = move_toward(data.approval, clampf(approval_target, 0.0, 100.0), APPROVAL_EASE * dt)
+		approval_target = clampf(approval_target, 0.0, 100.0)
+	var approval_rate := APPROVAL_EASE if approval_target < data.approval else APPROVAL_EASE * data.mood_recovery
+	data.approval = move_toward(data.approval, approval_target, approval_rate * dt)
 	update_happiness_color()
 
 var _nb_count := 0
@@ -2478,12 +2620,33 @@ func _scan_neighbours() -> void:
 	if _nb_count > 0:
 		_nb_happiness = happiness_sum / _nb_count
 		_nb_approval = approval_sum / _nb_count
+	for node in get_tree().get_nodes_in_group("corpse"):
+		var body := node as Node3D
+		if body == null or body.is_queued_for_deletion():
+			continue
+		var corpse_id := body.get_instance_id()
+		if _seen_corpses.has(corpse_id):
+			continue
+		var off: Vector3 = body.global_position - global_position
+		if off.x * off.x + off.z * off.z <= DEATH_WITNESS_RADIUS * DEATH_WITNESS_RADIUS and absf(off.y) <= 4.0:
+			witness_death(body)
 
-## Somebody close by just died (see _on_death): the shock is bigger for the compassionate
-func witness_death() -> void:
+## Somebody close by just died or this citizen just found their body: immediate shock + lingering grief
+func witness_death(corpse: Node3D = null) -> void:
 	if is_puppet or data == null:
 		return
-	data.grief = minf(data.grief + DEATH_GRIEF * lerpf(0.3, 1.0, data.compassion), MAX_GRIEF)
+	if corpse != null:
+		var corpse_id := corpse.get_instance_id()
+		if _seen_corpses.has(corpse_id):
+			return
+		_seen_corpses[corpse_id] = true
+	var shock := DEATH_GRIEF * lerpf(0.5, 1.0, data.compassion) * data.shock_numbing
+	data.grief = minf(data.grief + shock, MAX_GRIEF)
+	data.happiness = maxf(data.happiness - shock, 0.0)
+	data.approval = maxf(data.approval - shock * 0.5, 0.0)
+	data.mood_recovery = minf(data.mood_recovery, DEATH_RECOVERY_COEFF)
+	data.shock_numbing = maxf(data.shock_numbing * SHOCK_NUMBING_DECAY, MIN_SHOCK_NUMBING)
+	update_happiness_color()
 
 ## Where an angry citizen heads: the nearest connected player's avatar online, or your own player when playing offline
 func _chase_target() -> Variant:
@@ -2493,6 +2656,62 @@ func _chase_target() -> Variant:
 	if Globals.is_offline() and Globals.player != null and not bool(Globals.player.get("is_dead")):
 		return Globals.player.global_position
 	return null
+
+# --- On strike ----------------------------------------------------------------------------------------------------------------
+# A citizen is on strike while its energy, happiness or approval is too low to take orders. PolicyEngine._will_obey (orders and
+# rules) and the job loop read this, and _update_policies makes a striker down tools mid-task. (Whether a citizen obeys on a
+# whim is PolicyEngine._will_obey's.) Hysteresis: once on strike the stat must climb STRIKE_HYSTERESIS above the line before
+# they go back, so a citizen hovering at the line does not down tools and pick them up again every few seconds.
+const STRIKE_ENERGY := 20.0
+const STRIKE_HAPPINESS := 25.0
+const STRIKE_APPROVAL := 25.0
+const STRIKE_HYSTERESIS := 10.0
+var _strike := ""
+
+## "" when they are fit to take orders, otherwise why not (shown to the player when an order is refused)
+func strike_reason() -> String:
+	if data == null or is_puppet:
+		return ""
+	var margin := STRIKE_HYSTERESIS if _strike != "" else 0.0
+	if energy < STRIKE_ENERGY + margin:
+		_strike = "Too exhausted to obey."
+	elif data.happiness < STRIKE_HAPPINESS + margin:
+		_strike = "Too unhappy to obey."
+	elif data.approval < STRIKE_APPROVAL + margin:
+		_strike = "Doesn't trust your leadership."
+	else:
+		_strike = ""
+	return _strike
+
+## Working for the player / the rules (a job, a build, a shove, a haul, a walk somebody ordered); not their own needs
+func _is_working_for_player() -> bool:
+	return is_gathering or is_building or is_pushing or is_hauling or is_going_to_position or is_going_to_zone
+
+## Downs tools: the work flags are cleared (what they carry stays in their arms) and they stand about until something else takes them
+func _stop_working() -> void:
+	is_gathering = false
+	is_building = false
+	is_pushing = false
+	push_target = null
+	is_hauling = false
+	is_going_to_position = false
+	is_going_to_zone = false
+	_log_run = false
+	_fruit_delivering = false
+	manual_task = false
+	_has_nav_target = false
+
+## An angry citizen drops everything (work, a walk, even a meal): nothing else steers them while they go for the player. Without this,
+## a citizen who turned hostile from low happiness (not from being hit, see hit_by_player) kept re-pathing to its tree and never came.
+func _drop_tasks_for_fight() -> void:
+	if not (_is_working_for_player() or is_wandering or is_foraging or is_burying or is_clearing_stump or is_eating):
+		return
+	_stop_working()
+	is_wandering = false
+	if is_eating:
+		_stop_eating(0.0)
+	cancel_innate_tasks()
+	chase_repath_timer = 0.0
 
 const ASSAULT_HAPPINESS_DROP := 60.0 # happiness lost the instant the player strikes them
 const ASSAULT_GRIEF := 20.0 # ...and a lingering shock on top, so the mood does not just bounce back
@@ -2509,9 +2728,10 @@ func hit_by_player(damage: float, from: Vector3, knockback: float) -> void:
 	away.y = 0.0
 	if away.length() > 0.01:
 		receive_push(away.normalized() * knockback)
-	data.happiness = maxf(data.happiness - ASSAULT_HAPPINESS_DROP, 0.0)
-	data.grief = minf(data.grief + ASSAULT_GRIEF, MAX_GRIEF)
-	data.approval = maxf(data.approval - ASSAULT_APPROVAL_HIT, 0.0)
+	data.happiness = maxf(data.happiness - ASSAULT_HAPPINESS_DROP * data.shock_numbing, 0.0)
+	data.grief = minf(data.grief + ASSAULT_GRIEF * data.shock_numbing, MAX_GRIEF)
+	data.approval = maxf(data.approval - ASSAULT_APPROVAL_HIT * data.shock_numbing, 0.0)
+	data.shock_numbing = maxf(data.shock_numbing * SHOCK_NUMBING_DECAY, MIN_SHOCK_NUMBING)
 	update_happiness_color()
 	_provoked_timer = PROVOKED_TIME
 	if not collapsed:
@@ -2566,6 +2786,10 @@ func _nearest_player() -> NetPlayer:
 
 # Server: copy what clients need to see into the replicated net_* values
 func _publish_net_state(delta: float) -> void:
+	# Alone on the server: nobody to show it to, so the synchronizer sees no change and sends nothing (saves GD-Sync data)
+	if Globals.world_sync != null and not (Globals.world_sync as WorldSync).others_present:
+		_net_publish_timer = 0.0 # publish at once when somebody joins
+		return
 	_net_publish_timer -= delta
 	if _net_publish_timer > 0.0:
 		return
@@ -2581,11 +2805,12 @@ func _publish_net_state(delta: float) -> void:
 	net_energy = snappedf(energy, 0.1)
 	net_health = snappedf(health, 0.1)
 	net_hostile = is_chasing_player
+	net_uninformed = data.known_policy_version < PolicyEngine.board_version
 
-# Client: follow the server's copy of this citizen
+# Client: follow the host's copy of this citizen
 func _puppet_process(delta: float) -> void:
 	if net_position == Vector3.ZERO:
-		_set_hidden_inside(true) # nothing received yet, or the server has this citizen asleep in a hut
+		_set_hidden_inside(true) # nothing received yet, or the host has this citizen asleep in a hut
 		return
 	if is_in_hut or not visible:
 		_set_hidden_inside(false)
@@ -2599,29 +2824,31 @@ func _puppet_process(delta: float) -> void:
 	data.approval = net_approval
 	hunger = net_hunger
 	energy = net_energy
-	health = maxf(net_health, 0.01) # not 0: that would run the death logic here, the server decides who dies
+	health = maxf(net_health, 0.01) # not 0: that would run the death logic here, the host decides who dies
 	is_chasing_player = net_hostile
 	update_happiness_color()
 	_update_nameplate()
 	_push_rpc_cooldown -= delta
 
-# A shove (see Carrier._push_colliding_bodies). On a client the real citizen is on the server, so pass it on.
+# A shove (see Carrier._push_colliding_bodies). On a client the real citizen is on the host, so pass it on.
 func receive_push(dv: Vector3) -> void:
 	if is_puppet:
 		if _push_rpc_cooldown <= 0.0:
 			_push_rpc_cooldown = PUSH_RPC_INTERVAL
-			request_push.rpc_id(1, dv)
+			GDSync.call_func_on(GDSync.get_host(), request_push, dv)
 		return
 	if is_corpse:
 		_corpse_asleep = false # a shove wakes a body that had settled
 		_corpse_rest_time = 0.0
 	super.receive_push(dv)
 
-@rpc("any_peer", "call_remote", "reliable")
 func request_push(dv: Vector3) -> void:
-	if not multiplayer.is_server() or Globals.network == null or dv.length() > MAX_IMPACT_SPEED + 0.5:
+	if not GDSync.is_host() or Globals.network == null or not dv.is_finite() or dv.length() > MAX_IMPACT_SPEED + 0.5:
 		return
-	var avatar := Globals.network.net_players.get_node_or_null(str(multiplayer.get_remote_sender_id())) as NetPlayer
+	var sender: int = GDSync.get_sender_id()
+	if Globals.world_sync != null and not (Globals.world_sync as WorldSync)._allow_rpc(sender, "tick", 40.0, 30.0):
+		return
+	var avatar: NetPlayer = Globals.network.find_avatar(sender)
 	if avatar == null or avatar.net_position.distance_to(global_position) > 4.0:
 		return # not actually next to this citizen
 	receive_push(dv)

@@ -223,7 +223,6 @@ func _apply(t: float) -> void:
 				ocean_material.set_shader_parameter("env_fog_end", env.fog_depth_end)
 				ocean_material.set_shader_parameter("env_fog_curve", env.fog_depth_curve)
 				ocean_material.set_shader_parameter("env_fog_density", env.fog_density if (env.fog_enabled or fancy_lighting) else 0.0)
-				ocean_material.set_shader_parameter("reflection_boost", 1.0 if fancy_lighting else 0.0)
 
 			_apply_fancy_lighting(env, day_pct)
 
@@ -250,8 +249,6 @@ func _update_clouds(delta: float) -> void:
 	if cloud_layer == null:
 		return
 	cloud_layer.visible = clouds_enabled
-	if ocean_material:
-		ocean_material.set_shader_parameter("cloud_reflection", 1.0 if clouds_enabled else 0.0)
 	if not clouds_enabled:
 		return
 
@@ -266,9 +263,8 @@ func _update_clouds(delta: float) -> void:
 	var cloud_col := night_cloud_color.lerp(noon_cloud_color, day_pct)
 	var shade_col := night_cloud_shade_color.lerp(noon_cloud_shade_color, day_pct)
 
-	for material in [cloud_layer.material_override as ShaderMaterial, ocean_material]:
-		if material == null:
-			continue
+	var material := cloud_layer.material_override as ShaderMaterial
+	if material != null:
 		material.set_shader_parameter("cloud_height", cloud_height)
 		material.set_shader_parameter("cloud_offset", _cloud_offset)
 		material.set_shader_parameter("cloud_coverage", cloud_coverage)

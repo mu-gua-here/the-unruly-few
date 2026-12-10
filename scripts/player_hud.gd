@@ -18,7 +18,7 @@ class_name PlayerHUD
 @export var energy_bar: ProgressBar
 @export var energy_label: Label
 @export var citizen_stats_bar: HBoxContainer
-@export var clock_label: Label ## top-left in-game clock (12h). Show/hide it with the toggle_clock action (G)
+@export var clock_label: Label ## top-left in-game clock (12h). Show/hide it with the toggle_clock action (T)
 @export var day_night: DayNightCycle ## where the in-game time of day is read from
 
 const STAT_ICONS := {

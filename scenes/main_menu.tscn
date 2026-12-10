@@ -1,0 +1,276 @@
+[gd_scene format=3 uid="uid://bqfuvom4fith5"]
+
+[ext_resource type="Script" uid="uid://5pdx38vu821u" path="res://scripts/main_menu.gd" id="1_menu"]
+[ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="3_loading"]
+[ext_resource type="Script" path="res://scripts/menu_backdrop.gd" id="4_backdrop"]
+[ext_resource type="Shader" path="res://shaders/menu_blur.gdshader" id="11_blur_shader"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_blur"]
+shader = ExtResource("11_blur_shader")
+shader_parameter/blur_lod = 2.5
+shader_parameter/tint = Color(0.05, 0.06, 0.09, 1)
+shader_parameter/tint_strength = 0.35
+shader_parameter/vignette_strength = 0.5
+
+[node name="MainMenu" type="Control" unique_id=686317100]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_menu")
+
+[node name="BackdropContainer" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="BackdropViewport" type="SubViewport" parent="BackdropContainer"]
+handle_input_locally = false
+own_world_3d = true
+msaa_3d = 2
+size = Vector2i(1152, 648)
+render_target_update_mode = 4
+
+[node name="Backdrop" type="Node3D" parent="BackdropContainer/BackdropViewport"]
+script = ExtResource("4_backdrop")
+pivot_point = Vector3(-4, 5, -14)
+
+[node name="MenuCamera" type="Camera3D" parent="BackdropContainer/BackdropViewport/Backdrop"]
+unique_name_in_owner = true
+current = true
+fov = 60.0
+
+[node name="BlurOverlay" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_menu_blur")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Center" type="CenterContainer" parent="." unique_id=861113844]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="Center" unique_id=715407146]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/VBox" unique_id=1477024768]
+layout_mode = 2
+theme_override_font_sizes/font_size = 56
+text = "The Unruly Few"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="Center/VBox" unique_id=28131555]
+modulate = Color(1, 1, 1, 0.65)
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "Lead your people. Don't push them too far."
+horizontal_alignment = 1
+
+[node name="Spacer" type="Control" parent="Center/VBox" unique_id=672872341]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+
+[node name="Username" type="Label" parent="Center/VBox" unique_id=272883041]
+layout_mode = 2
+text = "Username"
+horizontal_alignment = 1
+
+[node name="NameEdit" type="LineEdit" parent="Center/VBox" unique_id=2066774269]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Your name"
+alignment = 1
+max_length = 16
+
+[node name="ErrorLabel" type="Label" parent="Center/VBox" unique_id=195509008]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.4, 1)
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+
+[node name="JoinButton" type="Button" parent="Center/VBox" unique_id=186335460]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Join Server"
+
+[node name="OfflineButton" type="Button" parent="Center/VBox" unique_id=1127372714]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Play Offline"
+
+[node name="AccountStatusLabel" type="Label" parent="Center/VBox"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.78)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Playing as Guest — progress won't be saved if you leave."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="AccountButton" type="Button" parent="Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Sign In / Sign Up"
+
+[node name="QuitButton" type="Button" parent="Center/VBox" unique_id=1214540715]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Quit"
+
+[node name="VersionLabel" type="Label" parent="." unique_id=1828547767]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.4)
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -34.0
+offset_right = 116.0
+offset_bottom = -12.0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 12
+
+[node name="AccountModal" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="AccountModal"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.65)
+
+[node name="Center" type="CenterContainer" parent="AccountModal"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="AccountModal/Center"]
+custom_minimum_size = Vector2(360, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="AccountModal/Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="AccountModal/Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="AccountModalTitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "Sign In"
+horizontal_alignment = 1
+
+[node name="AccountModalSubtitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.75)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Sign in to save your player stats, inventory, and colour across sessions."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="EmailEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Email"
+
+[node name="AccountUsernameEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Account username (3-20 chars)"
+max_length = 20
+
+[node name="PasswordEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Password (3-20 chars)"
+max_length = 20
+secret = true
+
+[node name="VerifyCodeEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+placeholder_text = "Email verification code"
+
+[node name="AccountErrorLabel" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.4, 1)
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="AccountSubmitButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Sign In"
+
+[node name="AccountSwitchButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Need an account? Sign Up"
+
+[node name="AccountLogoutButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "Sign Out"
+
+[node name="AccountCloseButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Close"
+
+[node name="LoadingScreen" parent="." unique_id=1209381569 instance=ExtResource("3_loading")]
+unique_name_in_owner = true
+transparent_background = true

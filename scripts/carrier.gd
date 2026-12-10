@@ -107,9 +107,9 @@ signal died
 		energy_changed.emit(energy, 100.0)
 
 ## Energy spent per second walking on land / swimming
-@export var idle_energy := 0.05
-@export var move_energy := 0.1
-@export var swim_energy := 0.2
+@export var idle_energy := 0.01
+@export var move_energy := 0.05
+@export var swim_energy := 0.1
 ## Running costs this many times the walking energy (and hunger)
 @export var run_energy_mult := 2.0
 ## Energy spent per jump
@@ -162,8 +162,8 @@ const WATER_STEER_ACCEL := 60.0 # must beat fluid drag (fluid_damp * speed) or s
 const COYOTE_TIME := 0.25 # seconds after leaving the ground that still count as grounded for steering
 var _since_grounded := 0.0
 # Coasting when there is no input: friction on the ground, none in the air.
-const GROUND_FRICTION := 10.0
-const AIR_FRICTION := 10.0 # was 0.0: the player is airborne most of the time (walking hops), so no air friction = endless sliding
+const GROUND_FRICTION := 25.0
+const AIR_FRICTION := 25.0 # snappy stop after a lunge or knockback instead of gliding
 # A contact is a deck (something holding us up) when its normal faces upward (y > this) AND the
 # contact point is below our centre. Tilted decks have shallow normals, so this uses the contact
 # height as well, instead of the normal alone.
@@ -392,8 +392,15 @@ func _push_colliding_bodies() -> void:
 			continue
 
 		var normal := collision.get_normal()
-		# Deck contacts (we're standing on it) and ceilings are never shoves
-		if _is_deck_contact(collision) or normal.y < CEILING_NORMAL_Y:
+		# Deck contacts (we're standing on it) are never shoves; bumping a NetPlayer from below nudges them off
+		if _is_deck_contact(collision):
+			continue
+		if normal.y < CEILING_NORMAL_Y:
+			if collider is NetPlayer and collider.has_method("receive_push"):
+				var away := Vector3(collider.global_position.x - global_position.x, 0.0, collider.global_position.z - global_position.z)
+				if away.length_squared() < 0.001:
+					away = Vector3.FORWARD
+				collider.receive_push(away.normalized() * 5.0 + Vector3.UP * 2.0)
 			continue
 
 		var push_dir := -normal

@@ -51,13 +51,15 @@ anchor_left = 0.4752604
 anchor_top = 0.9259259
 anchor_right = 0.52473956
 anchor_bottom = 0.9552469
+offset_top = -50.0
+offset_bottom = -50.0
 grow_horizontal = 2
 grow_vertical = 0
 size_flags_horizontal = 4
 size_flags_vertical = 4
-metadata/_edit_use_anchors_ = true
 
 [node name="GrabHint" type="PanelContainer" parent="GrabHUD/CenterContainer" unique_id=1025286653]
+visible = false
 layout_mode = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_qhqgy")
@@ -68,6 +70,10 @@ theme_override_colors/font_color = Color(1, 0.97, 0.88, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_fonts/font = ExtResource("3_lilita")
-text = "[E] Grab"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1507434275]
+radius = 0.7
+height = 2.0
+avoidance_layers = 2

@@ -21,7 +21,6 @@ enum Kind { ASSIGN_JOB, ASSIGN_HOUSING, ASSIGN_GATHER, ASSIGN_BUILD_TASK, ASSIGN
 enum Activity { ENTER, CHOP, PICK_FRUIT, BUILD }
 
 @export var kind: Kind
-@export var target_query: Condition  # how to find the building/node to assign *to* (policy path)
 ## ALLOW / FORBID: what is allowed or forbidden
 @export var activity: Activity = Activity.ENTER
 ## ALLOW / FORBID / GO_TO_ZONE: the zone type (ZoneMap.Type) it concerns
@@ -68,24 +67,6 @@ static func new_assign_build_task() -> Action:
 static func new_assign_haul() -> Action:
 	var a := Action.new()
 	a.kind = Kind.ASSIGN_HAUL
-	return a
-
-## Legacy action ID. Eating is now handled as an innate citizen need.
-static func new_eat() -> Action:
-	var a := Action.new()
-	a.kind = Kind.EAT
-	return a
-
-## Legacy action ID. Idle wandering is now handled by the citizen's innate behavior.
-static func new_wander() -> Action:
-	var a := Action.new()
-	a.kind = Kind.WANDER
-	return a
-
-## Legacy action ID. Nighttime sheltering is now handled as an innate citizen need.
-static func new_rest() -> Action:
-	var a := Action.new()
-	a.kind = Kind.REST
 	return a
 
 ## Permission: `p_activity` is allowed in zones of type `p_zone`

@@ -12,16 +12,14 @@ Major things that have yet to be added to the game
 ### HIGH PRIORITY
 
 1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
-2. More tile types with unique attributes (e.g. farmable land)
 
 ### MID PRIORITY
 
-1. Gather some wind, ocean ambient tracks that play based on proximity to ocean, land etc
+1.
 
 ### LOW PRIORITY
 
-1. Set up networking server before pushing to itch
-2. Hotbar (showing bottom of screen, fade when inactive)
+1.
 
 ## BUGS
 
@@ -55,29 +53,43 @@ Structural problems that prevent dev from adding new features
 
 1.
 
+## PERFORMANCE
+
+Performance issues that hinder players from enjoying the game smoothly
+
+### HIGH PRIORITY
+
+1.
+
+### MID PRIORITY
+
+1.
+
+### LOW PRIORITY
+
+1.
+
 ## IMPROVEMENTS
 
 Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### HIGH PRIORITY
 
-1. Stylise the sun/moon, water, sky etc
+1.
 
 ### MID PRIORITY
 
-1. Batch foliage together for better performance blud
-2. Add low poly details to sides of base tiles
+1. Tune the assembly: EMERGENCY only costs lost work for now (consider a happiness/approval cost), plus `NoticeBoard.hearing_radius` and the 90 s assembly length
 
 ### LOW PRIORITY
 
-1. Allow player to set custom keybinds
+1.
 
 ## OTHERS
 
 ### HIGH PRIORITY
 
-1. Fix up `CREDITS.md` properly
-2. Design a proper logo for the game: Circular shape, player w/ citizens in foreground and dramatised sunrise in background
+1. Design a proper logo for the game: Circular shape, player w/ citizens in foreground and dramatised sunrise in background
 
 ### MID PRIORITY
 

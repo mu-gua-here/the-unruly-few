@@ -10,7 +10,10 @@ extends Node
 @export var job_satisfaction: float = 50.0
 @export var happiness: float = 60.0 # how they feel right now (0-100); eases towards a target worked out in Citizen._update_mood
 @export var grief: float = 0.0 # recent shocks (a neighbour dying, being attacked) dragging happiness down; fades on its own
+@export_range(0.01, 1.0) var mood_recovery: float = 1.0 # permanence coefficient (0.01 = 1% recovery speed for happiness, approval, and grief after witnessing a death)
+@export_range(0.0, 1.0) var shock_numbing: float = 1.0 # sensitivity to new shocks; decreases with every shock witnessed
 @export_range(0.0, 1.0) var compassion: float = randf_range(0.2, 1.0) # how much other people's wellbeing and suffering rubs off on them
 @export_range(0.0, 0.4) var stubbornness: float = randf_range(0.0, 0.35) # how likely they are to refuse orders on their own
 @export var housing_satisfaction: float = 50.0 # 50 = neutral (no home assigned yet); a home raises it towards 100
 @export var approval: float = 50.0 # what they think of whoever runs the settlement (0-100); follows happiness slowly
+@export var known_policy_version: int = 0 # the newest version of the rule book they have heard of (see PolicyEngine.announce); learned at the notice board

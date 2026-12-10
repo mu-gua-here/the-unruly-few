@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://cup5jw58nat7d" path="res://scripts/notice_board.gd" id="1_board"]
 [ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="2_font"]
+[ext_resource type="Shader" uid="uid://bjec0jrkn7w85" path="res://shaders/notice_beam.gdshader" id="3_beam"]
 
 [sub_resource type="StandardMaterial3D" id="Mat_post"]
 albedo_color = Color(0.3, 0.14, 0.1, 1)
@@ -46,6 +47,82 @@ albedo_color = Color(0.93, 0.87, 0.7, 1)
 material = SubResource("Mat_paper")
 size = Vector3(0.5, 0.65, 0.02)
 
+[sub_resource type="StandardMaterial3D" id="Mat_prompt_frame"]
+transparency = 1
+no_depth_test = true
+shading_mode = 0
+albedo_color = Color(0.95, 0.74, 0.3, 1)
+albedo_texture_force_srgb = true
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Mesh_prompt_frame"]
+material = SubResource("Mat_prompt_frame")
+size = Vector2(3.6, 0.8)
+
+[sub_resource type="StandardMaterial3D" id="Mat_prompt_back"]
+render_priority = 1
+transparency = 1
+no_depth_test = true
+shading_mode = 0
+albedo_color = Color(0.43529412, 0.22745098, 0.16862746, 0.64705884)
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Mesh_prompt_back"]
+material = SubResource("Mat_prompt_back")
+size = Vector2(3.45, 0.65)
+
+[sub_resource type="ShaderMaterial" id="Mat_beam"]
+render_priority = 0
+shader = ExtResource("3_beam")
+shader_parameter/beam_color = Color(1, 0.82, 0.38, 1)
+shader_parameter/intensity = 0.5
+shader_parameter/pulse_speed = 0.8
+shader_parameter/beam_height = 30.0
+
+[sub_resource type="CylinderMesh" id="Mesh_beam"]
+material = SubResource("Mat_beam")
+top_radius = 0.35
+bottom_radius = 0.75
+height = 30.0
+radial_segments = 24
+rings = 1
+cap_top = false
+cap_bottom = false
+
+[sub_resource type="Gradient" id="Gradient_motes"]
+offsets = PackedFloat32Array(0, 0.15, 0.8, 1)
+colors = PackedColorArray(1, 0.85, 0.4, 0, 1, 0.85, 0.4, 1, 1, 0.85, 0.4, 0.8, 1, 0.85, 0.4, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_motes"]
+gradient = SubResource("Gradient_motes")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_motes"]
+emission_shape = 1
+emission_sphere_radius = 0.7
+direction = Vector3(0, 1, 0)
+spread = 8.0
+initial_velocity_min = 2.0
+initial_velocity_max = 3.5
+gravity = Vector3(0, 0, 0)
+scale_min = 0.6
+scale_max = 1.4
+color_ramp = SubResource("GradientTexture1D_motes")
+
+[sub_resource type="StandardMaterial3D" id="Mat_mote"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1, 0.88, 0.5, 1)
+billboard_mode = 3
+particles_anim_h_frames = 1
+particles_anim_v_frames = 1
+particles_anim_loop = false
+
+[sub_resource type="QuadMesh" id="Mesh_mote"]
+material = SubResource("Mat_mote")
+size = Vector2(0.14, 0.14)
+
 [node name="NoticeBoard" type="Node3D" unique_id=1977849041]
 script = ExtResource("1_board")
 
@@ -55,7 +132,6 @@ radius = 1.5
 affect_navigation_mesh = true
 carve_navigation_mesh = true
 avoidance_layers = 2
-use_3d_avoidance = false
 
 [node name="PostLeft" type="MeshInstance3D" parent="." unique_id=1158525290]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 1.3, 0)
@@ -146,15 +222,64 @@ mesh = SubResource("Mesh_paper")
 transform = Transform3D(-0.9993338, -0.036496714, -8.742278e-08, -0.036496714, 0.9993338, 0, 8.736453e-08, 3.190644e-09, -1, 0.603151, 1.62, -0.08167141)
 mesh = SubResource("Mesh_paper")
 
-[node name="Hint" type="Label3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.5, 0)
+[node name="Hint" type="Label3D" parent="." unique_id=391543127]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
 visible = false
 billboard = 1
 no_depth_test = true
-pixel_size = 0.006
-modulate = Color(0.97, 0.9, 0.7, 1)
+render_priority = 3
+outline_render_priority = 2
+modulate = Color(1, 0.93, 0.72, 1)
 outline_modulate = Color(0.18, 0.08, 0.05, 1)
 text = "[E] Read the notices"
 font = ExtResource("2_font")
-font_size = 64
-outline_size = 12
+font_size = 56
+outline_size = 10
+
+[node name="PromptFrame" type="MeshInstance3D" parent="." unique_id=1171479236]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("Mesh_prompt_frame")
+
+[node name="PromptBack" type="MeshInstance3D" parent="." unique_id=865462598]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("Mesh_prompt_back")
+
+[node name="Status" type="Label3D" parent="." unique_id=250010403]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.5, 0)
+visible = false
+pixel_size = 0.006
+billboard = 1
+no_depth_test = true
+render_priority = 3
+outline_render_priority = 2
+modulate = Color(1, 0.72, 0.35, 1)
+outline_modulate = Color(0.18, 0.08, 0.05, 1)
+font = ExtResource("2_font")
+font_size = 44
+outline_size = 10
+
+[node name="Beam" type="MeshInstance3D" parent="." unique_id=1255319803]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 15.2, 0)
+cast_shadow = 0
+mesh = SubResource("Mesh_beam")
+
+[node name="Motes" type="GPUParticles3D" parent="." unique_id=1474499956]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+cast_shadow = 0
+amount = 36
+lifetime = 8.0
+preprocess = 8.0
+visibility_aabb = AABB(-3, -1, -3, 6, 34, 6)
+process_material = SubResource("PPM_motes")
+draw_pass_1 = SubResource("Mesh_mote")
+
+[node name="BeamLight" type="OmniLight3D" parent="." unique_id=341608927]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 0)
+light_color = Color(1, 0.78, 0.4, 1)
+light_energy = 0.5
+omni_range = 8.0
+omni_attenuation = 0.0

@@ -23,11 +23,18 @@ const PAUSE_ACTION := &"pause_menu" # project.godot input map
 const TOGGLE_ACTION := &"open_policy_editor" # project.godot input map (Tab): opens and closes the editor
 const REFRESH_EVERY := 0.5 # seconds between live-preview / Data Hub refreshes
 const MAX_NAMES_SHOWN := 6
-const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Task", "Job"]
+const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Informed", "Task", "Job"]
 const STAT_WARN_BELOW := 60.0
 const STAT_BAD_BELOW := 30.0
 ## The whole editor window is drawn at this fraction of its authored size (on top of the game's UI scale)
 const EDITOR_SCALE := 0.75
+## How fast the word of a passed rule spreads (PolicyEngine.Urgency, in the same order): what the picker beside PASS POLICY offers
+const URGENCY_LABELS := ["Routine: at the next gathering", "Urgent: idle citizens come now", "Emergency: all drop everything"]
+const URGENCY_TIPS := [
+	"Free. Citizens only learn of the rule when they gather at the notice board (dawn and dusk).",
+	"Idle citizens walk to the notice board now and hear it. Anyone busy carries on and hears it at a later gathering.",
+	"Everyone not asleep or eating drops what they are doing and runs to the board. The rule spreads at once, but work is lost and citizens lose happiness and approval.",
+]
 
 ## One condition of a rule's WHEN sentence (policy_clause_row.tscn)
 @export var clause_row_scene: PackedScene
@@ -43,6 +50,7 @@ const EDITOR_SCALE := 0.75
 @onready var _close_button: Button = %CloseButton
 @onready var _online_note: Label = %OnlineNote
 @onready var _tabs: TabContainer = %Tabs
+@onready var _subtitle: Label = %Subtitle
 
 @onready var _rule_list: ItemList = %RuleList
 @onready var _new_button: Button = %NewButton
@@ -69,6 +77,7 @@ const EDITOR_SCALE := 0.75
 @onready var _preview: RichTextLabel = %PreviewLabel
 @onready var _pass_button: Button = %PassPolicyButton
 @onready var _pass_status: Label = %PassPolicyStatus
+@onready var _urgency_picker: OptionButton = %UrgencyPicker
 
 @onready var _hub_summary: RichTextLabel = %HubSummary
 @onready var _hub_tree: Tree = %HubTree
@@ -83,6 +92,11 @@ var _loading := false # true while the form is filled from the draft, so that do
 var _prev_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _was_shift_locked := false # the camera's pointer lock when the editor opened, put back when it closes
 var _refresh_timer := 0.0
+var _urgency: int = PolicyEngine.Urgency.ROUTINE # how fast the draft will spread when passed; chosen fresh for every pass
+var _rules_subtitle := "" # the Subtitle text as authored in the scene: it belongs to the Rules category
+
+## What the subtitle says for each category (tab). Rules keeps the scene's own text.
+const HUB_SUBTITLE := "Every citizen's vital signs, at a glance."
 
 
 func _ready() -> void:
@@ -113,7 +127,8 @@ func _ready() -> void:
 
 	_dim.gui_input.connect(_on_dim_gui_input)
 	_close_button.pressed.connect(request_close)
-	_tabs.tab_changed.connect(func(_i: int) -> void: _refresh_hub())
+	_tabs.tab_changed.connect(_on_tab_changed)
+	_rules_subtitle = _subtitle.text
 	_hub_tree.item_selected.connect(_on_hub_row_selected)
 
 	_rule_list.item_selected.connect(_on_rule_selected)
@@ -132,6 +147,12 @@ func _ready() -> void:
 	_survival_check.toggled.connect(func(on: bool) -> void: _set_flag("survival", on))
 	_add_action_button.pressed.connect(_on_add_action_pressed)
 	_pass_button.pressed.connect(_on_pass_pressed)
+	for i in URGENCY_LABELS.size():
+		_urgency_picker.add_item(URGENCY_LABELS[i], i)
+		_urgency_picker.set_item_tooltip(i, URGENCY_TIPS[i])
+	_urgency_picker.tooltip_text = "How fast the word of this rule spreads once it is passed."
+	_urgency_picker.item_selected.connect(_on_urgency_selected)
+	PolicyEngine.policies_changed.connect(_on_policies_changed)
 
 
 # --- Opening and closing -----------------------------------------------------------------------------------------
@@ -158,7 +179,8 @@ func open() -> void:
 	Globals.cancel_gameplay_input()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_online_note.visible = Globals.online_client
-	_tabs.visible = not Globals.online_client
+	_tabs.visible = true
+	_apply_read_only(Globals.online_client)
 	_layer.visible = true
 	_set_paused(true)
 	# Back on the rule that was open last time (if it still exists), otherwise the first
@@ -166,13 +188,22 @@ func open() -> void:
 	if start == null and not PolicyEngine.policies.is_empty():
 		start = PolicyEngine.policies[0]
 	_load_policy(start)
-	_refresh_hub()
+	_on_tab_changed(_tabs.current_tab)
 	_refresh_timer = REFRESH_EVERY
 
 ## Closes unless there are unpassed changes: then the player is asked first (the Close button, Esc and the dimmed area all
 ## come through here)
 func request_close() -> void:
 	_guard(close)
+
+## Each tab is a category: the rules citizens follow and the Data Hub.
+func _on_tab_changed(_index: int) -> void:
+	var current := _tabs.get_current_tab_control()
+	if current == _hub_tree.get_parent():
+		_subtitle.text = HUB_SUBTITLE
+	else:
+		_subtitle.text = _rules_subtitle
+	_refresh_hub()
 
 ## Closes at once. An unpassed draft is thrown away.
 func close() -> void:
@@ -190,21 +221,49 @@ func close() -> void:
 	else:
 		Input.mouse_mode = _prev_mouse_mode
 
-func _set_paused(on: bool) -> void:
-	if Globals.online_client or Globals.hosting_world:
-		return # the world runs on the server; pausing here would only stall the network
-	get_tree().paused = on
+func _set_paused(_on: bool) -> void:
+	pass # menus disable gameplay input without pausing player/world physics
 
 func _input(event: InputEvent) -> void:
-	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if not is_open():
+		var typing_elsewhere := get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit
+		if not typing_elsewhere and event.is_action_pressed(TOGGLE_ACTION) and not get_tree().paused and not Globals.is_gameplay_input_blocked():
+			get_viewport().set_input_as_handled()
+			open()
 		return
 	if _reset_dialog.visible or _unsaved_dialog.visible:
 		return # Esc cancels the dialog, not the editor
 	# Typing a rule name must not close the editor when the name has a "p" in it (or Tab move focus in the text box)
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	if not typing:
+		var tab_idx := _tab_index_for_key(event as InputEventKey)
+		if tab_idx >= 0 and tab_idx < _tabs.get_tab_count():
+			_tabs.current_tab = tab_idx
+			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION))):
 		request_close()
 		get_viewport().set_input_as_handled()
+
+
+func _tab_index_for_key(event: InputEventKey) -> int:
+	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
+		return -1
+	match event.keycode:
+		KEY_1, KEY_KP_1:
+			return 0
+		KEY_2, KEY_KP_2:
+			return 1
+	return -1
+
+## Opens or closes the editor like the toggle key (Tab) does. The mobile HUD's Policy button calls this: it cannot send a key event.
+func toggle() -> void:
+	if is_open():
+		request_close()
+	elif not get_tree().paused and not Globals.is_gameplay_input_blocked():
+		open()
 
 ## While open nothing underneath should react (only matters where the tree isn't paused: hosting a world).
 ## While closed, the toggle key (Tab) opens the editor from anywhere -- the notice board is not required.
@@ -232,6 +291,7 @@ func _process(delta: float) -> void:
 	_refresh_timer = REFRESH_EVERY
 	_refresh_preview()
 	_refresh_hub()
+	_update_pass_state() # keeps "N of M citizens have heard" current while the editor is open
 
 
 # --- Unpassed changes --------------------------------------------------------------------------------------------
@@ -320,10 +380,11 @@ func _on_rule_selected(index: int) -> void:
 	_guard(_load_policy.bind(target))
 
 func _update_buttons() -> void:
+	var ro := Globals.online_client
 	var index := PolicyEngine.policies.find(_source) # -1 for a new, unpassed policy
-	_delete_button.disabled = _source == null or _source.is_default
-	_up_button.disabled = index <= 0
-	_down_button.disabled = index < 0 or index >= PolicyEngine.policies.size() - 1
+	_delete_button.disabled = ro or _source == null or _source.is_default
+	_up_button.disabled = ro or index <= 0
+	_down_button.disabled = ro or index < 0 or index >= PolicyEngine.policies.size() - 1
 
 func _on_new_pressed() -> void:
 	_guard(_start_new_policy)
@@ -370,6 +431,7 @@ func _on_reset_confirmed() -> void:
 # --- The rule form -----------------------------------------------------------------------------------------------
 
 func _load_form() -> void:
+	_set_urgency(PolicyEngine.Urgency.ROUTINE)
 	_update_buttons()
 	_form.visible = _policy != null
 	_empty_note.visible = _policy == null
@@ -394,6 +456,7 @@ func _load_form() -> void:
 	_loading = false
 	_refresh_texts()
 	_update_pass_state()
+	_apply_read_only(Globals.online_client)
 
 ## One row per action of the rule, in order
 func _rebuild_action_rows() -> void:
@@ -489,9 +552,16 @@ func _can_pass() -> bool:
 func _update_pass_state() -> void:
 	if _policy == null:
 		return
+	if Globals.online_client:
+		_pass_button.disabled = true
+		_urgency_picker.disabled = true
+		_pass_status.text = "Read-only online (host manages rules)."
+		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_MUTED)
+		return
 	var valid := _can_pass()
 	var pending := _dirty or _new_draft
 	_pass_button.disabled = not (valid and pending)
+	_urgency_picker.disabled = not (valid and pending)
 	if not valid:
 		_pass_status.text = "Add a name and an action to pass this."
 		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_WARN if _dirty else PolicyCatalog.COLOR_MUTED)
@@ -499,8 +569,52 @@ func _update_pass_state() -> void:
 		_pass_status.text = "Unpassed changes."
 		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_KEYWORD)
 	else:
-		_pass_status.text = "Passed: citizens follow this."
-		PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_YES)
+		var heard := PolicyEngine.awareness()
+		var total := int(heard["total"])
+		var informed := int(heard["informed"])
+		if informed < total:
+			_pass_status.text = "Passed: %d of %d citizens have read the notices." % [informed, total]
+			PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_KEYWORD)
+		else:
+			_pass_status.text = "Passed: citizens follow this."
+			PolicyCatalog.tint(_pass_status, PolicyCatalog.COLOR_YES)
+
+func _on_policies_changed() -> void:
+	if not Globals.online_client or not is_open():
+		return
+	var start: Policy = _source if PolicyEngine.policies.has(_source) else (PolicyEngine.policies[0] if not PolicyEngine.policies.is_empty() else null)
+	_load_policy(start)
+
+func _apply_read_only(ro: bool) -> void:
+	_new_button.disabled = ro
+	_reset_button.disabled = ro
+	_add_action_button.disabled = ro
+	_name_edit.editable = not ro
+	_enabled_check.disabled = ro
+	_idle_check.disabled = ro
+	_survival_check.disabled = ro
+	_update_buttons()
+	if ro:
+		_set_controls_disabled(_condition_holder, true)
+		_set_controls_disabled(_action_holder, true)
+
+func _set_controls_disabled(node: Node, disabled: bool) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).disabled = disabled
+		elif child is LineEdit:
+			(child as LineEdit).editable = not disabled
+		elif child is SpinBox:
+			(child as SpinBox).editable = not disabled
+		_set_controls_disabled(child, disabled)
+
+## The urgency picker only ever holds the choice for the pass in hand: it goes back to Routine whenever a rule is opened or passed
+func _set_urgency(urgency: int) -> void:
+	_urgency = urgency
+	_urgency_picker.select(urgency)
+
+func _on_urgency_selected(index: int) -> void:
+	_urgency = _urgency_picker.get_item_id(index)
 
 ## Makes the draft official: a new policy joins the rule book, an existing one is overwritten with the draft
 func _on_pass_pressed() -> void:
@@ -509,6 +623,7 @@ func _on_pass_pressed() -> void:
 	if _new_draft:
 		var rule := _policy
 		PolicyEngine.add_policy(rule)
+		PolicyEngine.announce(rule, null, _urgency)
 		_source = rule
 		_new_draft = false
 		_policy = rule.clone() # the draft stays a separate copy from here on
@@ -516,8 +631,11 @@ func _on_pass_pressed() -> void:
 		_rebuild_list()
 		_load_form()
 	else:
+		var before := _source.clone() # what the rule said until now: citizens who have not heard of the change keep following it
 		_source.copy_rule_from(_policy)
+		PolicyEngine.announce(_source, before, _urgency)
 		_dirty = false
+		_set_urgency(PolicyEngine.Urgency.ROUTINE)
 		PolicyEngine.policies_changed.emit()
 		_rebuild_list()
 		_update_pass_state()
@@ -532,11 +650,14 @@ func _refresh_texts() -> void:
 func _citizens() -> Array:
 	var found: Array = []
 	var builder = Globals.builder
-	if builder == null:
+	if builder != null and not Globals.online_client:
+		for citizen in builder.citizens:
+			if is_instance_valid(citizen):
+				found.append(citizen)
 		return found
-	for citizen in builder.citizens:
-		if is_instance_valid(citizen):
-			found.append(citizen)
+	for node in get_tree().get_nodes_in_group("citizen"):
+		if is_instance_valid(node) and not bool(node.get("is_corpse")) and node.get("data") != null:
+			found.append(node)
 	return found
 
 func _refresh_preview() -> void:
@@ -584,7 +705,7 @@ func _on_hub_row_selected() -> void:
 		selector.track_citizen(citizen)
 
 func _refresh_hub() -> void:
-	if not is_open() or _tabs.current_tab != 1:
+	if not is_open() or _tabs.get_current_tab_control() != _hub_tree.get_parent():
 		return
 	var citizens := _citizens()
 	var root := _hub_tree.get_root()
@@ -608,11 +729,14 @@ func _refresh_hub() -> void:
 			totals[field] += value
 			item.set_text(i, str(roundi(value)))
 			item.set_custom_color(i, _stat_color(value))
-		item.set_text(7, str(PolicyEngine.get_field(citizen, "task")))
-		item.set_custom_color(7, PolicyCatalog.COLOR_ACTION)
+		var informed: bool = not bool(citizen.get("net_uninformed")) if bool(citizen.get("is_puppet")) else citizen.data.known_policy_version >= PolicyEngine.board_version
+		item.set_text(7, "Yes" if informed else "No")
+		item.set_custom_color(7, PolicyCatalog.COLOR_GOOD if informed else PolicyCatalog.COLOR_WARN)
+		item.set_text(8, str(PolicyEngine.get_field(citizen, "task")))
+		item.set_custom_color(8, PolicyCatalog.COLOR_ACTION)
 		var job := str(PolicyEngine.get_field(citizen, "job"))
-		item.set_text(8, job if job != "" else "-")
-		item.set_custom_color(8, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
+		item.set_text(9, job if job != "" else "-")
+		item.set_custom_color(9, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
 		item = item.get_next()
 	if citizens.is_empty():
 		_hub_summary.text = PolicyCatalog.paint("Nobody lives here yet.", PolicyCatalog.COLOR_MUTED, true)
