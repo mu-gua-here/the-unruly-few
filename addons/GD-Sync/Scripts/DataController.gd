@@ -37,6 +37,11 @@ var safe_quit : bool = false
 
 var status_ping_timer : float = 0.0
 
+## Optional coroutine run (and awaited) when the window is closed, before the friend status is updated and the tree quits.
+## The game uses it to finish saving cloud progress while the tree is still running.
+var pre_quit_callable : Callable
+var _quitting : bool = false
+
 func _ready() -> void:
 	name = "DataController"
 	GDSync = get_node("/root/GDSync")
@@ -62,6 +67,12 @@ func _notification(what : int) -> void:
 		quit()
 
 func quit() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	if pre_quit_callable.is_valid():
+		await pre_quit_callable.call()
+	
 	if logged_in:
 		GDSync.lobby_leave()
 		await set_friend_status()

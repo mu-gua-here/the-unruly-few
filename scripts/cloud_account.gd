@@ -111,14 +111,26 @@ func verify_email(user_email: String, code_text: String) -> Dictionary:
 		_busy = false
 		return {"ok": false, "error": "Could not reach GD-Sync server."}
 	var code: int = await GDSync.account_verify(user_email.strip_edges(), code_text.strip_edges(), SESSION_VALID_SECONDS)
+	if code != ENUMS.ACCOUNT_VERIFICATION_RESPONSE_CODE.SUCCESS:
+		_busy = false
+		return {"ok": false, "error": _verify_error_text(code)}
+
+	# account_verify() only stores the session token; it never marks the player as logged in (DataController.logged_in).
+	# Promote that token to the stored session and sign in from it, so profile load/save/restore see a real login.
+	var data_controller = GDSync._data_controller
+	if data_controller == null or String(data_controller.login_token).is_empty():
+		_busy = false
+		return {"ok": false, "error": "Verified, but sign-in failed. Please sign in with your password."}
+	data_controller.previous_token = data_controller.login_token
+	var login_code: int = await GDSync.account_login_from_session(SESSION_VALID_SECONDS)
 	_busy = false
-	if code == ENUMS.ACCOUNT_VERIFICATION_RESPONSE_CODE.SUCCESS:
-		username = _read_account_username()
-		email = user_email.strip_edges()
-		await load_player_data()
-		auth_changed.emit(true, username)
-		return {"ok": true, "error": ""}
-	return {"ok": false, "error": _verify_error_text(code)}
+	if login_code != ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS or not is_logged_in():
+		return {"ok": false, "error": "Verified, but sign-in failed. Please sign in with your password."}
+	username = _read_account_username()
+	email = user_email.strip_edges()
+	await load_player_data()
+	auth_changed.emit(true, username)
+	return {"ok": true, "error": ""}
 
 
 ## Logs out and clears cached cloud data.

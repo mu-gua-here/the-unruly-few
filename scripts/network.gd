@@ -14,6 +14,7 @@ const MIN_NAME_LENGTH := 2
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot before showing the game anyway
 const MAX_LOBBY_PLAYERS := 4
+const QUIT_SAVE_TIMEOUT := 6.0 # seconds the window close waits for the cloud save before quitting anyway
 
 @export var lobby_name := "TheUnrulyFew"
 @export var retry_seconds := 5.0
@@ -50,6 +51,7 @@ var _snapshot_left := -1.0
 var _snapshot_retry_left := -1.0
 var _exiting := false
 var _cloud_applied := false
+var _quit_saved := false
 
 @onready var spawner: NodeInstantiator = $Spawner
 @onready var citizen_spawner: NodeInstantiator = $CitizenSpawner
@@ -73,6 +75,11 @@ func _ready() -> void:
 	GDSync.host_changed.connect(_on_host_changed)
 	if loading_screen != null:
 		loading_screen.cancelled.connect(_on_loading_cancelled)
+	var data_controller = GDSync._data_controller
+	if data_controller != null:
+		# Window close: GD-Sync's close handler quits right after updating the friend status, so the cloud save has to be
+		# awaited here, while the tree is still running (an _exit_tree save would start too late to ever finish)
+		data_controller.pre_quit_callable = _save_before_quit
 	if Globals.world_sync != null:
 		(Globals.world_sync as WorldSync).snapshot_loaded.connect(_on_snapshot_received)
 	_ask_for_name()
@@ -113,12 +120,43 @@ func _process(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_exiting = true
-	if CloudAccount.is_logged_in():
-		CloudAccount.save_player_data()
+	var data_controller = GDSync._data_controller
+	if data_controller != null and data_controller.pre_quit_callable.get_object() == self:
+		data_controller.pre_quit_callable = Callable()
+	if CloudAccount.is_logged_in() and not _quit_saved:
+		_quit_saved = true
+		CloudAccount.save_player_data() # the snapshot is taken synchronously; the request finishes in the autoload
 	if GDSync.is_active():
 		GDSync.stop_multiplayer()
 	if Globals.network == self:
 		Globals.network = null
+
+
+## Awaited by GD-Sync's window-close handler before it quits: saves the cloud profile and waits for the reply (with a timeout)
+func _save_before_quit() -> void:
+	_exiting = true # no lobby joins or reconnect attempts while the save is in flight
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.paused = false # a paused tree would stall the HTTP request
+	if _quit_saved or not CloudAccount.is_logged_in():
+		return
+	_quit_saved = true
+	var state := {"done": false}
+	var run_save := func() -> void:
+		await CloudAccount.save_player_data()
+		state["done"] = true
+	run_save.call()
+	var waited := 0.0
+	while not state["done"] and waited < QUIT_SAVE_TIMEOUT:
+		await tree.create_timer(0.05).timeout
+		waited += 0.05
+
+
+# Account requests (CloudAccount) start GD-Sync on their own, which fires the same signals as joining the world. This node only
+# reacts to them while it is actually connecting to play: not when offline (standalone) or leaving.
+func _ignoring_gdsync() -> bool:
+	return _standalone or _exiting
 
 
 # --- Username ---
@@ -346,7 +384,7 @@ func _connect() -> void:
 
 # Back to offline and try again shortly
 func _fail() -> void:
-	if _exiting or not is_inside_tree():
+	if _exiting or _standalone or not is_inside_tree():
 		return
 	_connected = false
 	_connect_left = -1.0
@@ -439,6 +477,8 @@ func _remove_avatar(peer_id: int) -> void:
 # --- Connection signals ---
 
 func _on_gdsync_connected() -> void:
+	if _ignoring_gdsync():
+		return
 	print("Network: GD-Sync connected (client_id=%d), joining lobby '%s'..." % [GDSync.get_client_id(), lobby_name])
 	_set_status("Joining lobby ...")
 	_loading_stage("Joining the world ...", 0.65)
@@ -446,6 +486,8 @@ func _on_gdsync_connected() -> void:
 
 
 func _on_lobby_join_failed(_name: String, _error: int) -> void:
+	if _ignoring_gdsync():
+		return
 	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_IS_FULL:
 		push_warning("Network: lobby '%s' is full (max %d players)" % [_name, MAX_LOBBY_PLAYERS])
 		leave_to_menu("Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
@@ -459,16 +501,22 @@ func _on_lobby_join_failed(_name: String, _error: int) -> void:
 
 
 func _on_lobby_created(_name: String) -> void:
+	if _ignoring_gdsync():
+		return
 	print("Network: lobby '%s' created, joining..." % _name)
 	GDSync.lobby_join(lobby_name)
 
 
 func _on_lobby_creation_failed(_name: String, _error: int) -> void:
+	if _ignoring_gdsync():
+		return
 	push_warning("Network: GD-Sync lobby_creation_failed('%s', error=%d)" % [_name, _error])
 	_fail.call_deferred()
 
 
 func _on_lobby_joined(_name: String) -> void:
+	if _ignoring_gdsync():
+		return
 	_connected = true
 	_ever_connected = true
 	_connect_left = -1.0
@@ -497,6 +545,8 @@ func _on_lobby_joined(_name: String) -> void:
 
 
 func _on_host_changed(is_host: bool, new_host_id: int) -> void:
+	if _ignoring_gdsync():
+		return
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
 	if is_host:
@@ -517,6 +567,8 @@ func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 
 
 func _on_peer_connected(peer_id: int) -> void:
+	if _ignoring_gdsync():
+		return
 	if GDSync.is_host():
 		if GDSync.lobby_get_all_clients().size() > MAX_LOBBY_PLAYERS:
 			GDSync.kick_player(peer_id, "Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
