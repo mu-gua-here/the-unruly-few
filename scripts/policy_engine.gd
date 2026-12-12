@@ -430,6 +430,7 @@ signal policies_changed
 ## Which tiers of fields the player may use in new conditions (see PolicyCatalog). Research / administration buildings
 ## call unlock_tier() as the society advances; rules that already use a locked field keep running.
 var unlocked_tiers: Array[String] = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+var job_leaders: Dictionary = {} # job_id: String -> citizen_id: String
 
 func _ready() -> void:
 	_install_default_traditions()
@@ -609,6 +610,64 @@ func unlock_tier(tier: String) -> void:
 func is_field_unlocked(field: String) -> bool:
 	return PolicyCatalog.field_tier(field) in unlocked_tiers
 
+func is_jobs_unlocked() -> bool:
+	return PolicyCatalog.TIER_JOBS in unlocked_tiers
+
+func leader_of(job_id: String) -> String:
+	return String(job_leaders.get(job_id, ""))
+
+func is_job_leader(citizen) -> bool:
+	return citizen != null and citizen.get("data") != null and citizen.data.job != "" and leader_of(citizen.data.job) == citizen.data.id
+
+func assign_job_role(citizen, job_id: String) -> bool:
+	if not is_jobs_unlocked() or not _is_citizen(citizen) or citizen.data == null:
+		return false
+	if job_id == "":
+		clear_citizen_job(citizen)
+		return true
+	var task := PolicyCatalog.job_task_for(job_id)
+	if task == Structure.JobTask.NONE:
+		return false
+	var old_job: String = citizen.data.job
+	if old_job != "" and old_job != job_id and leader_of(old_job) == citizen.data.id:
+		job_leaders.erase(old_job)
+	var b = _builder()
+	if b != null:
+		b.release_job(citizen.data.id)
+	citizen.set_job(job_id, task, "")
+	policies_changed.emit()
+	return true
+
+func clear_citizen_job(citizen) -> void:
+	if citizen == null or citizen.get("data") == null:
+		return
+	var old_job: String = citizen.data.job
+	if old_job != "" and leader_of(old_job) == citizen.data.id:
+		job_leaders.erase(old_job)
+	var b = _builder()
+	if b != null:
+		b.release_job(citizen.data.id)
+	if citizen.has_method("clear_job"):
+		citizen.clear_job()
+	policies_changed.emit()
+
+func set_job_leader(job_id: String, citizen_id: String) -> bool:
+	if job_id == "":
+		return false
+	if citizen_id == "":
+		if job_leaders.erase(job_id):
+			policies_changed.emit()
+		return true
+	var b = _builder()
+	if b == null:
+		return false
+	for c in b.citizens:
+		if is_instance_valid(c) and c.data != null and c.data.id == citizen_id and c.data.job == job_id:
+			job_leaders[job_id] = citizen_id
+			policies_changed.emit()
+			return true
+	return false
+
 ## Public read of a subject's field (the editor's Data Hub and live preview use this)
 func get_field(subject, field: String):
 	return _get_field(subject, field)
@@ -648,6 +707,7 @@ func reset_for_new_game() -> void:
 	assembly_left = 0.0
 	_summoned.clear()
 	unlocked_tiers = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+	job_leaders.clear()
 	last_failure = ""
 	_install_default_traditions()
 	policies_changed.emit()
@@ -665,6 +725,34 @@ func apply_serialized_policies(data: Array) -> void:
 		if item is Dictionary:
 			loaded.append(_deserialize_policy(item))
 	policies = loaded
+	policies_changed.emit()
+
+func serialize_policy_meta() -> Dictionary:
+	return {
+		"unlocked_tiers": unlocked_tiers.duplicate(),
+		"job_leaders": job_leaders.duplicate(),
+	}
+
+func apply_policy_meta(meta: Dictionary) -> void:
+	var raw_tiers: Array = meta.get("unlocked_tiers", [])
+	var next_tiers: Array[String] = []
+	for t in raw_tiers:
+		var s := String(t)
+		if s != "" and not s in next_tiers:
+			next_tiers.append(s)
+	if next_tiers.is_empty():
+		next_tiers = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+	unlocked_tiers = next_tiers
+
+	var next_leaders: Dictionary = {}
+	var raw_leaders = meta.get("job_leaders", {})
+	if raw_leaders is Dictionary:
+		for k in raw_leaders:
+			var job_id := String(k)
+			var citizen_id := String(raw_leaders[k])
+			if job_id != "" and citizen_id != "":
+				next_leaders[job_id] = citizen_id
+	job_leaders = next_leaders
 	policies_changed.emit()
 
 func _serialize_policy(p: Policy) -> Dictionary:

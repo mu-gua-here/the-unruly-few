@@ -27,13 +27,13 @@ const TIPS := [
 @export var transparent_background := false
 @export var blur_background := false
 
-@onready var _root := %Root as Control
-@onready var _background := $Root/Background as ColorRect
-@onready var _blur_overlay := get_node_or_null("Root/BlurOverlay") as ColorRect
-@onready var _message := %MessageLabel as Label
-@onready var _bar := %ProgressBar as ProgressBar
-@onready var _tip := %TipLabel as Label
-@onready var _cancel := %CancelButton as Button
+@onready var _root: Control = %Root
+@onready var _background: ColorRect = $Root/Background
+@onready var _blur_overlay: ColorRect = get_node_or_null("Root/BlurOverlay")
+@onready var _message: Label = %MessageLabel
+@onready var _bar: ProgressBar = %ProgressBar
+@onready var _tip: Label = %TipLabel
+@onready var _cancel: Button = %CancelButton
 
 const HIDDEN_HUDS: PackedStringArray = [
 	"PlayerHUD",

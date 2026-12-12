@@ -1,14 +1,14 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://6owo65b6sggj"]
 
-[ext_resource type="Script" path="res://scripts/mobile_hud.gd" id="1_mobile_hud"]
-[ext_resource type="Script" path="res://scripts/mobile_joystick.gd" id="2_joystick"]
+[ext_resource type="Script" uid="uid://beh3lm6hh877" path="res://scripts/mobile_hud.gd" id="1_mobile_hud"]
+[ext_resource type="Script" uid="uid://qmwglsgnbebj" path="res://scripts/mobile_joystick.gd" id="2_joystick"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="3_theme"]
 
-[node name="MobileHUD" type="CanvasLayer"]
+[node name="MobileHUD" type="CanvasLayer" unique_id=1665773366]
 layer = 8
 script = ExtResource("1_mobile_hud")
 
-[node name="SafeArea" type="Control" parent="."]
+[node name="SafeArea" type="Control" parent="." unique_id=1764634609]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -22,7 +22,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme = ExtResource("3_theme")
 
-[node name="Joystick" type="Control" parent="SafeArea"]
+[node name="Joystick" type="Control" parent="SafeArea" unique_id=438861545]
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
@@ -37,7 +37,7 @@ grow_horizontal = 0
 grow_vertical = 0
 script = ExtResource("2_joystick")
 
-[node name="ContextButtons" type="VBoxContainer" parent="SafeArea"]
+[node name="ContextButtons" type="VBoxContainer" parent="SafeArea" unique_id=250105731]
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
@@ -54,7 +54,7 @@ mouse_filter = 2
 theme_override_constants/separation = 8
 alignment = 2
 
-[node name="AttackButton" type="Button" parent="SafeArea/ContextButtons"]
+[node name="AttackButton" type="Button" parent="SafeArea/ContextButtons" unique_id=1123957505]
 visible = false
 custom_minimum_size = Vector2(76, 64)
 layout_mode = 2
@@ -62,7 +62,7 @@ focus_mode = 0
 mouse_filter = 2
 text = "Hit"
 
-[node name="BuryButton" type="Button" parent="SafeArea/ContextButtons"]
+[node name="BuryButton" type="Button" parent="SafeArea/ContextButtons" unique_id=470674954]
 visible = false
 custom_minimum_size = Vector2(76, 64)
 layout_mode = 2
@@ -70,7 +70,7 @@ focus_mode = 0
 mouse_filter = 2
 text = "Bury"
 
-[node name="EatButton" type="Button" parent="SafeArea/ContextButtons"]
+[node name="EatButton" type="Button" parent="SafeArea/ContextButtons" unique_id=411747117]
 visible = false
 custom_minimum_size = Vector2(76, 64)
 layout_mode = 2
@@ -78,7 +78,7 @@ focus_mode = 0
 mouse_filter = 2
 text = "Eat"
 
-[node name="SleepButton" type="Button" parent="SafeArea/ContextButtons"]
+[node name="SleepButton" type="Button" parent="SafeArea/ContextButtons" unique_id=1676076471]
 visible = false
 custom_minimum_size = Vector2(76, 64)
 layout_mode = 2
@@ -86,7 +86,7 @@ focus_mode = 0
 mouse_filter = 2
 text = "Sleep"
 
-[node name="DropButton" type="Button" parent="SafeArea/ContextButtons"]
+[node name="DropButton" type="Button" parent="SafeArea/ContextButtons" unique_id=1002489556]
 visible = false
 custom_minimum_size = Vector2(76, 64)
 layout_mode = 2
@@ -94,7 +94,7 @@ focus_mode = 0
 mouse_filter = 2
 text = "Drop"
 
-[node name="MoveButtons" type="HBoxContainer" parent="SafeArea"]
+[node name="MoveButtons" type="HBoxContainer" parent="SafeArea" unique_id=1231395425]
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
@@ -107,22 +107,22 @@ grow_vertical = 0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="SprintButton" type="Button" parent="SafeArea/MoveButtons"]
+[node name="SprintButton" type="Button" parent="SafeArea/MoveButtons" unique_id=2039881391]
 custom_minimum_size = Vector2(76, 64)
 layout_mode = 2
 focus_mode = 0
-toggle_mode = true
 mouse_filter = 2
+toggle_mode = true
 text = "Sprint"
 
-[node name="JumpButton" type="Button" parent="SafeArea/MoveButtons"]
+[node name="JumpButton" type="Button" parent="SafeArea/MoveButtons" unique_id=104022888]
 custom_minimum_size = Vector2(88, 72)
 layout_mode = 2
 focus_mode = 0
 mouse_filter = 2
 text = "Jump"
 
-[node name="TopButtons" type="HBoxContainer" parent="SafeArea"]
+[node name="TopButtons" type="HBoxContainer" parent="SafeArea" unique_id=1639997215]
 layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
@@ -135,7 +135,7 @@ grow_horizontal = 0
 theme_override_constants/separation = 8
 alignment = 2
 
-[node name="RotateButton" type="Button" parent="SafeArea/TopButtons"]
+[node name="RotateButton" type="Button" parent="SafeArea/TopButtons" unique_id=761377262]
 visible = false
 custom_minimum_size = Vector2(76, 44)
 layout_mode = 2
@@ -143,21 +143,21 @@ focus_mode = 0
 mouse_filter = 2
 text = "Rotate"
 
-[node name="BuildButton" type="Button" parent="SafeArea/TopButtons"]
+[node name="BuildButton" type="Button" parent="SafeArea/TopButtons" unique_id=1148855358]
 custom_minimum_size = Vector2(72, 44)
 layout_mode = 2
 focus_mode = 0
 mouse_filter = 2
 text = "Build"
 
-[node name="PolicyButton" type="Button" parent="SafeArea/TopButtons"]
+[node name="PolicyButton" type="Button" parent="SafeArea/TopButtons" unique_id=783358279]
 custom_minimum_size = Vector2(76, 44)
 layout_mode = 2
 focus_mode = 0
 mouse_filter = 2
 text = "Policy"
 
-[node name="MenuButton" type="Button" parent="SafeArea/TopButtons"]
+[node name="MenuButton" type="Button" parent="SafeArea/TopButtons" unique_id=1097619224]
 custom_minimum_size = Vector2(72, 44)
 layout_mode = 2
 focus_mode = 0

@@ -8,32 +8,33 @@ extends Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const LOAD_SHARE := 0.35 # how much of the loading bar the scene load fills; Network fills the rest (connect, lobby, sync)
 
-@onready var _name_edit := %NameEdit as LineEdit
-@onready var _error := %ErrorLabel as Label
-@onready var _join := %JoinButton as Button
-@onready var _offline := %OfflineButton as Button
-@onready var _quit := %QuitButton as Button
-@onready var _version := %VersionLabel as Label
-@onready var _loading := %LoadingScreen as LoadingScreen
+@onready var _name_edit: LineEdit = %NameEdit
+@onready var _error: Label = %ErrorLabel
+@onready var _join: Button = %JoinButton
+@onready var _offline: Button = %OfflineButton
+@onready var _quit: Button = %QuitButton
+@onready var _version: Label = %VersionLabel
+@onready var _loading: LoadingScreen = %LoadingScreen
 
-@onready var _account_status := %AccountStatusLabel as Label
-@onready var _account_button := %AccountButton as Button
-@onready var _account_modal := %AccountModal as Control
-@onready var _account_modal_title := %AccountModalTitle as Label
-@onready var _account_modal_subtitle := %AccountModalSubtitle as Label
-@onready var _email_edit := %EmailEdit as LineEdit
-@onready var _account_username_edit := %AccountUsernameEdit as LineEdit
-@onready var _password_edit := %PasswordEdit as LineEdit
-@onready var _verify_code_edit := %VerifyCodeEdit as LineEdit
-@onready var _account_error := %AccountErrorLabel as Label
-@onready var _account_submit := %AccountSubmitButton as Button
-@onready var _account_switch := %AccountSwitchButton as Button
-@onready var _account_logout := %AccountLogoutButton as Button
-@onready var _account_close := %AccountCloseButton as Button
+@onready var _account_status: Label = %AccountStatusLabel
+@onready var _account_button: Button = %AccountButton
+@onready var _account_modal: Control = %AccountModal
+@onready var _account_modal_title: Label = %AccountModalTitle
+@onready var _account_modal_subtitle: Label = %AccountModalSubtitle
+@onready var _email_edit: LineEdit = %EmailEdit
+@onready var _account_username_edit: LineEdit = %AccountUsernameEdit
+@onready var _password_edit: LineEdit = %PasswordEdit
+@onready var _verify_code_edit: LineEdit = %VerifyCodeEdit
+@onready var _account_error: Label = %AccountErrorLabel
+@onready var _account_submit: Button = %AccountSubmitButton
+@onready var _account_switch: Button = %AccountSwitchButton
+@onready var _account_logout: Button = %AccountLogoutButton
+@onready var _account_close: Button = %AccountCloseButton
 
 var _loading_scene := false
 var _signup_mode := false
 var _needs_verification := false
+var _browser: LobbyBrowser
 
 
 func _ready() -> void:
@@ -42,20 +43,28 @@ func _ready() -> void:
 	get_tree().paused = false
 	Globals.is_game_over = false
 	Globals.came_from_menu = false
+	Globals.menu_lobby = ""
+	Globals.menu_create_lobby = false
+	Globals.menu_world_title = ""
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-	_name_edit.max_length = Network.MAX_NAME_LENGTH
-	_name_edit.text = Network.load_saved_name()
+	# Nobody picks their own name here: guests get a generic one, signed-in players use their account name
+	_name_edit.editable = false
+	_name_edit.max_length = 0
+	_refresh_name_field()
 	_error.text = Globals.menu_notice # e.g. "the host sent invalid data"; shown once
 	Globals.menu_notice = ""
 	_version.text = "v%s" % ProjectSettings.get_setting("application/config/version", "")
 	_quit.visible = not OS.has_feature("web") # a browser tab can't be quit from inside
 
-	_join.pressed.connect(_start.bind(false))
+	_join.pressed.connect(_open_browser)
 	_offline.pressed.connect(_start.bind(true))
 	_quit.pressed.connect(_on_quit_pressed)
-	_name_edit.text_submitted.connect(func(_text: String): _start(false))
-	_name_edit.text_changed.connect(func(_text: String): _error.text = "")
+
+	_browser = LobbyBrowser.new()
+	add_child(_browser)
+	_browser.lobby_chosen.connect(_on_lobby_chosen)
+	_browser.back_pressed.connect(_close_browser)
 
 	_account_button.pressed.connect(_open_account_modal)
 	_account_submit.pressed.connect(_on_account_submit)
@@ -68,10 +77,9 @@ func _ready() -> void:
 	_refresh_account_ui()
 	_restore_account_session()
 
-	# On a phone the browser only opens the keyboard from a real tap, so focusing here would just hide the caret
+	# On a phone the browser only opens the keyboard from a real tap; there is nothing to type here anyway
 	if not Globals.is_mobile():
-		_name_edit.grab_focus()
-		_name_edit.select_all()
+		_join.grab_focus()
 
 
 func _restore_account_session() -> void:
@@ -89,11 +97,48 @@ func _refresh_account_ui() -> void:
 		var acct := CloudAccount.username if not CloudAccount.username.is_empty() else "Player"
 		_account_status.text = "Signed in as %s — stats, inventory & colour sync to cloud." % acct
 		_account_button.text = "Account (%s)" % acct
-		if _name_edit.text.strip_edges().is_empty() and not CloudAccount.username.is_empty():
-			_name_edit.text = Network.sanitize_name(CloudAccount.username)
 	else:
-		_account_status.text = "Playing as Guest — progress won't be saved if you leave."
+		_account_status.text = "Playing as Guest — you can't choose a name, and progress won't be saved. Sign in to play under your account name."
 		_account_button.text = "Sign In / Sign Up"
+	_refresh_name_field()
+
+
+# The name shown (and used) in game. Never typed in: a signed-in player's account name, otherwise the session's guest name.
+func _effective_name() -> String:
+	if CloudAccount.is_logged_in() and not CloudAccount.username.is_empty():
+		var account_name := Network.sanitize_name(CloudAccount.username)
+		if account_name.length() >= Network.MIN_NAME_LENGTH:
+			return account_name if NameFilter.is_acceptable(account_name) else "Player"
+	return Globals.get_guest_name()
+
+
+func _refresh_name_field() -> void:
+	_name_edit.text = _effective_name()
+	_name_edit.tooltip_text = "Your account name." if CloudAccount.is_logged_in() \
+			else "Guests get a generic name. Sign in to play under your account name."
+
+
+# "Join Server": on to the lobby page, where the player picks a world
+func _open_browser() -> void:
+	if _loading_scene:
+		return
+	_error.text = ""
+	_account_modal.visible = false
+	$Center.visible = false
+	_browser.open()
+
+
+func _close_browser() -> void:
+	_browser.close()
+	$Center.visible = true
+	_join.grab_focus()
+
+
+func _on_lobby_chosen(lobby_name: String, create_new: bool) -> void:
+	Globals.menu_lobby = lobby_name
+	Globals.menu_create_lobby = create_new
+	_browser.close()
+	_start(false)
 
 
 func _open_account_modal() -> void:
@@ -205,17 +250,13 @@ func _on_quit_pressed() -> void:
 func _start(offline: bool) -> void:
 	if _loading_scene:
 		return
-	var clean := Network.sanitize_name(_name_edit.text)
-	if clean.length() < Network.MIN_NAME_LENGTH:
-		_error.text = "Please enter at least %d characters." % Network.MIN_NAME_LENGTH
-		return
-	var problem := NameFilter.rejection_reason(clean)
-	if not problem.is_empty():
-		_error.text = problem
-		return
+	var clean := _effective_name()
 	Globals.came_from_menu = true
 	Globals.menu_player_name = clean
 	Globals.menu_offline = offline
+	if offline:
+		Globals.menu_lobby = ""
+		Globals.menu_create_lobby = false
 	PolicyEngine.reset_for_new_game()
 	ZoneMap.load_custom_defs([])
 	_loading_scene = true

@@ -25,6 +25,18 @@ var menu_player_name := ""
 var menu_offline := false
 var menu_backdrop_angle := deg_to_rad(20.0)
 var menu_backdrop_time := 0.0
+## The world picked on the lobby page (scripts/lobby_browser.gd): join this lobby, or open a new one. Both unset = Network picks one itself.
+var menu_lobby := ""
+var menu_create_lobby := false
+## Optional name typed on the lobby page for a world about to be created (empty = Network makes "<player>'s Tribe")
+var menu_world_title := ""
+## Guests don't choose a name: one generic name ("guest0042") is made per session and kept until the game closes
+var guest_name := ""
+
+func get_guest_name() -> String:
+	if guest_name.is_empty():
+		guest_name = "guest%04d" % randi_range(1, 9999)
+	return guest_name
 
 ## Multiplayer (set by Network in its _ready). With GD-Sync the lobby's host (a player, not a dedicated server) runs the
 ## world's simulation -- the Builder and every citizen's AI. Clients get their citizens as puppets replicated from the host.
@@ -40,12 +52,12 @@ var world_sync: Node = null
 func is_offline() -> bool:
 	return network != null and not online_client and bool(network.get("_standalone"))
 
-## Game over (offline only): the player died or every citizen did. The GameOver screen listens and takes over; the world is paused.
+## Game over: the player died or every citizen did. The GameOver screen listens and takes over.
 signal game_over(reason: String)
 var is_game_over := false
 
 func trigger_game_over(reason: String) -> void:
-	if is_game_over or not is_offline():
+	if is_game_over:
 		return
 	is_game_over = true
 	game_over.emit(reason)

@@ -5,10 +5,58 @@
 [ext_resource type="Texture2D" uid="uid://cq3ph17sfdegf" path="res://sprites/log-icon.png" id="3_log"]
 [ext_resource type="Texture2D" uid="uid://uvb87nk2w6rg" path="res://sprites/fruit.png" id="4_fruit"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="5_theme"]
-[ext_resource type="Texture2D" path="res://sprites/zone_add_icon.svg" id="6_zone_add"]
-[ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="7_zone_erase"]
-[ext_resource type="Texture2D" path="res://sprites/zone_confirm_icon.svg" id="8_zone_confirm"]
-[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="9_zone_cancel"]
+[ext_resource type="Texture2D" uid="uid://53ryvde5iv1x" path="res://sprites/zone_add_icon.svg" id="6_zone_add"]
+[ext_resource type="Texture2D" uid="uid://yi8xd0pgulxx" path="res://sprites/zone_erase_icon.svg" id="7_zone_erase"]
+[ext_resource type="Texture2D" uid="uid://bive20rw27a2v" path="res://sprites/zone_confirm_icon.svg" id="8_zone_confirm"]
+[ext_resource type="Texture2D" uid="uid://8f5gkueg30fr" path="res://sprites/zone_cancel_icon.svg" id="9_zone_cancel"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+bg_color = Color(0.05, 0.05, 0.07, 0.65)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.25)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tool_on"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+bg_color = Color(0.12, 0.18, 0.26, 0.78)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.8, 1, 0.85)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_hover"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
+bg_color = Color(0.12, 0.12, 0.16, 0.78)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 1, 1, 0.45)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_confirm"]
 content_margin_left = 20.0
@@ -58,22 +106,6 @@ corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel"]
-content_margin_left = 18.0
-content_margin_top = 8.0
-content_margin_right = 18.0
-content_margin_bottom = 8.0
-bg_color = Color(0.05, 0.05, 0.07, 0.65)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 1, 1, 0.25)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_pressed"]
 content_margin_left = 18.0
 content_margin_top = 8.0
@@ -85,38 +117,6 @@ border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
 border_color = Color(1, 1, 1, 0.55)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel_hover"]
-content_margin_left = 18.0
-content_margin_top = 8.0
-content_margin_right = 18.0
-content_margin_bottom = 8.0
-bg_color = Color(0.12, 0.12, 0.16, 0.78)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(1, 1, 1, 0.45)
-corner_radius_top_left = 4
-corner_radius_top_right = 4
-corner_radius_bottom_right = 4
-corner_radius_bottom_left = 4
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tool_on"]
-content_margin_left = 18.0
-content_margin_top = 8.0
-content_margin_right = 18.0
-content_margin_bottom = 8.0
-bg_color = Color(0.12, 0.18, 0.26, 0.78)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.55, 0.8, 1, 0.85)
 corner_radius_top_left = 4
 corner_radius_top_right = 4
 corner_radius_bottom_right = 4
@@ -201,16 +201,16 @@ unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Keep these zone tiles and return to play (Enter / B)"
 focus_mode = 0
-theme_override_colors/icon_normal_color = Color(0.88, 0.98, 0.88, 1)
-theme_override_colors/icon_pressed_color = Color(0.95, 1, 0.95, 1)
-theme_override_colors/icon_hover_color = Color(0.95, 1, 0.95, 1)
-theme_override_colors/icon_hover_pressed_color = Color(0.95, 1, 0.95, 1)
-theme_override_constants/icon_max_width = 22
 theme_override_colors/font_color = Color(0.88, 0.98, 0.88, 1)
 theme_override_colors/font_focus_color = Color(0.88, 0.98, 0.88, 1)
 theme_override_colors/font_pressed_color = Color(0.95, 1, 0.95, 1)
 theme_override_colors/font_hover_color = Color(0.95, 1, 0.95, 1)
 theme_override_colors/font_hover_pressed_color = Color(0.95, 1, 0.95, 1)
+theme_override_colors/icon_normal_color = Color(0.88, 0.98, 0.88, 1)
+theme_override_colors/icon_pressed_color = Color(0.95, 1, 0.95, 1)
+theme_override_colors/icon_hover_color = Color(0.95, 1, 0.95, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.95, 1, 0.95, 1)
+theme_override_constants/icon_max_width = 22
 theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_confirm")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_confirm_pressed")
@@ -224,16 +224,16 @@ unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Discard tile changes made in this edit (Esc)"
 focus_mode = 0
-theme_override_colors/icon_normal_color = Color(0.92, 0.92, 0.92, 1)
-theme_override_colors/icon_pressed_color = Color(0.92, 0.92, 0.92, 1)
-theme_override_colors/icon_hover_color = Color(1, 1, 1, 1)
-theme_override_colors/icon_hover_pressed_color = Color(0.92, 0.92, 0.92, 1)
-theme_override_constants/icon_max_width = 22
 theme_override_colors/font_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_colors/font_focus_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_colors/font_pressed_color = Color(0.92, 0.92, 0.92, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_pressed_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_normal_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_pressed_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_colors/icon_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/icon_hover_pressed_color = Color(0.92, 0.92, 0.92, 1)
+theme_override_constants/icon_max_width = 22
 theme_override_font_sizes/font_size = 20
 theme_override_styles/normal = SubResource("StyleBoxFlat_cancel")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_cancel_pressed")

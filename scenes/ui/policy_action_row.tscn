@@ -1,40 +1,40 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://buhk0xwgw8fxq"]
 
-[ext_resource type="Script" path="res://scripts/policy_action_row.gd" id="1_row"]
-[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
+[ext_resource type="Script" uid="uid://bn8dlqpfxitth" path="res://scripts/policy_action_row.gd" id="1_row"]
+[ext_resource type="Texture2D" uid="uid://8f5gkueg30fr" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
 
-[node name="PolicyActionRow" type="HBoxContainer"]
+[node name="PolicyActionRow" type="HBoxContainer" unique_id=273119045]
 theme_override_constants/separation = 8
 script = ExtResource("1_row")
 
-[node name="KindOption" type="OptionButton" parent="."]
+[node name="KindOption" type="OptionButton" parent="." unique_id=1606511858]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 
-[node name="ActivityOption" type="OptionButton" parent="."]
+[node name="ActivityOption" type="OptionButton" parent="." unique_id=1920360969]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(170, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="ZoneOption" type="OptionButton" parent="."]
+[node name="ZoneOption" type="OptionButton" parent="." unique_id=2129263644]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(190, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="UpButton" type="Button" parent="."]
+[node name="UpButton" type="Button" parent="." unique_id=529597512]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Move this action earlier: actions are tried from the top, and the first that applies is run"
 theme_override_font_sizes/font_size = 18
 text = "Up"
 
-[node name="RemoveButton" type="Button" parent="."]
+[node name="RemoveButton" type="Button" parent="." unique_id=851886490]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(36, 0)
 layout_mode = 2

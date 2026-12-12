@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://cup5jw58nat7d" path="res://scripts/notice_board.gd" id="1_board"]
 [ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="2_font"]
 [ext_resource type="Shader" uid="uid://bjec0jrkn7w85" path="res://shaders/notice_beam.gdshader" id="3_beam"]
+[ext_resource type="Script" path="res://scripts/day_tally_sign.gd" id="4_tally"]
 
 [sub_resource type="StandardMaterial3D" id="Mat_post"]
 albedo_color = Color(0.3, 0.14, 0.1, 1)
@@ -115,16 +116,150 @@ shading_mode = 0
 vertex_color_use_as_albedo = true
 albedo_color = Color(1, 0.88, 0.5, 1)
 billboard_mode = 3
-particles_anim_h_frames = 1
-particles_anim_v_frames = 1
-particles_anim_loop = false
 
 [sub_resource type="QuadMesh" id="Mesh_mote"]
 material = SubResource("Mat_mote")
 size = Vector2(0.14, 0.14)
 
+[sub_resource type="StandardMaterial3D" id="D_stone_mat"]
+albedo_color = Color(0.52, 0.5, 0.47, 1)
+
+[sub_resource type="BoxMesh" id="D_stone"]
+material = SubResource("D_stone_mat")
+size = Vector3(0.5, 0.18, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="D_frame_mat"]
+albedo_color = Color(0.26, 0.12, 0.08, 1)
+
+[sub_resource type="BoxMesh" id="D_frame"]
+material = SubResource("D_frame_mat")
+size = Vector3(2.4, 1.7, 0.1)
+
+[sub_resource type="StandardMaterial3D" id="D_ridge_mat"]
+albedo_color = Color(0.5, 0.38, 0.18, 1)
+
+[sub_resource type="BoxMesh" id="D_ridge"]
+material = SubResource("D_ridge_mat")
+size = Vector3(2.8, 0.09, 0.16)
+
+[sub_resource type="StandardMaterial3D" id="D_iron_mat"]
+albedo_color = Color(0.2, 0.2, 0.22, 1)
+
+[sub_resource type="SphereMesh" id="D_nail"]
+material = SubResource("D_iron_mat")
+radius = 0.04
+height = 0.08
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="D_pin_mat"]
+albedo_color = Color(0.85, 0.15, 0.12, 1)
+
+[sub_resource type="SphereMesh" id="D_pin"]
+material = SubResource("D_pin_mat")
+radius = 0.045
+height = 0.09
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="D_ink_mat"]
+albedo_color = Color(0.2, 0.14, 0.1, 1)
+
+[sub_resource type="BoxMesh" id="D_line_long"]
+material = SubResource("D_ink_mat")
+size = Vector3(0.36, 0.03, 0.004)
+
+[sub_resource type="BoxMesh" id="D_line_short"]
+material = SubResource("D_ink_mat")
+size = Vector3(0.26, 0.03, 0.004)
+
+[sub_resource type="StandardMaterial3D" id="D_header_mat"]
+albedo_color = Color(0.7, 0.2, 0.15, 1)
+
+[sub_resource type="BoxMesh" id="D_header"]
+material = SubResource("D_header_mat")
+size = Vector3(0.36, 0.07, 0.004)
+
+[sub_resource type="BoxMesh" id="Tally_stone"]
+material = SubResource("D_stone_mat")
+size = Vector3(0.42, 0.16, 0.42)
+
+[sub_resource type="BoxMesh" id="Tally_post"]
+material = SubResource("Mat_post")
+size = Vector3(0.16, 2.0, 0.16)
+
+[sub_resource type="BoxShape3D" id="Tally_post_shape"]
+size = Vector3(0.16, 2.0, 0.16)
+
+[sub_resource type="BoxMesh" id="Tally_frame"]
+material = SubResource("D_frame_mat")
+size = Vector3(1.12, 1.04, 0.08)
+
+[sub_resource type="BoxMesh" id="Tally_board"]
+material = SubResource("Mat_board")
+size = Vector3(0.98, 0.9, 0.1)
+
+[sub_resource type="BoxShape3D" id="Tally_board_shape"]
+size = Vector3(0.98, 0.9, 0.1)
+
 [node name="NoticeBoard" type="Node3D" unique_id=1977849041]
 script = ExtResource("1_board")
+
+[node name="StoneLeft" type="MeshInstance3D" parent="."]
+position = Vector3(-1.05, 0.09, 0)
+mesh = SubResource("D_stone")
+
+[node name="StoneRight" type="MeshInstance3D" parent="."]
+position = Vector3(1.05, 0.09, 0)
+mesh = SubResource("D_stone")
+
+[node name="Frame" type="MeshInstance3D" parent="."]
+position = Vector3(0, 1.75, 0)
+mesh = SubResource("D_frame")
+
+[node name="RoofRidge" type="MeshInstance3D" parent="."]
+position = Vector3(0, 2.95, 0)
+mesh = SubResource("D_ridge")
+
+[node name="NailTopLeft" type="MeshInstance3D" parent="."]
+position = Vector3(-1.05, 2.45, 0.065)
+mesh = SubResource("D_nail")
+
+[node name="NailTopRight" type="MeshInstance3D" parent="."]
+position = Vector3(1.05, 2.45, 0.065)
+mesh = SubResource("D_nail")
+
+[node name="NailBottomLeft" type="MeshInstance3D" parent="."]
+position = Vector3(-1.05, 1.05, 0.065)
+mesh = SubResource("D_nail")
+
+[node name="NailBottomRight" type="MeshInstance3D" parent="."]
+position = Vector3(1.05, 1.05, 0.065)
+mesh = SubResource("D_nail")
+
+[node name="PinFrontLeft" type="MeshInstance3D" parent="."]
+position = Vector3(-0.6, 1.88, 0.09)
+mesh = SubResource("D_pin")
+
+[node name="PinFrontMiddle" type="MeshInstance3D" parent="."]
+position = Vector3(0, 1.76, 0.09)
+mesh = SubResource("D_pin")
+
+[node name="PinFrontRight" type="MeshInstance3D" parent="."]
+position = Vector3(0.6, 1.9, 0.09)
+mesh = SubResource("D_pin")
+
+[node name="PinBackLeft" type="MeshInstance3D" parent="."]
+position = Vector3(-0.6, 1.88, -0.09)
+mesh = SubResource("D_pin")
+
+[node name="PinBackMiddle" type="MeshInstance3D" parent="."]
+position = Vector3(0, 1.76, -0.09)
+mesh = SubResource("D_pin")
+
+[node name="PinBackRight" type="MeshInstance3D" parent="."]
+position = Vector3(0.6, 1.9, -0.09)
+mesh = SubResource("D_pin")
 
 [node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1187557063]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
@@ -200,6 +335,42 @@ mesh = SubResource("Mesh_paper")
 transform = Transform3D(0.9993338, 0.036496714, 0, -0.036496714, 0.9993338, 0, 0, 0, 1, 0.603151, 1.62, 0.07)
 mesh = SubResource("Mesh_paper")
 
+[node name="Header" type="MeshInstance3D" parent="FrontNoticeLeft"]
+position = Vector3(0, 0.2, 0.012)
+mesh = SubResource("D_header")
+
+[node name="LineA" type="MeshInstance3D" parent="FrontNoticeLeft"]
+position = Vector3(0, 0.05, 0.012)
+mesh = SubResource("D_line_long")
+
+[node name="LineB" type="MeshInstance3D" parent="FrontNoticeLeft"]
+position = Vector3(-0.05, -0.06, 0.012)
+mesh = SubResource("D_line_short")
+
+[node name="Header" type="MeshInstance3D" parent="FrontNoticeMiddle"]
+position = Vector3(0, 0.2, 0.012)
+mesh = SubResource("D_header")
+
+[node name="LineA" type="MeshInstance3D" parent="FrontNoticeMiddle"]
+position = Vector3(0, 0.05, 0.012)
+mesh = SubResource("D_line_long")
+
+[node name="LineB" type="MeshInstance3D" parent="FrontNoticeMiddle"]
+position = Vector3(0.05, -0.06, 0.012)
+mesh = SubResource("D_line_short")
+
+[node name="Header" type="MeshInstance3D" parent="FrontNoticeRight"]
+position = Vector3(0, 0.2, 0.012)
+mesh = SubResource("D_header")
+
+[node name="LineA" type="MeshInstance3D" parent="FrontNoticeRight"]
+position = Vector3(0, 0.05, 0.012)
+mesh = SubResource("D_line_long")
+
+[node name="LineB" type="MeshInstance3D" parent="FrontNoticeRight"]
+position = Vector3(-0.03, -0.06, 0.012)
+mesh = SubResource("D_line_short")
+
 [node name="BackTitle" type="Label3D" parent="." unique_id=1374096315]
 transform = Transform3D(-0.5, 0, -4.371139e-08, 0, 0.5, 0, 4.371139e-08, 0, -0.5, 0, 2.22, -0.082245454)
 pixel_size = 0.009
@@ -221,6 +392,42 @@ mesh = SubResource("Mesh_paper")
 [node name="BackNoticeRight" type="MeshInstance3D" parent="." unique_id=1614511515]
 transform = Transform3D(-0.9993338, -0.036496714, -8.742278e-08, -0.036496714, 0.9993338, 0, 8.736453e-08, 3.190644e-09, -1, 0.603151, 1.62, -0.08167141)
 mesh = SubResource("Mesh_paper")
+
+[node name="Header" type="MeshInstance3D" parent="BackNoticeLeft"]
+position = Vector3(0, 0.2, 0.012)
+mesh = SubResource("D_header")
+
+[node name="LineA" type="MeshInstance3D" parent="BackNoticeLeft"]
+position = Vector3(0, 0.05, 0.012)
+mesh = SubResource("D_line_long")
+
+[node name="LineB" type="MeshInstance3D" parent="BackNoticeLeft"]
+position = Vector3(-0.05, -0.06, 0.012)
+mesh = SubResource("D_line_short")
+
+[node name="Header" type="MeshInstance3D" parent="BackNoticeMiddle"]
+position = Vector3(0, 0.2, 0.012)
+mesh = SubResource("D_header")
+
+[node name="LineA" type="MeshInstance3D" parent="BackNoticeMiddle"]
+position = Vector3(0, 0.05, 0.012)
+mesh = SubResource("D_line_long")
+
+[node name="LineB" type="MeshInstance3D" parent="BackNoticeMiddle"]
+position = Vector3(0.05, -0.06, 0.012)
+mesh = SubResource("D_line_short")
+
+[node name="Header" type="MeshInstance3D" parent="BackNoticeRight"]
+position = Vector3(0, 0.2, 0.012)
+mesh = SubResource("D_header")
+
+[node name="LineA" type="MeshInstance3D" parent="BackNoticeRight"]
+position = Vector3(0, 0.05, 0.012)
+mesh = SubResource("D_line_long")
+
+[node name="LineB" type="MeshInstance3D" parent="BackNoticeRight"]
+position = Vector3(-0.03, -0.06, 0.012)
+mesh = SubResource("D_line_short")
 
 [node name="Hint" type="Label3D" parent="." unique_id=391543127]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
@@ -283,3 +490,39 @@ light_color = Color(1, 0.78, 0.4, 1)
 light_energy = 0.5
 omni_range = 8.0
 omni_attenuation = 0.0
+
+[node name="DayTallySign" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.15, 0, 0)
+script = ExtResource("4_tally")
+
+[node name="StoneBase" type="MeshInstance3D" parent="DayTallySign"]
+position = Vector3(0, 0.08, 0)
+mesh = SubResource("Tally_stone")
+
+[node name="Post" type="MeshInstance3D" parent="DayTallySign"]
+position = Vector3(0, 1, 0)
+mesh = SubResource("Tally_post")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="DayTallySign/Post"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="DayTallySign/Post/StaticBody3D"]
+shape = SubResource("Tally_post_shape")
+
+[node name="Frame" type="MeshInstance3D" parent="DayTallySign"]
+position = Vector3(0, 1.48, 0)
+mesh = SubResource("Tally_frame")
+
+[node name="Board" type="MeshInstance3D" parent="DayTallySign"]
+position = Vector3(0, 1.48, 0)
+mesh = SubResource("Tally_board")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="DayTallySign/Board"]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="DayTallySign/Board/StaticBody3D"]
+shape = SubResource("Tally_board_shape")
+
+[node name="FrontMarks" type="Node3D" parent="DayTallySign"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
+
+[node name="BackMarks" type="Node3D" parent="DayTallySign"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)

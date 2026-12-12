@@ -249,6 +249,12 @@ func _request_initial_wander() -> void:
 		await get_tree().physics_frame
 		if not is_instance_valid(self):
 			return
+	# Wait one extra physics frame so NavigationObstacle3D carving settles before the first path query.
+	await get_tree().physics_frame
+	if not is_instance_valid(self):
+		return
+	var closest := NavigationServer3D.map_get_closest_point(map_rid, global_position)
+	_near_navmesh = closest.distance_to(global_position) <= NAV_QUERY_TOLERANCE
 	set_new_destination(_wander_target(100.0))
 	_initial_navigation_pending = false
 
@@ -327,6 +333,8 @@ func _physics_process(delta):
 	_update_mood(delta)
 	
 	actual_speed = BASE_SPEED + (100 - data.happiness) * 0.01
+	if PolicyEngine.is_job_leader(self):
+		actual_speed *= 1.2
 	nav_agent.max_speed = actual_speed
 	
 	if collapsed:
@@ -354,7 +362,7 @@ func _physics_process(delta):
 
 	# One navigation query trigger per frame: is_navigation_finished() / is_target_reachable() / get_next_path_position()
 	# all run update_navigation() (the path query) internally, so ask once, and never before the navmesh has synced.
-	var nav_ready := _navigation_ready() and _near_navmesh and not collapsed and not swimming # (swimming: _swim_wanted, no path queries)
+	var nav_ready := _navigation_ready() and _near_navmesh and _has_nav_target and not collapsed and not swimming # (swimming: _swim_wanted, no path queries)
 	var nav_finished: bool = true if not nav_ready else nav_agent.is_navigation_finished()
 	
 	# Wander timer (skipped while actively gathering, building, pushing, eating or resting)
@@ -510,6 +518,8 @@ func _tick_work_updates(delta: float) -> void:
 	_work_elapsed = 0.0
 	if work_delta <= 0.0:
 		return
+	if PolicyEngine.is_job_leader(self):
+		work_delta *= 1.25
 	_update_gathering(work_delta)
 	_update_building(work_delta)
 
@@ -541,7 +551,7 @@ func _old_age_death_chance(age: int) -> float:
 # --- Sleeping in the hut ---
 # They walk to the hut's horizontal centre and lie down there, in plain sight (the huts are built so people fit inside).
 const HUT_ENTER_REACH := 0.7 # flat metres from the hut's centre that count as having arrived inside
-const HUT_EDGE_REACH := 2.6 # a hut has no navmesh of its own, so the closest walkable spot is at its wall: this close to the centre (once the path ends) counts as arrived
+const HUT_EDGE_REACH := 3.2 # a hut has no navmesh of its own, so the closest walkable spot is at its wall: this close to the centre (once the path ends) counts as arrived
 const HUT_NO_HOP_REACH := 3.5 # no unstick-hop while heading to bed this close to the hut: the wall is the destination, not an obstacle
 
 func _arrive_in_shelter() -> void:
@@ -1340,7 +1350,7 @@ const SPAWN_SPEED_CAP := 4.0 # m/s: right after spawning, overlap shoves (stacke
 const SPAWN_GRACE := 2.5 # seconds the tight cap applies for
 var _spawn_grace := SPAWN_GRACE
 const NAV_QUERY_TOLERANCE := 1.5 # metres from the navmesh within which path queries are made: further out the engine's path corridor fails ("most reachable polygons")
-var _near_navmesh := true
+var _near_navmesh := false
 const NAV_BACK_MAX_DISTANCE := 6.0 # a citizen further than this from the navmesh is left alone (see _tick_off_navmesh)
 var _nav_back := Vector3.ZERO
 var _nav_back_ok := false
@@ -1683,6 +1693,8 @@ func _stop_resting(retry_delay: float) -> void:
 	is_heading_to_rest = false
 	_rest_shelter_id = ""
 	_rest_retry_timer = retry_delay
+	if not is_dead and not is_in_hut and nav_agent != null:
+		nav_agent.avoidance_enabled = true
 
 # Walks to the chosen shelter, then rests there until morning. Energy only recharges while is_resting (see Carrier._tick_vitals).
 func _update_resting(delta: float) -> void:
@@ -1722,6 +1734,8 @@ func _update_resting(delta: float) -> void:
 	var shelter_pos: Vector3 = builder.get_structure_position(_rest_shelter_id)
 	# Arrived: at the hut's centre, or as close as the navmesh lets them get (a walled-in hut)
 	var shelter_dist := Builder.flat_distance(global_position, shelter_pos)
+	if shelter_dist <= 4.5 and nav_agent != null:
+		nav_agent.avoidance_enabled = false
 	if shelter_dist <= HUT_ENTER_REACH \
 			or (shelter_dist <= HUT_EDGE_REACH and _navigation_ready() and nav_agent.is_navigation_finished()) \
 			or (_navigation_ready() and nav_agent.is_navigation_finished() and _rest_elapsed > 2.0):
@@ -2270,6 +2284,7 @@ func _on_death() -> void:
 	if selector != null and selector.has_method("on_citizen_gone"):
 		selector.on_citizen_gone(self)
 	if builder != null and data != null:
+		PolicyEngine.clear_citizen_job(self)
 		builder.release_citizen(data.id)
 		if builder.citizens.is_empty():
 			Globals.trigger_game_over("Everyone in your settlement has died")
@@ -2392,6 +2407,8 @@ func _collapse() -> void:
 
 # Called by PolicyEngine when the citizen is employed at a workplace.
 func set_job(title: String, task: int, workplace_id: String) -> void:
+	if data != null and data.job != "" and data.job != title and PolicyEngine.leader_of(data.job) == data.id:
+		PolicyEngine.job_leaders.erase(data.job)
 	data.job = title
 	data.job_task = task
 	data.workplace_id = workplace_id
@@ -2404,6 +2421,8 @@ func set_job(title: String, task: int, workplace_id: String) -> void:
 
 # Called by Builder when the citizen loses their job (workplace demolished, reassigned, ...).
 func clear_job() -> void:
+	if data != null and data.job != "" and PolicyEngine.leader_of(data.job) == data.id:
+		PolicyEngine.job_leaders.erase(data.job)
 	data.job = ""
 	data.job_task = Structure.JobTask.NONE
 	data.workplace_id = ""
@@ -2430,9 +2449,9 @@ func _update_job(delta: float) -> void:
 		Structure.JobTask.FORAGE:
 			_start_fruit_run(_forage_target_id)
 		Structure.JobTask.BUILD:
-			var site_id: String = builder.get_nearest_construction_site(global_position)
-			if site_id != NO_ID:
-				PolicyEngine.execute(Action.new_assign_build_task(), self, site_id)
+			var site_id: String = builder.get_nearest_construction_site(global_position, self)
+			if site_id != NO_ID and builder.assign_builder_to_site(data.id, site_id):
+				_start_building(site_id)
 
 # --- Reproduction -----------------------------------------------------------
 

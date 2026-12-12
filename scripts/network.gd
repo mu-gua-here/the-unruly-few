@@ -14,8 +14,20 @@ const MIN_NAME_LENGTH := 2
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot before showing the game anyway
 const MAX_LOBBY_PLAYERS := 4
+const LOBBY_LIST_TIMEOUT := 8.0 # seconds to wait for the public lobby list before falling back to the single shared lobby
+const MAX_LOBBY_ATTEMPTS := 4 # list -> join rounds (lobbies can fill up between listing and joining) before opening a new one
+const LOBBY_CREATE_COOLDOWN_RETRY := 2.0
+const MAX_LOBBY_CREATE_RETRIES := 4
+const LOBBY_ID_CHARS := "abcdefghjkmnpqrstuvwxyz23456789"
+## Public lobby tag holding the names of the players inside (new-line separated); the lobby page (lobby_browser.gd) lists them
+const PLAYERS_TAG := "players"
+## Public lobby tag holding the world's display name ("Ray's Tribe"); the lobby id stays as the short join code
+const TITLE_TAG := "title"
+const MAX_WORLD_TITLE_LENGTH := 24
 const QUIT_SAVE_TIMEOUT := 6.0 # seconds the window close waits for the cloud save before quitting anyway
 
+## Prefix of every lobby this game uses. Lobbies are named "<prefix>-<id>"; each holds MAX_LOBBY_PLAYERS players and is its own
+## world. Joining picks the fullest lobby that still has room, and opens a fresh one when they are all full.
 @export var lobby_name := "TheUnrulyFew"
 @export var retry_seconds := 5.0
 ## If the very first connection attempt fails, play on your own copy of the world instead of sitting idle.
@@ -25,6 +37,8 @@ const QUIT_SAVE_TIMEOUT := 6.0 # seconds the window close waits for the cloud sa
 ## Parent of all avatars. The GD-Sync Spawner NodeInstantiator targets here.
 @export var net_players: Node3D
 @export var status_label: Label
+@export var code_label: Label
+@export var players_label: Label
 ## Cover shown while connecting, joining the lobby and receiving the world (scenes/ui/loading_screen.tscn)
 @export var loading_screen: LoadingScreen
 
@@ -50,8 +64,21 @@ var _snapshot_received := false
 var _snapshot_left := -1.0
 var _snapshot_retry_left := -1.0
 var _exiting := false
+var _stopping_multiplayer := false
 var _cloud_applied := false
 var _quit_saved := false
+var _current_lobby := "" # the lobby this client is joining or has joined
+var _awaiting_lobby_list := false
+var _lobby_list_left := -1.0
+var _lobby_attempts := 0
+var _lobby_create_retries := 0
+var _lobby_create_retry_left := -1.0
+var _pending_lobby_target := ""
+var _legacy_lobby := false # the lobby list never arrived: use the single shared lobby (`lobby_name` itself) as before
+var _chosen_lobby := false # the player picked this lobby (or asked for a new one) on the main menu's lobby page
+var _published_players := "" # host only: the player list last written to the lobby's public tags
+var _title_raw := "" # the world title tag as last read, and its cleaned form (see _world_title)
+var _title_clean := ""
 
 @onready var spawner: NodeInstantiator = $Spawner
 @onready var citizen_spawner: NodeInstantiator = $CitizenSpawner
@@ -68,6 +95,7 @@ func _ready() -> void:
 	GDSync.disconnected.connect(_on_server_disconnected)
 	GDSync.lobby_joined.connect(_on_lobby_joined)
 	GDSync.lobby_join_failed.connect(_on_lobby_join_failed)
+	GDSync.lobbies_received.connect(_on_lobbies_received)
 	GDSync.lobby_created.connect(_on_lobby_created)
 	GDSync.lobby_creation_failed.connect(_on_lobby_creation_failed)
 	GDSync.client_joined.connect(_on_peer_connected)
@@ -95,6 +123,20 @@ func _process(delta: float) -> void:
 			_print_gdsync_log()
 			_fail()
 			return
+	if _lobby_create_retry_left >= 0.0:
+		_lobby_create_retry_left -= delta
+		if _lobby_create_retry_left < 0.0:
+			var target := _pending_lobby_target
+			_pending_lobby_target = ""
+			if not _ignoring_gdsync() and GDSync.is_active():
+				_create_lobby(target)
+	if _awaiting_lobby_list:
+		_lobby_list_left -= delta
+		if _lobby_list_left < 0.0:
+			push_warning("Network: the public lobby list did not arrive, joining the shared lobby '%s'" % lobby_name)
+			_awaiting_lobby_list = false
+			_legacy_lobby = true
+			_join_lobby(lobby_name)
 	if _connected:
 		if _awaiting_snapshot:
 			_snapshot_left -= delta
@@ -107,8 +149,10 @@ func _process(delta: float) -> void:
 				_finish_loading()
 		else:
 			var count := net_players.get_child_count()
-			var role := "Host" if GDSync.is_host() else "Online"
-			_set_status("%s: %d player%s" % [role, count, "" if count == 1 else "s"])
+			var code := _lobby_label()
+			var code_text := "" if code.is_empty() else "Code %s" % code.to_upper()
+			var players_text := "%d player%s" % [count, "" if count == 1 else "s"]
+			_set_network_boxes(_world_title(), code_text, players_text)
 	elif _retry_left >= 0.0:
 		_retry_left -= delta
 		if _retry_left < 0.0:
@@ -123,11 +167,7 @@ func _exit_tree() -> void:
 	var data_controller = GDSync._data_controller
 	if data_controller != null and data_controller.pre_quit_callable.get_object() == self:
 		data_controller.pre_quit_callable = Callable()
-	if CloudAccount.is_logged_in() and not _quit_saved:
-		_quit_saved = true
-		CloudAccount.save_player_data() # the snapshot is taken synchronously; the request finishes in the autoload
-	if GDSync.is_active():
-		GDSync.stop_multiplayer()
+	_stop_multiplayer_safely()
 	if Globals.network == self:
 		Globals.network = null
 
@@ -165,7 +205,10 @@ func _ignoring_gdsync() -> bool:
 # The game is paused behind it so nothing happens (or gets typed into the world) meanwhile.
 func _ask_for_name() -> void:
 	name_edit.max_length = MAX_NAME_LENGTH
-	name_edit.text = load_saved_name()
+	if CloudAccount.is_logged_in():
+		name_edit.text = CloudAccount.username if not CloudAccount.username.is_empty() else load_saved_name()
+	else:
+		name_edit.text = Globals.get_guest_name()
 	player_color = _load_saved_color()
 	name_error.text = ""
 	name_confirm.pressed.connect(_on_name_confirmed)
@@ -219,12 +262,13 @@ func _on_name_confirmed(_text: String = "") -> void:
 	if clean.length() < MIN_NAME_LENGTH:
 		name_error.text = "Please enter at least %d characters." % MIN_NAME_LENGTH
 		return
-	var problem := NameFilter.rejection_reason(clean)
+	var problem := "" if Globals.came_from_menu else NameFilter.rejection_reason(clean) # the menu already vetted the name
 	if not problem.is_empty():
 		name_error.text = problem
 		return
 	player_name = clean
-	_save_name(clean)
+	if CloudAccount.is_logged_in():
+		_save_name(clean)
 	if Globals.player != null and Globals.player.has_method("set_body_color"):
 		Globals.player.set_body_color(player_color) # you wear your colour too
 	var own_plate = Globals.player.get("nameplate") if Globals.player != null else null
@@ -261,6 +305,16 @@ func _play_intro() -> void:
 
 
 static func sanitize_name(text: String) -> String:
+	return _clean_text(text, MAX_NAME_LENGTH)
+
+
+## A world's display name: same cleaning as a player name but a little longer, and empty when it fails the name filter
+static func sanitize_title(text: String) -> String:
+	var clean := _clean_text(text, MAX_WORLD_TITLE_LENGTH)
+	return clean if NameFilter.is_acceptable(clean) else ""
+
+
+static func _clean_text(text: String, max_length: int) -> String:
 	var out := ""
 	for ch in text.strip_edges():
 		var code := ch.unicode_at(0)
@@ -269,7 +323,7 @@ static func sanitize_name(text: String) -> String:
 				or (code >= 0x2060 and code <= 0x206F) or code == 0xFEFF or (code >= 0x0300 and code <= 0x036F)
 		if code >= 32 and code != 127 and not invisible:
 			out += ch
-	return out.substr(0, MAX_NAME_LENGTH).strip_edges()
+	return out.substr(0, max_length).strip_edges()
 
 
 static func load_saved_name() -> String:
@@ -283,12 +337,13 @@ static func load_saved_name() -> String:
 # Random hue (that is what tells players apart), kept bright enough to read against the ground. Stored with the
 # name, so the same player keeps the same colour from visit to visit.
 func _load_saved_color() -> Color:
-	var cloud_color = CloudAccount.saved_color_or_null()
-	if cloud_color is Color:
-		return cloud_color
-	var cfg := ConfigFile.new()
-	if cfg.load(PROFILE_PATH) == OK and cfg.has_section_key("player", "color"):
-		return Color.html(str(cfg.get_value("player", "color")))
+	if CloudAccount.is_logged_in():
+		var cloud_color = CloudAccount.saved_color_or_null()
+		if cloud_color is Color:
+			return cloud_color
+		var cfg := ConfigFile.new()
+		if cfg.load(PROFILE_PATH) == OK and cfg.has_section_key("player", "color"):
+			return Color.html(str(cfg.get_value("player", "color")))
 	return Color.from_hsv(randf(), randf_range(0.6, 0.9), randf_range(0.8, 1.0))
 
 
@@ -334,6 +389,28 @@ func _broadcast_roster() -> void:
 	names[GDSync.get_client_id()] = player_name
 	colors[GDSync.get_client_id()] = player_color
 	GDSync.call_func(apply_roster, names, colors)
+	_publish_lobby_players()
+
+
+## Host: writes the names of everyone in the lobby to its public tags, so the lobby page can list them. Skipped when unchanged.
+func _publish_lobby_players() -> void:
+	if _standalone or _exiting or not GDSync.is_active() or not GDSync.is_host():
+		return
+	var own_id := GDSync.get_client_id()
+	var list: Array[String] = []
+	if not player_name.is_empty():
+		list.append(player_name)
+	for client_id in GDSync.lobby_get_all_clients():
+		if client_id == own_id:
+			continue
+		var other := String(_names.get(client_id, "")) # empty until that player has registered
+		if not other.is_empty():
+			list.append(other)
+	var joined := "\n".join(list)
+	if joined == _published_players:
+		return
+	_published_players = joined
+	GDSync.lobby_set_tag(PLAYERS_TAG, joined)
 
 
 func apply_roster(names: Dictionary, colors: Dictionary) -> void:
@@ -367,6 +444,14 @@ func roster_color(peer_id: int):
 func _connect() -> void:
 	_retry_left = -1.0
 	_connect_left = connect_timeout
+	_awaiting_lobby_list = false
+	_lobby_attempts = 0
+	_lobby_create_retries = 0
+	_lobby_create_retry_left = -1.0
+	_pending_lobby_target = ""
+	_legacy_lobby = false
+	_chosen_lobby = false
+	_current_lobby = ""
 	_awaiting_snapshot = false
 	_snapshot_received = false
 	if GDSync.is_active():
@@ -388,14 +473,24 @@ func _fail() -> void:
 		return
 	_connected = false
 	_connect_left = -1.0
+	_awaiting_lobby_list = false
 	if offline_fallback and not _ever_connected:
 		_go_standalone()
 		return
-	if GDSync.is_active():
-		GDSync.stop_multiplayer()
+	_stop_multiplayer_safely()
 	for avatar in net_players.get_children():
 		avatar.queue_free()
 	_retry_left = retry_seconds
+
+
+func _stop_multiplayer_safely() -> void:
+	if not GDSync.is_active():
+		return
+	if CloudAccount.is_busy():
+		return
+	_stopping_multiplayer = true
+	GDSync.stop_multiplayer()
+	_stopping_multiplayer = false
 
 
 # No server to talk to: become our own server. The Builder and the citizens run here, and nothing waits for requests
@@ -405,8 +500,9 @@ func _go_standalone() -> void:
 		return
 	_standalone = true
 	_retry_left = -1.0
-	if GDSync.is_active():
-		GDSync.stop_multiplayer()
+	_lobby_create_retry_left = -1.0
+	_pending_lobby_target = ""
+	_stop_multiplayer_safely()
 	for avatar in net_players.get_children():
 		avatar.queue_free()
 	Globals.hosting_world = true
@@ -426,10 +522,26 @@ func _go_standalone() -> void:
 
 
 func _set_status(text: String) -> void:
-	if text != _last_status:
-		_last_status = text
-		if status_label != null:
-			status_label.text = text
+	_set_network_boxes(text)
+
+
+func _set_network_boxes(world_text: String, code_text := "", players_text := "") -> void:
+	var key := "%s|%s|%s" % [world_text, code_text, players_text]
+	if key == _last_status:
+		return
+	_last_status = key
+	if status_label != null:
+		status_label.text = world_text
+	if code_label != null:
+		code_label.text = code_text
+		var code_panel := code_label.get_parent() as CanvasItem
+		if code_panel != null:
+			code_panel.visible = not code_text.is_empty()
+	if players_label != null:
+		players_label.text = players_text
+		var players_panel := players_label.get_parent() as CanvasItem
+		if players_panel != null:
+			players_panel.visible = not players_text.is_empty()
 
 
 # --- Avatars & replicated nodes (only the host creates/removes them; NodeInstantiator replicates to everyone) ---
@@ -479,22 +591,160 @@ func _remove_avatar(peer_id: int) -> void:
 func _on_gdsync_connected() -> void:
 	if _ignoring_gdsync():
 		return
-	print("Network: GD-Sync connected (client_id=%d), joining lobby '%s'..." % [GDSync.get_client_id(), lobby_name])
+	print("Network: GD-Sync connected (client_id=%d), looking for a lobby..." % GDSync.get_client_id())
+	if Globals.came_from_menu and not Globals.menu_lobby.is_empty():
+		_chosen_lobby = true
+		_join_lobby(Globals.menu_lobby) # picked on the lobby page
+		return
+	if Globals.came_from_menu and Globals.menu_create_lobby:
+		_chosen_lobby = true
+		_create_lobby() # "Create New World" on the lobby page
+		return
+	_find_lobby()
+
+
+# Asks GD-Sync for the public lobbies; _on_lobbies_received picks one to join (or opens a new one)
+func _find_lobby() -> void:
+	if _ignoring_gdsync():
+		return
+	_lobby_attempts += 1
+	_set_status("Looking for a world ...")
+	_loading_stage("Looking for a world ...", 0.6)
+	_awaiting_lobby_list = true
+	_lobby_list_left = LOBBY_LIST_TIMEOUT
+	GDSync.get_public_lobbies()
+
+
+func _on_lobbies_received(lobbies: Array) -> void:
+	if _ignoring_gdsync() or not _awaiting_lobby_list:
+		return # also fires for lobby lists asked for by something else
+	_awaiting_lobby_list = false
+	# Fullest lobby that still has room: keeps players together instead of spreading them thin across empty worlds
+	var best := ""
+	var best_count := -1
+	for entry in lobbies:
+		if not entry is Dictionary:
+			continue
+		var entry_name := str(_lobby_field(entry, ["Name", "name"], ""))
+		if entry_name != lobby_name and not entry_name.begins_with(lobby_name + "-"):
+			continue
+		if bool(_lobby_field(entry, ["HasPassword", "has_password"], false)):
+			continue
+		var count := int(_lobby_field(entry, ["PlayerCount", "player_count"], 0))
+		if count >= MAX_LOBBY_PLAYERS:
+			continue
+		if count > best_count:
+			best = entry_name
+			best_count = count
+	if best.is_empty():
+		_create_lobby()
+	else:
+		_join_lobby(best)
+
+
+static func _lobby_field(entry: Dictionary, keys: Array, fallback: Variant) -> Variant:
+	for key in keys:
+		if entry.has(key):
+			return entry[key]
+	return fallback
+
+
+func _join_lobby(target: String) -> void:
+	_current_lobby = target
+	print("Network: joining lobby '%s' ..." % target)
 	_set_status("Joining lobby ...")
 	_loading_stage("Joining the world ...", 0.65)
-	GDSync.lobby_join(lobby_name)
+	GDSync.lobby_join(target)
+
+
+# Opens a new world for up to MAX_LOBBY_PLAYERS players. It is joined once GD-Sync confirms it exists.
+func _create_lobby(target := "") -> void:
+	if target.is_empty():
+		target = "%s-%s" % [lobby_name, _random_lobby_id()]
+	_current_lobby = target
+	print("Network: opening new lobby '%s' (max %d players)..." % [target, MAX_LOBBY_PLAYERS])
+	_set_status("Creating a new world ...")
+	_loading_stage("Creating a new world ...", 0.65)
+	GDSync.lobby_create(target, "", true, MAX_LOBBY_PLAYERS, {PLAYERS_TAG: player_name, TITLE_TAG: _new_world_title()})
+
+
+static func _random_lobby_id() -> String:
+	var id := ""
+	for i in 4:
+		id += LOBBY_ID_CHARS[randi() % LOBBY_ID_CHARS.length()]
+	return id
+
+
+# The name typed on the lobby page, else "<player>'s Tribe"
+func _new_world_title() -> String:
+	var typed := sanitize_title(Globals.menu_world_title)
+	if not typed.is_empty():
+		return typed
+	var own := sanitize_title("%s's Tribe" % player_name)
+	return own if not own.is_empty() else "New Tribe"
+
+
+# What this world is called: the host's title tag (joiners read it too), or a plain fallback. Called every frame by the status
+# line, so the cleaned title is only recomputed when the raw tag changes.
+func _world_title() -> String:
+	var raw := str(GDSync.lobby_get_tag(TITLE_TAG, ""))
+	if raw != _title_raw:
+		_title_raw = raw
+		_title_clean = sanitize_title(raw)
+	if not _title_clean.is_empty():
+		return _title_clean
+	return "Main World" if _current_lobby == lobby_name else "Tribal World"
+
+
+# Join code for the status line and the lobby page ("abcd" for "TheUnrulyFew-abcd"; empty for the old single shared lobby)
+func _lobby_label() -> String:
+	if _current_lobby == lobby_name:
+		return "" # the old single shared lobby has no code
+	var label := _current_lobby
+	if label.begins_with(lobby_name + "-"):
+		label = label.substr(lobby_name.length() + 1)
+	return label
 
 
 func _on_lobby_join_failed(_name: String, _error: int) -> void:
 	if _ignoring_gdsync():
 		return
-	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_IS_FULL:
-		push_warning("Network: lobby '%s' is full (max %d players)" % [_name, MAX_LOBBY_PLAYERS])
-		leave_to_menu("Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
+	var full: bool = _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_IS_FULL
+	var missing: bool = _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_DOES_NOT_EXIST
+	var duplicate_name: bool = _error == ENUMS.LOBBY_JOIN_ERROR.DUPLICATE_USERNAME
+	var closed: bool = _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_IS_CLOSED
+	var bad_password: bool = _error == ENUMS.LOBBY_JOIN_ERROR.INCORRECT_PASSWORD
+	if _chosen_lobby and (full or missing or duplicate_name or closed or bad_password):
+		# The world picked on the lobby page filled up or closed in the meantime: back to the menu to pick again
+		var msg := "That world is no longer open."
+		if full:
+			msg = "That world is full."
+		elif bad_password:
+			msg = "Incorrect password."
+		elif duplicate_name:
+			msg = "Username already taken in that world."
+		leave_to_menu(msg)
 		return
-	if _error == ENUMS.LOBBY_JOIN_ERROR.LOBBY_DOES_NOT_EXIST:
-		print("Network: lobby_join('%s') failed (does not exist), creating lobby (max %d)..." % [_name, MAX_LOBBY_PLAYERS])
-		GDSync.lobby_create(lobby_name, "", true, MAX_LOBBY_PLAYERS)
+	if _legacy_lobby:
+		# The single shared lobby, as before the lobby list was used
+		if full:
+			push_warning("Network: lobby '%s' is full (max %d players)" % [_name, MAX_LOBBY_PLAYERS])
+			leave_to_menu("Lobby is full (max %d players)." % MAX_LOBBY_PLAYERS)
+			return
+		if closed:
+			leave_to_menu("That world is no longer open.")
+			return
+		if missing:
+			_create_lobby(lobby_name)
+			return
+	elif full or missing or duplicate_name or closed:
+		# Somebody else took the last place (or the lobby just emptied) between listing and joining: look again, and
+		# after a few rounds simply open a new world
+		print("Network: lobby '%s' join failed (error=%d), looking again..." % [_name, _error])
+		if _lobby_attempts < MAX_LOBBY_ATTEMPTS:
+			_find_lobby.call_deferred()
+		else:
+			_create_lobby.call_deferred()
 		return
 	push_warning("Network: lobby_join('%s') failed (error=%d)" % [_name, _error])
 	_fail.call_deferred()
@@ -504,11 +754,22 @@ func _on_lobby_created(_name: String) -> void:
 	if _ignoring_gdsync():
 		return
 	print("Network: lobby '%s' created, joining..." % _name)
-	GDSync.lobby_join(lobby_name)
+	_join_lobby(_current_lobby if not _current_lobby.is_empty() else _name)
 
 
 func _on_lobby_creation_failed(_name: String, _error: int) -> void:
 	if _ignoring_gdsync():
+		return
+	if _error == ENUMS.LOBBY_CREATION_ERROR.ON_COOLDOWN and _lobby_create_retries < MAX_LOBBY_CREATE_RETRIES:
+		_lobby_create_retries += 1
+		_pending_lobby_target = _name
+		_lobby_create_retry_left = LOBBY_CREATE_COOLDOWN_RETRY
+		_set_status("Waiting to create world ...")
+		_loading_stage("Waiting to create world ...", 0.65)
+		return
+	if _error == ENUMS.LOBBY_CREATION_ERROR.LOBBY_ALREADY_EXISTS and not _chosen_lobby and _lobby_create_retries < MAX_LOBBY_CREATE_RETRIES:
+		_lobby_create_retries += 1
+		_create_lobby.call_deferred()
 		return
 	push_warning("Network: GD-Sync lobby_creation_failed('%s', error=%d)" % [_name, _error])
 	_fail.call_deferred()
@@ -517,9 +778,13 @@ func _on_lobby_creation_failed(_name: String, _error: int) -> void:
 func _on_lobby_joined(_name: String) -> void:
 	if _ignoring_gdsync():
 		return
+	_lobby_create_retries = 0
+	_lobby_create_retry_left = -1.0
+	_pending_lobby_target = ""
 	_connected = true
 	_ever_connected = true
 	_connect_left = -1.0
+	_published_players = ""
 	var is_host: bool = GDSync.is_host()
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
@@ -529,6 +794,7 @@ func _on_lobby_joined(_name: String) -> void:
 		var builder := Globals.builder as Builder
 		if builder != null and builder.citizens.is_empty():
 			builder.spawn_citizens(builder.starting_citizens)
+		_publish_lobby_players()
 		_finish_loading()
 	else:
 		GDSync.call_func_on(GDSync.get_host(), register_player, player_name, player_color)
@@ -560,6 +826,8 @@ func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 		if builder != null and not _snapshot_received and builder.citizens.is_empty():
 			builder.spawn_citizens(builder.starting_citizens)
 		_finish_loading() # nobody is going to send us a snapshot
+		_published_players = ""
+		_publish_lobby_players() # the lobby's player list is ours to keep up to date now
 	elif _awaiting_snapshot and new_host_id >= 0:
 		GDSync.call_func_on(new_host_id, register_player, player_name, player_color)
 		if Globals.world_sync != null:
@@ -579,9 +847,12 @@ func _on_peer_connected(peer_id: int) -> void:
 func _on_peer_disconnected(peer_id: int) -> void:
 	if GDSync.is_host():
 		_remove_avatar(peer_id)
+		_publish_lobby_players()
 
 
 func _on_connection_failed(_error: int = 0) -> void:
+	if _ignoring_gdsync():
+		return
 	var reason := "unknown"
 	match _error:
 		ENUMS.CONNECTION_FAILED.INVALID_PUBLIC_KEY:
@@ -596,6 +867,8 @@ func _on_connection_failed(_error: int = 0) -> void:
 
 
 func _on_server_disconnected() -> void:
+	if _ignoring_gdsync() or _stopping_multiplayer:
+		return
 	push_warning("Network: GD-Sync disconnected from server")
 	_fail.call_deferred()
 

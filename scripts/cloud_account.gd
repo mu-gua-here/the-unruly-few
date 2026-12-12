@@ -15,12 +15,14 @@ signal profile_loaded(profile: Dictionary)
 const PROFILE_DOC_PATH := "player/profile"
 const SESSION_VALID_SECONDS := 86400.0 * 7.0 # 7 days
 const SAVE_VERSION := 1
+const CONNECT_TIMEOUT := 20.0 # seconds to wait for GD-Sync to connect
 
 var username := ""
 var email := ""
 var cached_profile: Dictionary = {}
 var _busy := false
 var _session_checked := false
+var _starting := false # start_multiplayer() was called and the connection is still being made
 
 
 func is_logged_in() -> bool:
@@ -44,6 +46,7 @@ func try_restore_session() -> bool:
 	_busy = true
 	if not await _ensure_gdsync_connected():
 		_busy = false
+		_session_checked = false # no connection yet: the next visit to the menu may try again (the saved session is kept)
 		return false
 	var code: int = await GDSync.account_login_from_session(SESSION_VALID_SECONDS)
 	_busy = false
@@ -299,17 +302,29 @@ func _is_https_ready() -> bool:
 func _ensure_gdsync_connected() -> bool:
 	if _is_https_ready():
 		return true
-	if not GDSync.is_active():
+	# GDSync.is_active() is only true once the connection is up, NOT while it is still being made. So "not active" right after
+	# start_multiplayer() means "connecting", never "failed": the failure signal is what says it did not work.
+	var state := {"failed": false}
+	var on_failed := func(_error: int = 0) -> void: state["failed"] = true
+	GDSync.connection_failed.connect(on_failed)
+	if not GDSync.is_active() and not _starting:
+		_starting = true
 		GDSync.start_multiplayer()
 	var elapsed := 0.0
-	while elapsed < 15.0 and is_inside_tree():
+	while elapsed < CONNECT_TIMEOUT and is_inside_tree() and not state["failed"]:
 		if _is_https_ready():
-			return true
-		if not GDSync.is_active():
-			return false
+			break
 		await get_tree().create_timer(0.05).timeout
 		elapsed += 0.05
+	if GDSync.connection_failed.is_connected(on_failed):
+		GDSync.connection_failed.disconnect(on_failed)
+	_starting = false
 	return _is_https_ready()
+
+
+## Starts GD-Sync if needed and waits until it is connected (also used by the lobby page). False if it could not connect.
+func ensure_connected() -> bool:
+	return await _ensure_gdsync_connected()
 
 
 func _read_account_username() -> String:

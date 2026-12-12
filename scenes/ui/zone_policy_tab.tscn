@@ -1,67 +1,67 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b754m814j33nl"]
 
-[ext_resource type="Script" path="res://scripts/zone_policy_tab.gd" id="1_tab"]
-[ext_resource type="Texture2D" path="res://sprites/pick_tiles_icon.svg" id="2_pick_icon"]
-[ext_resource type="PackedScene" path="res://scenes/ui/policy_group_row.tscn" id="3_group"]
-[ext_resource type="PackedScene" path="res://scenes/ui/zone_clause_row.tscn" id="4_clause"]
-[ext_resource type="Texture2D" path="res://sprites/zone_add_icon.svg" id="5_add_icon"]
-[ext_resource type="Texture2D" path="res://sprites/zone_erase_icon.svg" id="6_erase_icon"]
-[ext_resource type="Texture2D" path="res://sprites/zone_confirm_icon.svg" id="7_confirm_icon"]
+[ext_resource type="Script" uid="uid://x3gbt0qcvxbo" path="res://scripts/zone_policy_tab.gd" id="1_tab"]
+[ext_resource type="Texture2D" uid="uid://crsm46cjys0xr" path="res://sprites/pick_tiles_icon.svg" id="2_pick_icon"]
+[ext_resource type="PackedScene" uid="uid://1dxe810a3pd6" path="res://scenes/ui/policy_group_row.tscn" id="3_group"]
+[ext_resource type="PackedScene" uid="uid://qt354fp17lp6" path="res://scenes/ui/zone_clause_row.tscn" id="4_clause"]
+[ext_resource type="Texture2D" uid="uid://53ryvde5iv1x" path="res://sprites/zone_add_icon.svg" id="5_add_icon"]
+[ext_resource type="Texture2D" uid="uid://yi8xd0pgulxx" path="res://sprites/zone_erase_icon.svg" id="6_erase_icon"]
+[ext_resource type="Texture2D" uid="uid://bive20rw27a2v" path="res://sprites/zone_confirm_icon.svg" id="7_confirm_icon"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
 bg_color = Color(0.91, 0.69, 0.294, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
-content_margin_left = 18.0
-content_margin_top = 8.0
-content_margin_right = 18.0
-content_margin_bottom = 8.0
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick_hover"]
-bg_color = Color(0.96, 0.78, 0.42, 1)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-content_margin_left = 18.0
-content_margin_top = 8.0
-content_margin_right = 18.0
-content_margin_bottom = 8.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick_pressed"]
+content_margin_left = 18.0
+content_margin_top = 8.0
+content_margin_right = 18.0
+content_margin_bottom = 8.0
 bg_color = Color(0.8, 0.58, 0.22, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_pick_hover"]
 content_margin_left = 18.0
 content_margin_top = 8.0
 content_margin_right = 18.0
 content_margin_bottom = 8.0
+bg_color = Color(0.96, 0.78, 0.42, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
-[node name="ZonePolicyTab" type="HBoxContainer"]
+[node name="ZonePolicyTab" type="HBoxContainer" unique_id=1077998160]
 theme_override_constants/separation = 14
 script = ExtResource("1_tab")
 group_row_scene = ExtResource("3_group")
 clause_row_scene = ExtResource("4_clause")
 
-[node name="Left" type="VBoxContainer" parent="."]
+[node name="Left" type="VBoxContainer" parent="." unique_id=1790638023]
 custom_minimum_size = Vector2(260, 0)
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="ZoneList" type="ItemList" parent="Left"]
+[node name="ZoneList" type="ItemList" parent="Left" unique_id=1927187557]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_font_sizes/font_size = 20
 
-[node name="ListButtons" type="HBoxContainer" parent="Left"]
+[node name="ListButtons" type="HBoxContainer" parent="Left" unique_id=866570133]
 layout_mode = 2
 
-[node name="NewButton" type="Button" parent="Left/ListButtons"]
+[node name="NewButton" type="Button" parent="Left/ListButtons" unique_id=1640278408]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -71,7 +71,7 @@ text = "New zone"
 icon = ExtResource("5_add_icon")
 expand_icon = true
 
-[node name="DeleteButton" type="Button" parent="Left/ListButtons"]
+[node name="DeleteButton" type="Button" parent="Left/ListButtons" unique_id=1962166347]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
@@ -81,80 +81,80 @@ text = "Delete"
 icon = ExtResource("6_erase_icon")
 expand_icon = true
 
-[node name="RightScroll" type="ScrollContainer" parent="."]
+[node name="RightScroll" type="ScrollContainer" parent="." unique_id=217494187]
 layout_mode = 2
 size_flags_horizontal = 3
 horizontal_scroll_mode = 0
 
-[node name="Form" type="VBoxContainer" parent="RightScroll"]
+[node name="Form" type="VBoxContainer" parent="RightScroll" unique_id=203015198]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="NameEdit" type="LineEdit" parent="RightScroll/Form"]
+[node name="NameEdit" type="LineEdit" parent="RightScroll/Form" unique_id=1119244791]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
 placeholder_text = "Zone name"
 
-[node name="ColorRow" type="HBoxContainer" parent="RightScroll/Form"]
+[node name="ColorRow" type="HBoxContainer" parent="RightScroll/Form" unique_id=116518194]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="ColorLabel" type="Label" parent="RightScroll/Form/ColorRow"]
+[node name="ColorLabel" type="Label" parent="RightScroll/Form/ColorRow" unique_id=2067392010]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Outline colour"
 
-[node name="ColorButton" type="ColorPickerButton" parent="RightScroll/Form/ColorRow"]
+[node name="ColorButton" type="ColorPickerButton" parent="RightScroll/Form/ColorRow" unique_id=1796600630]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 40)
 layout_mode = 2
 edit_alpha = false
 
-[node name="DefaultNote" type="Label" parent="RightScroll/Form"]
+[node name="DefaultNote" type="Label" parent="RightScroll/Form" unique_id=178904796]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_font_sizes/font_size = 16
 text = "A starting zone: its colour and tiles can change, but it can't be renamed or deleted."
 
-[node name="TilesHeader" type="Label" parent="RightScroll/Form"]
+[node name="TilesHeader" type="Label" parent="RightScroll/Form" unique_id=432984554]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "TILES"
 
-[node name="TileCount" type="Label" parent="RightScroll/Form"]
+[node name="TileCount" type="Label" parent="RightScroll/Form" unique_id=158397662]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="TileButtons" type="HBoxContainer" parent="RightScroll/Form"]
+[node name="TileButtons" type="HBoxContainer" parent="RightScroll/Form" unique_id=835655367]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="PickButton" type="Button" parent="RightScroll/Form/TileButtons"]
+[node name="PickButton" type="Button" parent="RightScroll/Form/TileButtons" unique_id=1676678973]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 tooltip_text = "Closes this window: click or drag tiles in the world to add them. Erase and Done are on the bar at the bottom."
 theme_override_colors/font_color = Color(0.1, 0.09, 0.07, 1)
+theme_override_colors/font_focus_color = Color(0.1, 0.09, 0.07, 1)
 theme_override_colors/font_pressed_color = Color(0.1, 0.09, 0.07, 1)
 theme_override_colors/font_hover_color = Color(0.1, 0.09, 0.07, 1)
-theme_override_colors/font_focus_color = Color(0.1, 0.09, 0.07, 1)
 theme_override_colors/font_hover_pressed_color = Color(0.1, 0.09, 0.07, 1)
 theme_override_constants/icon_max_width = 26
 theme_override_font_sizes/font_size = 22
 theme_override_styles/normal = SubResource("StyleBoxFlat_pick")
-theme_override_styles/hover = SubResource("StyleBoxFlat_pick_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_pick_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_pick_hover")
 text = "Pick tiles in the world"
 icon = ExtResource("2_pick_icon")
 expand_icon = true
 
-[node name="ClearButton" type="Button" parent="RightScroll/Form/TileButtons"]
+[node name="ClearButton" type="Button" parent="RightScroll/Form/TileButtons" unique_id=1683814094]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/icon_max_width = 20
@@ -163,25 +163,25 @@ text = "Clear all tiles"
 icon = ExtResource("6_erase_icon")
 expand_icon = true
 
-[node name="HSeparator" type="HSeparator" parent="RightScroll/Form"]
+[node name="HSeparator" type="HSeparator" parent="RightScroll/Form" unique_id=1320365754]
 layout_mode = 2
 
-[node name="ConditionHeader" type="Label" parent="RightScroll/Form"]
+[node name="ConditionHeader" type="Label" parent="RightScroll/Form" unique_id=1238160532]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "OR CHOOSE TILES BY CONDITION"
 
-[node name="ConditionHolder" type="VBoxContainer" parent="RightScroll/Form"]
+[node name="ConditionHolder" type="VBoxContainer" parent="RightScroll/Form" unique_id=1966629377]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="ConditionButtons" type="HBoxContainer" parent="RightScroll/Form"]
+[node name="ConditionButtons" type="HBoxContainer" parent="RightScroll/Form" unique_id=1843583753]
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="ApplyButton" type="Button" parent="RightScroll/Form/ConditionButtons"]
+[node name="ApplyButton" type="Button" parent="RightScroll/Form/ConditionButtons" unique_id=937632436]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Checks every tile once now. By default only empty tiles are added; tick Override existing? to replace this zone's tiles and overwrite other zones."
@@ -191,14 +191,14 @@ text = "Apply to the map"
 icon = ExtResource("7_confirm_icon")
 expand_icon = true
 
-[node name="OverrideExistingCheck" type="CheckBox" parent="RightScroll/Form/ConditionButtons"]
+[node name="OverrideExistingCheck" type="CheckBox" parent="RightScroll/Form/ConditionButtons" unique_id=1191756813]
 unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "When off, only empty (unzoned) tiles are added. When on, replaces this zone's current tiles and overwrites other zones on matching tiles."
 theme_override_font_sizes/font_size = 18
 text = "Override existing?"
 
-[node name="ApplyNote" type="Label" parent="RightScroll/Form"]
+[node name="ApplyNote" type="Label" parent="RightScroll/Form" unique_id=1666173743]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 18

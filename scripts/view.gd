@@ -94,10 +94,11 @@ var _pinch_last_dist := 0.0
 var _third_person_zoom := 6.0
 var _intro_origin := Transform3D.IDENTITY
 var _has_intro_origin := false
+var _intro_started := false # play_intro runs once per View; network.gd can call it from several load-finished paths
 
-@onready var spring_arm := $SpringArm3D as SpringArm3D
-@onready var copy_target := $SpringArm3D/CopyMe as Marker3D
-@onready var camera := $Camera as Camera3D
+@onready var spring_arm: SpringArm3D = $SpringArm3D
+@onready var copy_target: Marker3D = $SpringArm3D/CopyMe
+@onready var camera: Camera3D = $Camera
 
 
 func _ready() -> void:
@@ -331,6 +332,9 @@ func is_open() -> bool:
 
 
 func play_intro() -> void:
+	if _intro_started:
+		return
+	_intro_started = true
 	if not _can_play_intro():
 		intro_blend = 1.0
 		return

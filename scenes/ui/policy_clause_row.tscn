@@ -1,13 +1,13 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bnyr86dtajgki"]
 
-[ext_resource type="Script" path="res://scripts/policy_clause_row.gd" id="1_row"]
-[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
+[ext_resource type="Script" uid="uid://dvp8jucvkcvjn" path="res://scripts/policy_clause_row.gd" id="1_row"]
+[ext_resource type="Texture2D" uid="uid://8f5gkueg30fr" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
 
-[node name="PolicyClauseRow" type="HBoxContainer"]
+[node name="PolicyClauseRow" type="HBoxContainer" unique_id=459571944]
 theme_override_constants/separation = 8
 script = ExtResource("1_row")
 
-[node name="NotToggle" type="Button" parent="."]
+[node name="NotToggle" type="Button" parent="." unique_id=499878758]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
@@ -16,31 +16,31 @@ theme_override_font_sizes/font_size = 18
 toggle_mode = true
 text = "YES"
 
-[node name="FieldOption" type="OptionButton" parent="."]
+[node name="FieldOption" type="OptionButton" parent="." unique_id=117861282]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(210, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="OpOption" type="OptionButton" parent="."]
+[node name="OpOption" type="OptionButton" parent="." unique_id=106601194]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="ValueSpin" type="SpinBox" parent="."]
+[node name="ValueSpin" type="SpinBox" parent="." unique_id=1434689180]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(110, 0)
 layout_mode = 2
 
-[node name="ValueChoice" type="OptionButton" parent="."]
+[node name="ValueChoice" type="OptionButton" parent="." unique_id=2087762974]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="ValueText" type="LineEdit" parent="."]
+[node name="ValueText" type="LineEdit" parent="." unique_id=830855269]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(130, 0)
@@ -48,7 +48,7 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 20
 placeholder_text = "(none)"
 
-[node name="RemoveButton" type="Button" parent="."]
+[node name="RemoveButton" type="Button" parent="." unique_id=1105202317]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(36, 0)
 layout_mode = 2

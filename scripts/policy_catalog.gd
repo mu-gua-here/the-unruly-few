@@ -14,6 +14,20 @@ enum ValueType { NUMBER, BOOL, CHOICE, TEXT }
 const TIER_PHYSICAL := "physical"
 const TIER_SITUATION := "situation"
 const TIER_SOCIAL := "social"
+const TIER_JOBS := "jobs"
+
+const JOB_ROLES := [
+	{"id": "Forager", "label": "Forager", "leader": "Foraging Leader", "task": Structure.JobTask.FORAGE},
+	{"id": "Woodcutter", "label": "Woodcutter", "leader": "Woodcutting Leader", "task": Structure.JobTask.GATHER},
+	{"id": "Builder", "label": "Builder", "leader": "Builder Leader", "task": Structure.JobTask.BUILD},
+	{"id": "Hauler", "label": "Hauler", "leader": "Hauling Leader", "task": Structure.JobTask.HAUL},
+]
+
+static func job_task_for(job_id: String) -> int:
+	for role in JOB_ROLES:
+		if role["id"] == job_id:
+			return int(role["task"])
+	return Structure.JobTask.NONE
 
 ## What Citizen.task_name() can return
 const TASKS := ["idle", "gathering", "building", "pushing", "hauling", "eating", "resting", "walking", "wandering"]

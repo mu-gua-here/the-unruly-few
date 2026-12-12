@@ -16,94 +16,6 @@ unique_name_in_owner = true
 process_mode = 3
 layer = 10
 
-[node name="TutorialLayer" type="CanvasLayer" parent="."]
-unique_name_in_owner = true
-visible = false
-layer = 12
-
-[node name="Dim" type="ColorRect" parent="TutorialLayer"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-color = Color(0, 0, 0, 0.72)
-
-[node name="Center" type="CenterContainer" parent="TutorialLayer"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-
-[node name="Panel" type="PanelContainer" parent="TutorialLayer/Center"]
-custom_minimum_size = Vector2(640, 0)
-layout_mode = 2
-theme = ExtResource("2_f6eus")
-
-[node name="Margin" type="MarginContainer" parent="TutorialLayer/Center/Panel"]
-layout_mode = 2
-theme_override_constants/margin_left = 28
-theme_override_constants/margin_top = 24
-theme_override_constants/margin_right = 28
-theme_override_constants/margin_bottom = 24
-
-[node name="Content" type="VBoxContainer" parent="TutorialLayer/Center/Panel/Margin"]
-layout_mode = 2
-theme_override_constants/separation = 12
-
-[node name="TutorialStep" type="Label" parent="TutorialLayer/Center/Panel/Margin/Content"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "FIELD GUIDE  /  1 OF 4"
-horizontal_alignment = 1
-
-[node name="TutorialTitle" type="Label" parent="TutorialLayer/Center/Panel/Margin/Content"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_font_sizes/font_size = 34
-text = "Your first day"
-horizontal_alignment = 1
-
-[node name="TutorialText" type="RichTextLabel" parent="TutorialLayer/Center/Panel/Margin/Content"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 150)
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_font_sizes/normal_font_size = 23
-theme_override_font_sizes/bold_font_size = 23
-bbcode_enabled = true
-fit_content = true
-scroll_active = false
-
-[node name="Buttons" type="HBoxContainer" parent="TutorialLayer/Center/Panel/Margin/Content"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="TutorialBack" type="Button" parent="TutorialLayer/Center/Panel/Margin/Content/Buttons"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 21
-text = "Back"
-
-[node name="TutorialSkip" type="Button" parent="TutorialLayer/Center/Panel/Margin/Content/Buttons"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 21
-text = "Skip guide"
-
-[node name="TutorialNext" type="Button" parent="TutorialLayer/Center/Panel/Margin/Content/Buttons"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 21
-text = "Next"
-
 [node name="Dim" type="ColorRect" parent="MenuLayer" unique_id=1102046548]
 unique_name_in_owner = true
 anchors_preset = 15
@@ -178,51 +90,51 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "Quit to menu"
 
-[node name="SlotsPage" type="VBoxContainer" parent="MenuLayer/Center/Panel/Margin"]
+[node name="SlotsPage" type="VBoxContainer" parent="MenuLayer/Center/Panel/Margin" unique_id=741758456]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(460, 0)
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="SlotsTitle" type="Label" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="SlotsTitle" type="Label" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=1386026260]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 32
 text = "Save game"
 horizontal_alignment = 1
 
-[node name="Slot1" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="Slot1" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=572544445]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Slot 1"
 
-[node name="Slot2" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="Slot2" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=1470076972]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Slot 2"
 
-[node name="Slot3" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="Slot3" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=1695763127]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Slot 3"
 
-[node name="Slot4" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="Slot4" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=1403295685]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Slot 4"
 
-[node name="Slot5" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="Slot5" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=1497156804]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Slot 5"
 
-[node name="SlotsBack" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage"]
+[node name="SlotsBack" type="Button" parent="MenuLayer/Center/Panel/Margin/SlotsPage" unique_id=169980445]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
@@ -585,3 +497,91 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "Back"
+
+[node name="TutorialLayer" type="CanvasLayer" parent="." unique_id=1435323615]
+unique_name_in_owner = true
+layer = 12
+visible = false
+
+[node name="Dim" type="ColorRect" parent="TutorialLayer" unique_id=1333847146]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 0.72)
+
+[node name="Center" type="CenterContainer" parent="TutorialLayer" unique_id=442912845]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Panel" type="PanelContainer" parent="TutorialLayer/Center" unique_id=457062111]
+custom_minimum_size = Vector2(640, 0)
+layout_mode = 2
+theme = ExtResource("2_f6eus")
+
+[node name="Margin" type="MarginContainer" parent="TutorialLayer/Center/Panel" unique_id=1665784441]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
+
+[node name="Content" type="VBoxContainer" parent="TutorialLayer/Center/Panel/Margin" unique_id=561071182]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TutorialStep" type="Label" parent="TutorialLayer/Center/Panel/Margin/Content" unique_id=963125475]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "FIELD GUIDE  /  1 OF 4"
+horizontal_alignment = 1
+
+[node name="TutorialTitle" type="Label" parent="TutorialLayer/Center/Panel/Margin/Content" unique_id=763849229]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 34
+text = "Your first day"
+horizontal_alignment = 1
+
+[node name="TutorialText" type="RichTextLabel" parent="TutorialLayer/Center/Panel/Margin/Content" unique_id=501403592]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 150)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/normal_font_size = 23
+theme_override_font_sizes/bold_font_size = 23
+bbcode_enabled = true
+fit_content = true
+scroll_active = false
+
+[node name="Buttons" type="HBoxContainer" parent="TutorialLayer/Center/Panel/Margin/Content" unique_id=2044775348]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="TutorialBack" type="Button" parent="TutorialLayer/Center/Panel/Margin/Content/Buttons" unique_id=822285906]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 21
+text = "Back"
+
+[node name="TutorialSkip" type="Button" parent="TutorialLayer/Center/Panel/Margin/Content/Buttons" unique_id=469412111]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 21
+text = "Skip guide"
+
+[node name="TutorialNext" type="Button" parent="TutorialLayer/Center/Panel/Margin/Content/Buttons" unique_id=1562664926]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 21
+text = "Next"

@@ -38,13 +38,13 @@ All actions below can be rebound in **Pause Menu → Settings → Keybinds**.
 | `F` (hold) | Eat carried fruit |
 | `J` | Attack citizens or other players |
 | `H` (hold) | Bury a fallen citizen |
-| `U` (hold) | Sleep anywhere (under 80% energy) |
+| `U` (hold) | Sleep anywhere (at night, or under 80% energy during the day) |
 | `E` | Sleep / wake at a shelter |
-| `B` | Open / close Build Menu |
-| `N` | Quick build mode |
+| `R` | Open / close Build Menu |
+| `B` | Quick build mode |
 | `Y` | Toggle zone painting |
-| `X` | Demolish mode |
-| `R` | Rotate building |
+| `X` | Demolish mode (in build mode) |
+| `N` | Rotate building |
 | `0`–`9` | Select hotbar / inventory slot |
 | `,` / `.` | Previous / next hotbar page |
 | `Tab` | Open Policy Editor |

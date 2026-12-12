@@ -3,6 +3,61 @@
 [ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="1_font"]
 [ext_resource type="Script" uid="uid://bsrrqb1wxh16c" path="res://scripts/stockpile_sign.gd" id="2_sign"]
 
+[sub_resource type="StandardMaterial3D" id="D_stone_mat"]
+albedo_color = Color(0.52, 0.5, 0.47, 1)
+
+[sub_resource type="BoxMesh" id="D_stone"]
+material = SubResource("D_stone_mat")
+size = Vector3(0.55, 0.18, 0.55)
+
+[sub_resource type="StandardMaterial3D" id="D_cap_mat"]
+albedo_color = Color(0.9, 0.75, 0.3, 1)
+
+[sub_resource type="SphereMesh" id="D_cap"]
+material = SubResource("D_cap_mat")
+radius = 0.14
+height = 0.28
+radial_segments = 12
+rings = 6
+
+[sub_resource type="StandardMaterial3D" id="D_seam_mat"]
+albedo_color = Color(0.62, 0.45, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="D_seam"]
+material = SubResource("D_seam_mat")
+size = Vector3(2.4, 0.03, 0.145)
+
+[sub_resource type="StandardMaterial3D" id="D_iron_mat"]
+albedo_color = Color(0.2, 0.2, 0.22, 1)
+
+[sub_resource type="SphereMesh" id="D_nail"]
+material = SubResource("D_iron_mat")
+radius = 0.04
+height = 0.08
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="D_plate_mat"]
+albedo_color = Color(0.4, 0.26, 0.12, 1)
+
+[sub_resource type="BoxMesh" id="D_plate"]
+material = SubResource("D_plate_mat")
+size = Vector3(1.5, 0.6, 0.01)
+
+[sub_resource type="StandardMaterial3D" id="D_bale_mat"]
+albedo_color = Color(0.88, 0.72, 0.3, 1)
+
+[sub_resource type="BoxMesh" id="D_bale"]
+material = SubResource("D_bale_mat")
+size = Vector3(0.75, 0.42, 0.45)
+
+[sub_resource type="StandardMaterial3D" id="D_twine_mat"]
+albedo_color = Color(0.4, 0.26, 0.12, 1)
+
+[sub_resource type="BoxMesh" id="D_twine"]
+material = SubResource("D_twine_mat")
+size = Vector3(0.05, 0.435, 0.465)
+
 [sub_resource type="StandardMaterial3D" id="Mat_post"]
 albedo_color = Color(0.52, 0.34, 0.18, 1)
 
@@ -37,10 +92,69 @@ size = Vector3(2.7, 0.14, 0.24)
 [sub_resource type="BoxShape3D" id="Shape_trim"]
 size = Vector3(2.7, 0.14, 0.24)
 
-[node name="HayStockpileSign" type="Node3D" unique_id=829172330 node_paths=PackedStringArray("front_count", "back_count")]
+[node name="HayStockpileSign" type="Node3D" unique_id=829172330 node_paths=PackedStringArray("front_count")]
 script = ExtResource("2_sign")
 front_count = NodePath("FrontCount")
-back_count = NodePath("BackCount")
+
+[node name="StoneLeft" type="MeshInstance3D" parent="." unique_id=522915986]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 0.09, 0)
+mesh = SubResource("D_stone")
+
+[node name="StoneRight" type="MeshInstance3D" parent="." unique_id=1642858367]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.09, 0)
+mesh = SubResource("D_stone")
+
+[node name="CapLeft" type="MeshInstance3D" parent="." unique_id=1719158313]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 2.95, 0)
+mesh = SubResource("D_cap")
+
+[node name="CapRight" type="MeshInstance3D" parent="." unique_id=2108668528]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 2.95, 0)
+mesh = SubResource("D_cap")
+
+[node name="SeamUpper" type="MeshInstance3D" parent="." unique_id=1390767864]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.21, 0)
+mesh = SubResource("D_seam")
+
+[node name="SeamLower" type="MeshInstance3D" parent="." unique_id=1424276208]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.79, 0)
+mesh = SubResource("D_seam")
+
+[node name="NailTopLeft" type="MeshInstance3D" parent="." unique_id=293616524]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.1, 2.57, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="NailTopRight" type="MeshInstance3D" parent="." unique_id=1466240398]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.1, 2.57, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="NailBottomLeft" type="MeshInstance3D" parent="." unique_id=2013737766]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.1, 1.43, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="NailBottomRight" type="MeshInstance3D" parent="." unique_id=91728912]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.1, 1.43, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="CountPlate" type="MeshInstance3D" parent="." unique_id=484964859]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.718, 0.0725)
+mesh = SubResource("D_plate")
+
+[node name="FrontIcon" type="Sprite3D" parent="." unique_id=1375999096]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.718, 0.082)
+pixel_size = 0.0018
+
+[node name="HayBale" type="MeshInstance3D" parent="." unique_id=1659081754]
+transform = Transform3D(0.9689124, 0, 0.24740396, 0, 1, 0, -0.24740396, 0, 0.9689124, 1.75, 0.21, 0.5)
+mesh = SubResource("D_bale")
+
+[node name="TwineA" type="MeshInstance3D" parent="HayBale" unique_id=43400038]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.2, 0, 0)
+mesh = SubResource("D_twine")
+
+[node name="TwineB" type="MeshInstance3D" parent="HayBale" unique_id=205097475]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, 0, 0)
+mesh = SubResource("D_twine")
 
 [node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1894948574]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
@@ -86,7 +200,7 @@ mesh = SubResource("Mesh_trim")
 shape = SubResource("Shape_trim")
 
 [node name="FrontTitle" type="Label3D" parent="." unique_id=1887641983]
-transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 2.2, 0.08)
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 2.317953, 0.08)
 pixel_size = 0.009
 modulate = Color(0.98, 0.92, 0.7, 1)
 outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
@@ -96,29 +210,11 @@ font_size = 72
 outline_size = 14
 
 [node name="FrontCount" type="Label3D" parent="." unique_id=1745176178]
-transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 1.6, 0.08)
+transform = Transform3D(0.7, 0, 0, 0, 0.7, 0, 0, 0, 0.7, -0.1, 1.7179531, 0.08)
 pixel_size = 0.007
 modulate = Color(0.98, 0.92, 0.7, 1)
 outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
-text = "Hay: 0"
+text = "0"
 font = ExtResource("1_font")
 font_size = 64
-
-[node name="BackTitle" type="Label3D" parent="." unique_id=1456659268]
-transform = Transform3D(-0.5, 0, 7.54979e-08, 0, 0.5, 0, -7.54979e-08, 0, -0.5, 0, 2.2, -0.08)
-pixel_size = 0.009
-modulate = Color(0.98, 0.92, 0.7, 1)
-outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
-text = "HAY"
-font = ExtResource("1_font")
-font_size = 72
-outline_size = 14
-
-[node name="BackCount" type="Label3D" parent="." unique_id=1289042848]
-transform = Transform3D(-0.5, 0, 7.54979e-08, 0, 0.5, 0, -7.54979e-08, 0, -0.5, 0, 1.6, -0.08)
-pixel_size = 0.007
-modulate = Color(0.98, 0.92, 0.7, 1)
-outline_modulate = Color(0.49020272, 0.21001133, 0.13712886, 1)
-text = "Hay: 0"
-font = ExtResource("1_font")
-font_size = 64
+horizontal_alignment = 0

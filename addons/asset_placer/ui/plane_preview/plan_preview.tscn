@@ -14,6 +14,6 @@ visible = false
 script = ExtResource("1_ldq3v")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=159099418]
-transform = Transform3D(0, 0, -1, 0, 1, 0, -1, 0, 0, 0, 2.4, 0)
+transform = Transform3D(0, 0, -1, 0, 1, 0, -1, 0, 0, 0, 0, 0)
 mesh = SubResource("PlaneMesh_h6n2v")
 surface_material_override/0 = ExtResource("2_ldq3v")

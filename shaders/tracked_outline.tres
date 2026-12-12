@@ -1,6 +1,6 @@
-[gd_resource type="ShaderMaterial" format=3]
+[gd_resource type="ShaderMaterial" format=3 uid="uid://8em8ticcpyvp"]
 
-[ext_resource type="Shader" path="res://shaders/tracked_outline.gdshader" id="1_tracked"]
+[ext_resource type="Shader" uid="uid://dh7ko2bkrhakc" path="res://shaders/tracked_outline.gdshader" id="1_tracked"]
 
 [resource]
 render_priority = 127

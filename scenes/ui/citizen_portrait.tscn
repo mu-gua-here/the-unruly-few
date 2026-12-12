@@ -1,0 +1,70 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/citizen_portrait.gd" id="1_portrait"]
+
+[sub_resource type="StyleBoxFlat" id="Style_frame"]
+resource_local_to_scene = true
+content_margin_left = 4.0
+content_margin_top = 4.0
+content_margin_right = 4.0
+content_margin_bottom = 4.0
+bg_color = Color(0.22, 0.28, 0.36, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.95, 0.92, 0.85, 0.7)
+corner_radius_top_left = 28
+corner_radius_top_right = 28
+corner_radius_bottom_right = 28
+corner_radius_bottom_left = 28
+
+[sub_resource type="StandardMaterial3D" id="Mat_body"]
+resource_local_to_scene = true
+albedo_color = Color(0.1, 1, 0.52, 1)
+backlight_enabled = true
+backlight = Color(0.6, 0.6, 0.6, 1)
+
+[sub_resource type="CapsuleMesh" id="Mesh_body"]
+
+[sub_resource type="Environment" id="Env_portrait"]
+ambient_light_source = 2
+ambient_light_color = Color(0.72, 0.74, 0.82, 1)
+ambient_light_energy = 0.8
+
+[node name="CitizenPortrait" type="PanelContainer" node_paths=PackedStringArray("body")]
+clip_children = 2
+custom_minimum_size = Vector2(96, 96)
+size_flags_horizontal = 4
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("Style_frame")
+script = ExtResource("1_portrait")
+body = NodePath("Container/Viewport/Body")
+
+[node name="Container" type="SubViewportContainer" parent="."]
+layout_mode = 2
+mouse_filter = 2
+stretch = true
+
+[node name="Viewport" type="SubViewport" parent="Container"]
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+size = Vector2i(88, 88)
+render_target_update_mode = 4
+
+[node name="Environment" type="WorldEnvironment" parent="Container/Viewport"]
+environment = SubResource("Env_portrait")
+
+[node name="Camera3D" type="Camera3D" parent="Container/Viewport"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 2.6)
+current = true
+fov = 38.0
+
+[node name="Light" type="DirectionalLight3D" parent="Container/Viewport"]
+rotation = Vector3(-0.61, 0.44, 0)
+
+[node name="Body" type="MeshInstance3D" parent="Container/Viewport"]
+material_override = SubResource("Mat_body")
+mesh = SubResource("Mesh_body")

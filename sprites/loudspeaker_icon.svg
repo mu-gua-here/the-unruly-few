@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- sound waves -->
+  <g fill="none" stroke="#2b1a0e" stroke-width="22" stroke-linecap="round">
+    <path d="M178 96 Q206 128 178 160"/>
+    <path d="M204 66 Q256 128 204 190"/>
+  </g>
+  <g fill="none" stroke="#ffd96a" stroke-width="12" stroke-linecap="round">
+    <path d="M178 96 Q206 128 178 160"/>
+    <path d="M204 66 Q256 128 204 190"/>
+  </g>
+  <!-- handle -->
+  <path d="M60 138 L86 138 L78 200 Q76 212 64 212 L58 212 Q46 212 48 200 Z" fill="#6b3d1c" stroke="#2b1a0e" stroke-width="8" stroke-linejoin="round"/>
+  <!-- horn -->
+  <path d="M30 96 L96 90 L168 38 L168 218 L96 166 L30 160 Z" fill="#f4e9c8" stroke="#2b1a0e" stroke-width="9" stroke-linejoin="round"/>
+  <!-- bell rim -->
+  <path d="M168 38 L168 218" stroke="#2b1a0e" stroke-width="16" stroke-linecap="round"/>
+  <!-- back cap -->
+  <rect x="14" y="92" width="26" height="72" rx="10" fill="#c8452e" stroke="#2b1a0e" stroke-width="8"/>
+  <!-- shading stripe on the horn -->
+  <path d="M100 100 L156 62 L156 90 L104 118 Z" fill="#fffaf0" opacity="0.7"/>
+  <path d="M100 156 L156 194 L156 170 L104 142 Z" fill="#d9c79a" opacity="0.9"/>
+</svg>

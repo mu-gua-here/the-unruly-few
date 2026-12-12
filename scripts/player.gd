@@ -107,7 +107,7 @@ func _physics_process(delta: float) -> void:
 				grab_hint.modulate.a = clampf(_sleep_msg_timer / SLEEP_MSG_FADE, 0.0, 1.0)
 	if is_resting:
 		var sk := _sleep_key_name()
-		_set_grab_hint("You passed out from exhaustion..." if collapsed else ("Sleeping... [E] or [%s] to get up" % sk if sleeping_in_shelter else "Sleeping... [%s] to get up (or you wake when rested, or when something hurts you)" % sk)) # (a sleeping player is not carrying anything the hint could be about)
+		_set_grab_hint("You passed out from exhaustion..." if collapsed else ("Sleeping... [E] or [%s] to get up" % sk if sleeping_in_shelter else "Sleeping... [%s] to get up (or you wake when something hurts you)" % sk)) # (a sleeping player is not carrying anything the hint could be about)
 	
 	if not Globals.dev_mode:
 		_apply_gravity(delta) # see carrier.gd -- gradual sink in water, normal gravity on land
@@ -195,7 +195,7 @@ func _physics_process(delta: float) -> void:
 	# out in the open (Carrier.sleeping_in_shelter). The screen goes black while asleep (SleepOverlay) and time runs faster (TimeControl).
 	if is_resting and not collapsed:
 		_sleep_health = maxf(_sleep_health, health) # healing in your sleep raises the bar
-		if health < _sleep_health - SLEEP_WAKE_DAMAGE or in_fluid or (energy >= max_energy and not Globals.dev_mode): # (dev mode sleeps until you press the key, whatever its energy)
+		if health < _sleep_health - SLEEP_WAKE_DAMAGE or in_fluid:
 			is_resting = false
 	if is_resting:
 		sleeping_in_shelter = builder != null and builder.is_near_shelter(global_position)
@@ -384,7 +384,7 @@ func _tick_dead(delta: float) -> void:
 	move_and_slide()
 	_push_colliding_bodies()
 
-# Unlike citizens (who leave a body, see Citizen._on_death), an online player respawns. Offline, dying is game over.
+# Both offline and online run the death animation and show the death screen; online players respawn instead of restarting.
 func _on_death() -> void:
 	if not is_node_ready():
 		velocity = Vector3.ZERO
@@ -393,20 +393,27 @@ func _on_death() -> void:
 		energy = max_energy
 		is_dead = false
 		return
-	if Globals.is_offline():
-		_stop_work()
-		is_resting = false
-		collapsed = false
-		_set_hover_outline(null)
-		_set_grab_hint("")
+	_stop_work()
+	is_resting = false
+	collapsed = false
+	_set_hover_outline(null)
+	_set_grab_hint("")
+	if Globals.online_client:
+		if Globals.world_sync != null:
+			for prop_name in _held_prop_names:
+				Globals.world_sync.req_prop_grab(String(prop_name), false)
+		_held_prop_names.clear()
+	else:
 		for prop in _held_props:
 			if is_instance_valid(prop):
 				(prop as ResourceProp).release(Vector3(velocity.x, 0.0, velocity.z))
 		_held_props.clear()
-		_death_anim_t = 0.0
-		Globals.trigger_game_over("You died")
-		return
+	_death_anim_t = 0.0
+	Globals.trigger_game_over("You died")
+
+func respawn() -> void:
 	global_position = _resolve_spawn_point()
+	rotation.x = 0.0
 	velocity = Vector3.ZERO
 	health = max_health
 	hunger = max_hunger
@@ -1026,7 +1033,8 @@ func _sleep_block_reason() -> String:
 	# (standing on a slope or a log can flicker is_on_floor(), so a nearly still body counts as standing)
 	if not is_on_floor() and absf(velocity.y) > 0.5:
 		return "You can't sleep in mid-air"
-	if energy >= max_energy * SLEEP_MAX_ENERGY_RATIO:
+	var at_night: bool = builder != null and builder.is_night()
+	if not at_night and energy >= max_energy * SLEEP_MAX_ENERGY_RATIO:
 		return "You're not tired enough to sleep (energy must be under 80%)"
 	if hunger <= 0.0:
 		return "You're starving: eat something first" # starving hurts, which would wake you at once
@@ -1103,7 +1111,7 @@ func _try_start_work(screen_pos: Vector2) -> void:
 	if hit.id == NO_ID:
 		return
 	
-	# In delete mode (B for build mode, then Command+B) clicking a built structure (or a site) takes it apart. It takes
+	# In delete mode (B for build mode, then X) clicking a built structure (or a site) takes it apart. It takes
 	# labour: see _update_demolishing and Builder.add_demolish_progress. Clicking anything else in delete mode does nothing.
 	if builder.delete_mode:
 		if builder.can_demolish(hit.id):

@@ -1,7 +1,7 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bxxd8r0ay46xy"]
 
-[ext_resource type="Script" path="res://scripts/gatherable.gd" id="1_gatherable"]
-[ext_resource type="Script" path="res://scripts/structure.gd" id="2_structure"]
+[ext_resource type="Script" uid="uid://c5pwfameg2urf" path="res://scripts/gatherable.gd" id="1_gatherable"]
+[ext_resource type="Script" uid="uid://b4i7dfy6u3e8w" path="res://scripts/structure.gd" id="2_structure"]
 
 [sub_resource type="Resource" id="Structure_hay"]
 script = ExtResource("2_structure")
@@ -15,15 +15,6 @@ food_chance = 0.0
 
 [sub_resource type="StandardMaterial3D" id="Mat_straw"]
 albedo_color = Color(0.86, 0.7, 0.32, 1)
-roughness = 1.0
-
-[sub_resource type="StandardMaterial3D" id="Mat_straw_light"]
-albedo_color = Color(0.95, 0.82, 0.45, 1)
-roughness = 1.0
-
-[sub_resource type="StandardMaterial3D" id="Mat_twine"]
-albedo_color = Color(0.42, 0.27, 0.13, 1)
-roughness = 1.0
 
 [sub_resource type="CylinderMesh" id="Mesh_base"]
 material = SubResource("Mat_straw")
@@ -33,6 +24,9 @@ height = 0.9
 radial_segments = 8
 rings = 1
 
+[sub_resource type="StandardMaterial3D" id="Mat_straw_light"]
+albedo_color = Color(0.95, 0.82, 0.45, 1)
+
 [sub_resource type="CylinderMesh" id="Mesh_top"]
 material = SubResource("Mat_straw_light")
 top_radius = 0.0
@@ -40,6 +34,9 @@ bottom_radius = 0.55
 height = 0.8
 radial_segments = 8
 rings = 1
+
+[sub_resource type="StandardMaterial3D" id="Mat_twine"]
+albedo_color = Color(0.42, 0.27, 0.13, 1)
 
 [sub_resource type="CylinderMesh" id="Mesh_band"]
 material = SubResource("Mat_twine")
@@ -57,47 +54,47 @@ size = Vector3(0.08, 0.5, 0.08)
 height = 1.5
 radius = 0.7
 
-[node name="HayPatch" type="Node3D" node_paths=PackedStringArray("progress_anchor")]
+[node name="HayPatch" type="Node3D" unique_id=1230094311 node_paths=PackedStringArray("progress_anchor")]
 script = ExtResource("1_gatherable")
 structure = SubResource("Structure_hay")
 progress_anchor = NodePath("ProgressAnchor")
 fallback_bar_height = 1.5
 
-[node name="Hay" type="MeshInstance3D" parent="."]
+[node name="Hay" type="MeshInstance3D" parent="." unique_id=1922520824]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0)
 mesh = SubResource("Mesh_base")
 
-[node name="Top" type="MeshInstance3D" parent="Hay"]
+[node name="Top" type="MeshInstance3D" parent="Hay" unique_id=1747799185]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
 mesh = SubResource("Mesh_top")
 
-[node name="Band" type="MeshInstance3D" parent="Hay"]
+[node name="Band" type="MeshInstance3D" parent="Hay" unique_id=815713440]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
 mesh = SubResource("Mesh_band")
 
-[node name="TuftA" type="MeshInstance3D" parent="Hay"]
+[node name="TuftA" type="MeshInstance3D" parent="Hay" unique_id=353919946]
 transform = Transform3D(0.94, 0.34, 0, -0.34, 0.94, 0, 0, 0, 1, 0.62, 0.5, 0.1)
 mesh = SubResource("Mesh_tuft")
 
-[node name="TuftB" type="MeshInstance3D" parent="Hay"]
+[node name="TuftB" type="MeshInstance3D" parent="Hay" unique_id=379307851]
 transform = Transform3D(0.94, -0.34, 0, 0.34, 0.94, 0, 0, 0, 1, -0.6, 0.2, -0.2)
 mesh = SubResource("Mesh_tuft")
 
-[node name="Trunk" type="StaticBody3D" parent="."]
+[node name="Trunk" type="StaticBody3D" parent="." unique_id=1742199005]
 collision_layer = 2
 collision_mask = 7
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Trunk"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Trunk" unique_id=21981000]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
 shape = SubResource("Hay_collision")
 
-[node name="PickBody" type="StaticBody3D" parent="."]
+[node name="PickBody" type="StaticBody3D" parent="." unique_id=728830477]
 collision_layer = 16
 collision_mask = 0
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="PickBody"]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PickBody" unique_id=407291141]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
 shape = SubResource("Hay_collision")
 
-[node name="ProgressAnchor" type="Marker3D" parent="."]
-position = Vector3(0, 1.8, 0)
+[node name="ProgressAnchor" type="Marker3D" parent="." unique_id=715661017]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)

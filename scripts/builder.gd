@@ -197,7 +197,7 @@ var plane: Plane # Used for raycasting mouse
 var build_mode: bool = false  # true = interact mode (cursor out: building, or deleting when delete_mode is on)
 var delete_mode: bool = false # only while build_mode: clicking a building takes it apart (see Player._try_start_work)
 
-const DELETE_MODE_HINT := "DEMOLISH MODE - click and hold a building to take it apart\n[X] or [N] back to building"
+const DELETE_MODE_HINT := "DEMOLISH MODE - click and hold a building to take it apart\n[X] or [B] back to building"
 const NO_ID := ""
 const BUILD_RANGE_CELLS := 5 # how many grid cells from the player a structure may be placed
 const MAX_PLANTED_OBJECTS := 5000 # hard cap on free-standing planted objects (trees) to prevent unbounded growth
@@ -988,7 +988,7 @@ func _register_structure(structure_index: int, cell: Vector3i, rotation_y: float
 
 	if not structure.gatherable and not _structure_obstacles.has(id):
 		var obstacle := NavigationObstacle3D.new()
-		obstacle.radius = 2.3
+		obstacle.radius = 1.2 if structure.type == Structure.Type.HOUSE else 2.3
 		obstacle.height = 3.0
 		obstacle.use_3d_avoidance = false
 		obstacle.avoidance_layers = 2
@@ -1684,11 +1684,11 @@ func _refresh_live_counts(delta: float) -> void:
 # The boards at the two stockpiles show the counts (on every client, from its copy of map.stockpile).
 func _update_count_signs() -> void:
 	if stockpile_sign != null:
-		stockpile_sign.set_counts("Wood: %d" % int(map.stockpile.get("wood", 0)))
+		stockpile_sign.set_counts("%d" % int(map.stockpile.get("wood", 0)))
 	if hay_stockpile_sign != null:
-		hay_stockpile_sign.set_counts("Hay: %d" % int(map.stockpile.get("hay", 0)))
+		hay_stockpile_sign.set_counts("%d" % int(map.stockpile.get("hay", 0)))
 	if food_stockpile_sign != null:
-		food_stockpile_sign.set_counts("Food: %d" % int(map.stockpile.get("food", 0)))
+		food_stockpile_sign.set_counts("%d" % int(map.stockpile.get("food", 0)))
 
 # Client side of "prop_consume"
 func consume_prop(prop_name: String) -> void:
@@ -1789,7 +1789,7 @@ func notify_stockpile_full(pos: Vector3, resource_type: String) -> void:
 	var popup: PickupPopup = popup_scene.instantiate()
 	add_child(popup)
 	var stock_name := "Food" if resource_type == "food" else ("Hay" if resource_type == "hay" else "Log")
-	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Y (or B -> Zones) to paint more tiles" % stock_name)
+	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Y (or R -> Zones) to paint more tiles" % stock_name)
 
 func has_food() -> bool:
 	return int(map.stockpile.get("food", 0)) > 0
@@ -1996,11 +1996,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		exit_build_mode()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("demolish", false, true):
-		if not build_mode or not delete_mode:
+	if build_mode and event.is_action_pressed("demolish", false, true):
+		if not delete_mode:
 			enter_demolish_mode()
 		else:
-			exit_build_mode()
+			enter_quick_build()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("quick_build", false, true):
 		toggle_build_mode()
@@ -2032,7 +2032,7 @@ func enter_demolish_mode() -> void:
 	if Audio:
 		Audio.play("sounds/toggle.ogg", -30)
 
-## Same as pressing N (build mode on/off; one press always leaves it, demolishing included). Called by the key and by the mobile Build button,
+## Same as pressing B (build mode on/off; one press always leaves it, demolishing included). Called by the key and by the mobile Build button,
 ## which cannot send a key event.
 func toggle_build_mode() -> void:
 	if Globals.is_gameplay_input_blocked():
@@ -2047,7 +2047,7 @@ func toggle_build_mode() -> void:
 	else:
 		enter_quick_build()
 
-## Leaves build mode for good, whether placing or demolishing. N, X, Esc and the mobile Build button all end up here.
+## Leaves build mode for good, whether placing or demolishing. B, X, Esc and the mobile Build button all end up here.
 func exit_build_mode() -> void:
 	if not build_mode:
 		return

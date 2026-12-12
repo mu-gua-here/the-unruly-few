@@ -1,13 +1,13 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://2ypsvp8lsm7f"]
 
-[ext_resource type="Script" path="res://scripts/pickup_popup.gd" id="1_popup"]
+[ext_resource type="Script" uid="uid://cmhfe64jhl2sf" path="res://scripts/pickup_popup.gd" id="1_popup"]
 [ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="2_font"]
 
-[node name="PickupPopup" type="Node3D" node_paths=PackedStringArray("label")]
+[node name="PickupPopup" type="Node3D" unique_id=561532423 node_paths=PackedStringArray("label")]
 script = ExtResource("1_popup")
 label = NodePath("Label3D")
 
-[node name="Label3D" type="Label3D" parent="."]
+[node name="Label3D" type="Label3D" parent="." unique_id=2052564429]
 pixel_size = 0.01
 billboard = 1
 no_depth_test = true

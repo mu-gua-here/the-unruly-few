@@ -1,0 +1,147 @@
+[gd_scene format=3 uid="uid://d0vul3ak6xhkl"]
+
+[ext_resource type="Script" uid="uid://bpxuubms6cvfw" path="res://scripts/feedback_window.gd" id="1_window"]
+[ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
+[ext_resource type="PackedScene" path="res://scenes/ui/citizen_portrait.tscn" id="3_portrait"]
+
+[node name="FeedbackWindow" type="Node" unique_id=2018546381]
+process_mode = 3
+script = ExtResource("1_window")
+portrait_scene = ExtResource("3_portrait")
+
+[node name="Layer" type="CanvasLayer" parent="." unique_id=1172296244]
+unique_name_in_owner = true
+process_mode = 3
+layer = 9
+
+[node name="Dim" type="ColorRect" parent="Layer" unique_id=1274930662]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.55)
+
+[node name="Center" type="CenterContainer" parent="Layer" unique_id=1074699666]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Panel" type="PanelContainer" parent="Layer/Center" unique_id=1115370345]
+layout_mode = 2
+theme = ExtResource("2_theme")
+
+[node name="Margin" type="MarginContainer" parent="Layer/Center/Panel" unique_id=747650932]
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 18
+
+[node name="Root" type="VBoxContainer" parent="Layer/Center/Panel/Margin" unique_id=1138986483]
+custom_minimum_size = Vector2(1080, 620)
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root" unique_id=2045751793]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1409456493]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 34
+text = "Voices of the Tribe"
+
+[node name="Spacer" type="Control" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1604056772]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CloseButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1978249058]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Close"
+
+[node name="Subtitle" type="Label" parent="Layer/Center/Panel/Margin/Root" unique_id=577182783]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "What the citizens standing near this board would tell you: what is working and what is not. Only those close enough to the board can speak up, and a comment moves to Read once you have seen it."
+autowrap_mode = 3
+
+[node name="OnlineNote" type="Label" parent="Layer/Center/Panel/Margin/Root" unique_id=1637916251]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "The citizens live in the host's world. Their voices can't be heard from here online yet."
+autowrap_mode = 3
+
+[node name="Body" type="TabContainer" parent="Layer/Center/Panel/Margin/Root" unique_id=1226990368]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 22
+current_tab = 0
+
+[node name="Not Working" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Body" unique_id=622224361]
+layout_mode = 2
+horizontal_scroll_mode = 0
+metadata/_tab_index = 0
+
+[node name="ProblemsMargin" type="MarginContainer" parent="Layer/Center/Panel/Margin/Root/Body/Not Working" unique_id=923500546]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="ProblemsList" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body/Not Working/ProblemsMargin" unique_id=1391320829]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 16
+
+[node name="Working Well" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Body" unique_id=824766662]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+metadata/_tab_index = 1
+
+[node name="GoodMargin" type="MarginContainer" parent="Layer/Center/Panel/Margin/Root/Body/Working Well" unique_id=1247875721]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="GoodList" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body/Working Well/GoodMargin" unique_id=1939587705]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 16
+
+[node name="Read" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Body"]
+visible = false
+layout_mode = 2
+horizontal_scroll_mode = 0
+metadata/_tab_index = 2
+
+[node name="ReadMargin" type="MarginContainer" parent="Layer/Center/Panel/Margin/Root/Body/Read"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="ReadList" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body/Read/ReadMargin"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 16

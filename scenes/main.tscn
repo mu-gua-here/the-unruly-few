@@ -37,11 +37,11 @@
 [ext_resource type="PackedScene" uid="uid://cqq5ba34jv1wp" path="res://scenes/ui/pause_menu.tscn" id="46_nvyfr"]
 [ext_resource type="Script" uid="uid://d0vvej036cmvt" path="res://scripts/world_sync.gd" id="46_world_sync"]
 [ext_resource type="PackedScene" uid="uid://c77jy7ldm4vps" path="res://scenes/demolish_ring_3d.tscn" id="47_demolish_ring"]
-[ext_resource type="PackedScene" path="res://scenes/pickup_popup.tscn" id="49_pickup_popup"]
-[ext_resource type="PackedScene" path="res://models/primitive/fruit_prop.tscn" id="98_fruit_prop"]
+[ext_resource type="PackedScene" uid="uid://2ypsvp8lsm7f" path="res://scenes/pickup_popup.tscn" id="49_pickup_popup"]
+[ext_resource type="PackedScene" uid="uid://bu4fh33uo2fdc" path="res://models/primitive/fruit_prop.tscn" id="98_fruit_prop"]
 [ext_resource type="Material" uid="uid://ct125sy6oiohm" path="res://shaders/selectable_outline.tres" id="99_outline"]
 [ext_resource type="Script" uid="uid://ubl15q714vcc" path="res://scripts/save_manager.gd" id="100_save_manager"]
-[ext_resource type="Material" path="res://shaders/tracked_outline.tres" id="100_tracked"]
+[ext_resource type="Material" uid="uid://8em8ticcpyvp" path="res://shaders/tracked_outline.tres" id="100_tracked"]
 [ext_resource type="MeshLibrary" uid="uid://brv0p6vffriu5" path="res://structures/zone-tiles.tres" id="101_zone_tiles"]
 [ext_resource type="Script" uid="uid://beud4v87oox4a" path="res://scripts/sleep_overlay.gd" id="102_sleep_overlay"]
 [ext_resource type="Shader" uid="uid://cj1fjf6agp3v2" path="res://shaders/cloud_layer.gdshader" id="103_cloud_shader"]
@@ -50,21 +50,24 @@
 [ext_resource type="PackedScene" uid="uid://wn1cwojcyr16" path="res://scenes/ui/policy_editor.tscn" id="104_policy_editor"]
 [ext_resource type="Script" uid="uid://1slpfoqvkaeb" path="res://scripts/innovation.gd" id="105_innovation"]
 [ext_resource type="Script" uid="uid://bjqkkj2mxpgtw" path="res://scripts/research_hud.gd" id="106_research_hud"]
-[ext_resource type="Resource" path="res://data/discoveries/oral_tradition.tres" id="107_disc_oral"]
-[ext_resource type="Resource" path="res://data/discoveries/farming.tres" id="108_disc_farming"]
-[ext_resource type="Resource" path="res://data/discoveries/storage.tres" id="109_disc_storage"]
-[ext_resource type="Resource" path="res://data/discoveries/writing.tres" id="110_disc_writing"]
+[ext_resource type="Resource" uid="uid://dxenxae1vyvsj" path="res://data/discoveries/oral_tradition.tres" id="107_disc_oral"]
+[ext_resource type="Resource" uid="uid://cbsc1dsinnb43" path="res://data/discoveries/farming.tres" id="108_disc_farming"]
+[ext_resource type="Resource" uid="uid://cqb8r6p565mu3" path="res://data/discoveries/storage.tres" id="109_disc_storage"]
+[ext_resource type="Resource" uid="uid://ds6cwjdkqqkoj" path="res://data/discoveries/writing.tres" id="110_disc_writing"]
 [ext_resource type="Script" uid="uid://d3aeqwcndn0nj" path="res://scripts/discovery.gd" id="111_discovery_script"]
 [ext_resource type="PackedScene" uid="uid://c8ceej04md1lw" path="res://models/primitive/hay_prop.tscn" id="112_hay_prop"]
-[ext_resource type="PackedScene" path="res://scenes/ui/research_window.tscn" id="112_research_window"]
+[ext_resource type="PackedScene" uid="uid://c7r3bitpg28y" path="res://scenes/ui/research_window.tscn" id="112_research_window"]
 [ext_resource type="Texture2D" uid="uid://b7xcu4jhpjpmd" path="res://scenes/ui/research_icon.svg" id="113_research_icon"]
-[ext_resource type="PackedScene" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
+[ext_resource type="PackedScene" uid="uid://6owo65b6sggj" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
 [ext_resource type="PackedScene" uid="uid://33tjcvllqawm" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
 [ext_resource type="Script" uid="uid://xe2loijthdk6" path="res://addons/GD-Sync/Scripts/Types/NodeInstantiator.gd" id="116_node_instantiator"]
-[ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="117_loading_screen"]
-[ext_resource type="PackedScene" path="res://scenes/ui/build_menu.tscn" id="118_build_menu"]
+[ext_resource type="PackedScene" uid="uid://b6n3t6885m2fo" path="res://scenes/ui/loading_screen.tscn" id="117_loading_screen"]
+[ext_resource type="PackedScene" uid="uid://cldsmxw23poig" path="res://scenes/ui/build_menu.tscn" id="118_build_menu"]
 [ext_resource type="Texture2D" uid="uid://p08tog3pedtn" path="res://sprites/hut_icon.svg" id="119_hut_icon"]
 [ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="119_menu_blur"]
+[ext_resource type="PackedScene" uid="uid://d0vul3ak6xhkl" path="res://scenes/ui/feedback_window.tscn" id="120_feedback_window"]
+[ext_resource type="PackedScene" uid="uid://baxr1yd43er8g" path="res://scenes/feedback_board.tscn" id="121_feedback_board"]
+[ext_resource type="Resource" uid="uid://hwkgn1kluj8d" path="res://data/discoveries/division_of_labor.tres" id="122_disc_division"]
 
 [sub_resource type="Resource" id="Resource_nvyfr"]
 script = ExtResource("2_54v6r")
@@ -2050,14 +2053,17 @@ theme_override_font_sizes/font_size = 18
 text = "100%"
 
 [node name="LoadingScreen" parent="." unique_id=700000040 instance=ExtResource("117_loading_screen")]
+visible = false
 blur_background = true
 
-[node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "loading_screen", "name_dialog", "name_edit", "name_error", "name_confirm")]
+[node name="Network" type="Node" parent="." unique_id=700000001 node_paths=PackedStringArray("net_players", "status_label", "code_label", "players_label", "loading_screen", "name_dialog", "name_edit", "name_error", "name_confirm")]
 process_mode = 3
 script = ExtResource("44_network")
 net_player_scene = ExtResource("45_net_player")
 net_players = NodePath("NetPlayers")
-status_label = NodePath("../NetworkHUD/Panel/StatusLabel")
+status_label = NodePath("../NetworkHUD/BoxStack/WorldPanel/StatusLabel")
+code_label = NodePath("../NetworkHUD/BoxStack/CodePanel/CodeLabel")
+players_label = NodePath("../NetworkHUD/BoxStack/PlayersPanel/PlayersLabel")
 loading_screen = NodePath("../LoadingScreen")
 name_dialog = NodePath("../NameDialog")
 name_edit = NodePath("../NameDialog/Center/Panel/Margin/VBox/NameEdit")
@@ -2446,9 +2452,9 @@ anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -220.0
-offset_top = 48.0
+offset_top = 52.0
 offset_right = -16.0
-offset_bottom = 78.0
+offset_bottom = 82.0
 grow_horizontal = 0
 text = "Speed  1x"
 label_settings = SubResource("LabelSettings_buildinfo")
@@ -2460,6 +2466,7 @@ speed_label = NodePath("../PlayerHUD/SpeedLabel")
 
 [node name="GameOver" type="CanvasLayer" parent="." unique_id=1492971480 node_paths=PackedStringArray("title_label", "reason_label", "restart_button", "quit_button", "dim_rect", "top_panel", "bottom_panel", "eyebrow_label", "days_value_label", "citizens_value_label", "discoveries_value_label")]
 layer = 30
+visible = false
 script = ExtResource("103_game_over")
 title_label = NodePath("TopBar/VBox/Title")
 reason_label = NodePath("TopBar/VBox/Reason")
@@ -2709,28 +2716,61 @@ vertical_alignment = 1
 [node name="NetworkHUD" type="CanvasLayer" parent="." unique_id=700000004]
 layer = 6
 
-[node name="Panel" type="PanelContainer" parent="NetworkHUD" unique_id=700000005]
-propagate_maximum_size = false
+[node name="BoxStack" type="VBoxContainer" parent="NetworkHUD" unique_id=700000005]
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -257.0
+offset_left = -260.0
 offset_top = 16.0
 offset_right = -16.0
-offset_bottom = 68.0
+offset_bottom = 112.0
 grow_horizontal = 0
 mouse_filter = 2
+theme_override_constants/separation = 5
 
-[node name="StatusLabel" type="Label" parent="NetworkHUD/Panel" unique_id=700000007]
+[node name="WorldPanel" type="PanelContainer" parent="NetworkHUD/BoxStack" unique_id=700000006]
 layout_mode = 2
-size_flags_horizontal = 4
-offset_transform_enabled = true
+size_flags_horizontal = 8
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="StatusLabel" type="Label" parent="NetworkHUD/BoxStack/WorldPanel" unique_id=700000007]
+layout_mode = 2
 theme = ExtResource("34_dgi5k")
 theme_override_font_sizes/font_size = 16
 text = "Offline"
-horizontal_alignment = 1
+horizontal_alignment = 2
+
+[node name="CodePanel" type="PanelContainer" parent="NetworkHUD/BoxStack" unique_id=700000008]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 8
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="CodeLabel" type="Label" parent="NetworkHUD/BoxStack/CodePanel" unique_id=700000009]
+layout_mode = 2
+theme = ExtResource("34_dgi5k")
+theme_override_font_sizes/font_size = 16
+text = "Code ----"
+horizontal_alignment = 2
+
+[node name="PlayersPanel" type="PanelContainer" parent="NetworkHUD/BoxStack" unique_id=700000010]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 8
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="PlayersLabel" type="Label" parent="NetworkHUD/BoxStack/PlayersPanel" unique_id=700000011]
+layout_mode = 2
+theme = ExtResource("34_dgi5k")
+theme_override_font_sizes/font_size = 16
+text = "1 player"
+horizontal_alignment = 2
 
 [node name="NameDialog" parent="." unique_id=1153707860 instance=ExtResource("44_txyw0")]
+visible = false
 
 [node name="PauseMenu" parent="." unique_id=1295153958 node_paths=PackedStringArray("sun", "camera", "view", "save_manager", "name_dialog", "save_dialog") instance=ExtResource("46_nvyfr")]
 sun = NodePath("../Sun")
@@ -2752,9 +2792,10 @@ visible = false
 
 [node name="Innovation" type="Node" parent="." unique_id=493407524]
 script = ExtResource("105_innovation")
-discoveries = Array[ExtResource("111_discovery_script")]([ExtResource("107_disc_oral"), ExtResource("108_disc_farming"), ExtResource("109_disc_storage"), ExtResource("110_disc_writing")])
+discoveries = Array[ExtResource("111_discovery_script")]([ExtResource("107_disc_oral"), ExtResource("108_disc_farming"), ExtResource("109_disc_storage"), ExtResource("110_disc_writing"), ExtResource("122_disc_division")])
 
 [node name="ResearchHUD" type="CanvasLayer" parent="." unique_id=1772407473 node_paths=PackedStringArray("innovation", "window", "icon_button", "toast_panel", "toast_label")]
+visible = false
 script = ExtResource("106_research_hud")
 innovation = NodePath("../Innovation")
 window = NodePath("../ResearchWindow")
@@ -2820,6 +2861,12 @@ scroll_active = false
 [node name="ResearchWindow" parent="." unique_id=74869284 node_paths=PackedStringArray("innovation", "builder") instance=ExtResource("112_research_window")]
 innovation = NodePath("../Innovation")
 builder = NodePath("../Builder")
+
+[node name="FeedbackWindow" parent="." unique_id=1485036401 node_paths=PackedStringArray("builder") instance=ExtResource("120_feedback_window")]
+builder = NodePath("../Builder")
+
+[node name="FeedbackBoard" parent="." unique_id=1485036402 instance=ExtResource("121_feedback_board")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 6, -6)
 
 [node name="SaveManager" type="Node" parent="." unique_id=1183577923 node_paths=PackedStringArray("dialog", "title_label", "status_label", "progress_bar", "cancel_button")]
 script = ExtResource("100_save_manager")
@@ -2898,9 +2945,9 @@ anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -162.0
-offset_top = 80.0
+offset_top = 118.0
 offset_right = -18.0
-offset_bottom = 112.0
+offset_bottom = 150.0
 grow_horizontal = 0
 size_flags_horizontal = 8
 size_flags_vertical = 0

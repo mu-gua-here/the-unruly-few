@@ -10,7 +10,7 @@ const EDITOR_SCALE := 0.75
 const REFRESH_EVERY := 0.5
 const PREVIEW_SPIN_SPEED := 0.8
 
-const BUILDINGS_SUBTITLE := "Pick a structure to enter quick placement (or press N in-world to toggle quick placement)."
+const BUILDINGS_SUBTITLE := "Pick a structure to enter quick placement (or press B in-world to toggle quick placement)."
 const ZONES_SUBTITLE := "Zones are named areas of the settlement. Pick one and select tiles in the world, or press Y anytime in-world."
 
 const BAR_ARABILITY := Color(0.37, 0.83, 0.37, 1.0)

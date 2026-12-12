@@ -101,11 +101,16 @@ func load_config() -> void:
 	file.close()
 	
 	if data.has("LoginEmail"): login_email = data["LoginEmail"]
-	if data.has("LoginToken"): previous_token = data["LoginToken"]
+	if data.has("LoginToken"):
+		previous_token = data["LoginToken"]
+		# Keep the stored session on disk until a login actually replaces or rejects it. The save_config() at the end of this
+		# function writes login_token, which is still empty here, so without this every launch wiped the saved session
+		# (and closing the game before the restore finished logged the player out for good).
+		login_token = previous_token
 	
 	safe_quit = true
 	if data.has("SafeQuit"):
-		if !data["SafeQuit"]:
+		if !data["SafeQuit"] and !OS.has_feature("editor"):
 			push_error("GD-Sync did not close correctly. Please use GD-Sync.quit() instead of get_tree().quit().")
 	
 	save_config()
@@ -224,6 +229,8 @@ func login_from_session(valid_time : int) -> int:
 		login_token = result["Result"]
 		log_in(result["Username"])
 		GDSync.player_set_username(result["Username"])
+	elif result["Code"] in [ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.NO_RESPONSE_FROM_SERVER, ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.RATE_LIMIT_EXCEEDED, ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.DATA_CAP_REACHED]:
+		pass # a network hiccup or a busy server says nothing about the session: keep it for the next launch
 	else:
 		login_token = ""
 	save_config()

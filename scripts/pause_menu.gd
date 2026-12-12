@@ -121,15 +121,15 @@ const TUTORIAL_CARDS := [
 	},
 	{
 		"title": "Claim a patch of ground",
-		"text": "Press [b]B[/b] for the Build Menu (Buildings & Zones), [b]N[/b] for quick placement, or [b]Y[/b] to paint zones. Use [b]1–0[/b] for the hotbar, [b]X[/b] to demolish, and [b]Esc[/b] to leave.",
+		"text": "Press [b]R[/b] for the Build Menu (Buildings & Zones), [b]B[/b] for quick placement, or [b]Y[/b] to paint zones. Use [b]1–0[/b] for the hotbar, [b]X[/b] (in build mode) to demolish, and [b]Esc[/b] to leave.",
 	},
 	{
 		"title": "Take in the whole valley",
-		"text": "Drag with the right or middle mouse button to orbit; left-drag empty ground works too. Scroll to zoom. Press [b]R[/b] to rotate a selected building.",
+		"text": "Drag with the right or middle mouse button to orbit; left-drag empty ground works too. Scroll to zoom. Press [b]N[/b] to rotate a selected building.",
 	},
 	{
 		"title": "Look after yourself",
-		"text": "Carry fruit, then hold [b]F[/b] to eat. Hold [b]U[/b] (under 80% energy) to sleep - time races ahead until you are rested or hurt. Playing offline? Use the game-speed keys to set your own pace.",
+		"text": "Carry fruit, then hold [b]F[/b] to eat. Hold [b]U[/b] (anytime at night, or under 80% energy) to sleep - time races ahead until you get up or something hurts you. Playing offline? Use the game-speed keys to set your own pace.",
 	},
 ]
 
@@ -141,28 +141,28 @@ const TUTORIAL_CARDS := [
 @export var name_dialog: CanvasLayer
 @export var save_dialog: CanvasLayer
 
-@onready var _menu := %MenuLayer as CanvasLayer
-@onready var _tutorial_layer := %TutorialLayer as CanvasLayer
-@onready var _tutorial_step_label := %TutorialStep as Label
-@onready var _tutorial_title := %TutorialTitle as Label
-@onready var _tutorial_text := %TutorialText as RichTextLabel
-@onready var _tutorial_back := %TutorialBack as Button
-@onready var _tutorial_next := %TutorialNext as Button
-@onready var _center := %Center as Control
-@onready var _main_page := %MainPage as Control
-@onready var _settings_page := %SettingsPage as Control
-@onready var _slots_page := %SlotsPage as Control
-@onready var _slots_title := %SlotsTitle as Label
+@onready var _menu: CanvasLayer = %MenuLayer
+@onready var _tutorial_layer: CanvasLayer = %TutorialLayer
+@onready var _tutorial_step_label: Label = %TutorialStep
+@onready var _tutorial_title: Label = %TutorialTitle
+@onready var _tutorial_text: RichTextLabel = %TutorialText
+@onready var _tutorial_back: Button = %TutorialBack
+@onready var _tutorial_next: Button = %TutorialNext
+@onready var _center: Control = %Center
+@onready var _main_page: Control = %MainPage
+@onready var _settings_page: Control = %SettingsPage
+@onready var _slots_page: Control = %SlotsPage
+@onready var _slots_title: Label = %SlotsTitle
 @onready var _slot_buttons: Array[Button] = [%Slot1, %Slot2, %Slot3, %Slot4, %Slot5]
-@onready var _fps_label := %FpsLabel as Label
-@onready var _load_button := %LoadButton as Button
-@onready var _save_button := %SaveButton as Button
-@onready var _quit_button := %QuitButton as Button
-@onready var _quality_info := %QualityInfo as Label
-@onready var _quality_auto := %QualityAuto as Button
-@onready var _keybinds_list := %KeybindsList as VBoxContainer
-@onready var _keybinds_hint := %KeybindsHint as Label
-@onready var _reset_keybinds_button := %ResetKeybindsButton as Button
+@onready var _fps_label: Label = %FpsLabel
+@onready var _load_button: Button = %LoadButton
+@onready var _save_button: Button = %SaveButton
+@onready var _quit_button: Button = %QuitButton
+@onready var _quality_info: Label = %QualityInfo
+@onready var _quality_auto: Button = %QualityAuto
+@onready var _keybinds_list: VBoxContainer = %KeybindsList
+@onready var _keybinds_hint: Label = %KeybindsHint
+@onready var _reset_keybinds_button: Button = %ResetKeybindsButton
 
 # Settings (defaults here; overwritten by user://settings.cfg)
 var _quality: int = DEFAULT_QUALITY # with Auto on, the preset Auto is currently running
@@ -340,8 +340,8 @@ func _on_dim_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_back() # a click on the dimmed area outside the panel
 
-func _set_paused(_on: bool) -> void:
-	pass # menus disable gameplay input without pausing player/world physics
+func _set_paused(on: bool) -> void:
+	get_tree().paused = on and Globals.is_offline()
 
 func _show_page(page: Control) -> void:
 	if _settings_page.visible and page != _settings_page:

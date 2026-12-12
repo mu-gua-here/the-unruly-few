@@ -23,7 +23,8 @@ const PAUSE_ACTION := &"pause_menu" # project.godot input map
 const TOGGLE_ACTION := &"open_policy_editor" # project.godot input map (Tab): opens and closes the editor
 const REFRESH_EVERY := 0.5 # seconds between live-preview / Data Hub refreshes
 const MAX_NAMES_SHOWN := 6
-const HUB_COLUMNS := ["Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Informed", "Task", "Job"]
+const HUB_COLUMNS := ["Track", "Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Informed", "Task", "Job"]
+const EYE_TRACK_ICON := preload("res://sprites/eye_track_icon.svg")
 const STAT_WARN_BELOW := 60.0
 const STAT_BAD_BELOW := 30.0
 ## The whole editor window is drawn at this fraction of its authored size (on top of the game's UI scale)
@@ -95,8 +96,18 @@ var _refresh_timer := 0.0
 var _urgency: int = PolicyEngine.Urgency.ROUTINE # how fast the draft will spread when passed; chosen fresh for every pass
 var _rules_subtitle := "" # the Subtitle text as authored in the scene: it belongs to the Rules category
 
+var _hub_tab_root: Control = null
+var _hub_subtab: int = 0
+var _hub_overview_btn: Button = null
+var _hub_jobs_btn: Button = null
+var _jobs_scroll: ScrollContainer = null
+var _jobs_container: VBoxContainer = null
+var _last_hub_button_click_msec: int = 0
+var _jobs_signature: String = ""
+
 ## What the subtitle says for each category (tab). Rules keeps the scene's own text.
 const HUB_SUBTITLE := "Every citizen's vital signs, at a glance."
+const JOBS_SUBTITLE := "Assign long-term jobs and pick job leaders once Division of Labor is discovered."
 
 
 func _ready() -> void:
@@ -122,14 +133,16 @@ func _ready() -> void:
 	_hub_tree.columns = HUB_COLUMNS.size() # (the scene's Tree was authored with fewer columns)
 	for i in HUB_COLUMNS.size():
 		_hub_tree.set_column_title(i, HUB_COLUMNS[i])
-		_hub_tree.set_column_expand(i, i == 0 or i == HUB_COLUMNS.size() - 1)
-		_hub_tree.set_column_custom_minimum_width(i, 150 if i == 0 else 90)
+		_hub_tree.set_column_expand(i, i == 1 or i == HUB_COLUMNS.size() - 1)
+		_hub_tree.set_column_custom_minimum_width(i, 56 if i == 0 else (150 if i == 1 else 90))
 
+	_setup_hub_subnav()
 	_dim.gui_input.connect(_on_dim_gui_input)
 	_close_button.pressed.connect(request_close)
 	_tabs.tab_changed.connect(_on_tab_changed)
 	_rules_subtitle = _subtitle.text
 	_hub_tree.item_selected.connect(_on_hub_row_selected)
+	_hub_tree.button_clicked.connect(_on_hub_button_clicked)
 
 	_rule_list.item_selected.connect(_on_rule_selected)
 	_new_button.pressed.connect(_on_new_pressed)
@@ -199,8 +212,8 @@ func request_close() -> void:
 ## Each tab is a category: the rules citizens follow and the Data Hub.
 func _on_tab_changed(_index: int) -> void:
 	var current := _tabs.get_current_tab_control()
-	if current == _hub_tree.get_parent():
-		_subtitle.text = HUB_SUBTITLE
+	if _hub_tab_root != null and current == _hub_tab_root:
+		_subtitle.text = JOBS_SUBTITLE if _hub_subtab == 1 else HUB_SUBTITLE
 	else:
 		_subtitle.text = _rules_subtitle
 	_refresh_hub()
@@ -694,20 +707,83 @@ func _stat_color(value: float) -> Color:
 		return PolicyCatalog.COLOR_WARN
 	return PolicyCatalog.COLOR_GOOD
 
-## Clicking a row in the Data Hub selects that citizen and tracks them: they are outlined through walls once the editor is closed
-func _on_hub_row_selected() -> void:
-	var item := _hub_tree.get_selected()
-	if item == null:
+func _setup_hub_subnav() -> void:
+	_hub_tab_root = _hub_tree.get_parent()
+	if _hub_tab_root == null:
 		return
-	var citizen = item.get_metadata(0)
+	var subnav := HBoxContainer.new()
+	subnav.add_theme_constant_override("separation", 8)
+	_hub_overview_btn = Button.new()
+	_hub_overview_btn.text = "Overview"
+	_hub_overview_btn.toggle_mode = true
+	_hub_overview_btn.pressed.connect(_set_hub_subtab.bind(0))
+	_hub_jobs_btn = Button.new()
+	_hub_jobs_btn.text = "Jobs"
+	_hub_jobs_btn.toggle_mode = true
+	_hub_jobs_btn.pressed.connect(_set_hub_subtab.bind(1))
+	subnav.add_child(_hub_overview_btn)
+	subnav.add_child(_hub_jobs_btn)
+	_hub_tab_root.add_child(subnav)
+	_hub_tab_root.move_child(subnav, 0)
+
+	_jobs_scroll = ScrollContainer.new()
+	_jobs_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_jobs_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_jobs_scroll.visible = false
+	_jobs_container = VBoxContainer.new()
+	_jobs_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_jobs_container.add_theme_constant_override("separation", 10)
+	_jobs_scroll.add_child(_jobs_container)
+	_hub_tab_root.add_child(_jobs_scroll)
+	_set_hub_subtab(0)
+
+func _set_hub_subtab(index: int) -> void:
+	_hub_subtab = index
+	if _hub_overview_btn != null:
+		_hub_overview_btn.set_pressed_no_signal(index == 0)
+	if _hub_jobs_btn != null:
+		_hub_jobs_btn.set_pressed_no_signal(index == 1)
+	_hub_tree.visible = index == 0
+	if _jobs_scroll != null:
+		_jobs_scroll.visible = index == 1
+	if _hub_tab_root != null and _tabs.get_current_tab_control() == _hub_tab_root:
+		_subtitle.text = JOBS_SUBTITLE if index == 1 else HUB_SUBTITLE
+	_jobs_signature = ""
+	_refresh_hub()
+
+func _on_hub_button_clicked(item: TreeItem, column: int, _id: int, _mouse_button_index: int) -> void:
+	if item == null or column != 0:
+		return
+	_last_hub_button_click_msec = Time.get_ticks_msec()
+	var citizen = item.get_metadata(1)
 	var selector := get_tree().get_first_node_in_group("citizen_selector")
 	if is_instance_valid(citizen) and selector != null and selector.has_method("track_citizen"):
 		selector.track_citizen(citizen)
+		_refresh_hub()
+
+## Clicking a row in the Data Hub selects that citizen and tracks them: they are outlined through walls once the editor is closed
+func _on_hub_row_selected() -> void:
+	if Time.get_ticks_msec() - _last_hub_button_click_msec < 50:
+		return
+	var item := _hub_tree.get_selected()
+	if item == null:
+		return
+	var citizen = item.get_metadata(1)
+	var selector := get_tree().get_first_node_in_group("citizen_selector")
+	if is_instance_valid(citizen) and selector != null and selector.has_method("track_citizen"):
+		selector.track_citizen(citizen)
+		_refresh_hub()
 
 func _refresh_hub() -> void:
-	if not is_open() or _tabs.get_current_tab_control() != _hub_tree.get_parent():
+	if not is_open() or _hub_tab_root == null or _tabs.get_current_tab_control() != _hub_tab_root:
 		return
 	var citizens := _citizens()
+	var selector := get_tree().get_first_node_in_group("citizen_selector")
+	var tracked = selector.get("tracked_citizen") if selector != null else null
+	if _hub_subtab == 1:
+		_refresh_jobs()
+		_update_hub_summary(citizens)
+		return
 	var root := _hub_tree.get_root()
 	# Rows are reused between refreshes so the scroll position doesn't jump; only a change in population rebuilds them
 	if root == null or root.get_child_count() != citizens.size():
@@ -716,31 +792,40 @@ func _refresh_hub() -> void:
 		for i in citizens.size():
 			_hub_tree.create_item(root)
 	var item := root.get_first_child()
-	var totals := {"health": 0.0, "hunger": 0.0, "energy": 0.0, "happiness": 0.0, "approval": 0.0}
 	for citizen in citizens:
-		item.set_text(0, citizen.data.citizen_name)
-		item.set_metadata(0, citizen) # clicking the row tracks this citizen (_on_hub_row_selected)
-		item.set_custom_color(0, PolicyCatalog.COLOR_NAME)
-		item.set_text(1, str(PolicyEngine.get_field(citizen, "age")))
-		item.set_custom_color(1, PolicyCatalog.COLOR_VALUE)
-		for i in range(2, 7):
+		if item.get_button_count(0) == 0:
+			item.add_button(0, EYE_TRACK_ICON, 0, false, "Track citizen")
+		item.set_button_color(0, 0, PolicyCatalog.COLOR_GOOD if tracked == citizen else PolicyCatalog.COLOR_MUTED)
+		item.set_metadata(0, citizen)
+		item.set_text(1, citizen.data.citizen_name)
+		item.set_metadata(1, citizen) # clicking the row or eye tracks this citizen
+		item.set_custom_color(1, PolicyCatalog.COLOR_NAME)
+		item.set_text(2, str(PolicyEngine.get_field(citizen, "age")))
+		item.set_custom_color(2, PolicyCatalog.COLOR_VALUE)
+		for i in range(3, 8):
 			var field: String = HUB_COLUMNS[i].to_lower()
 			var value := float(PolicyEngine.get_field(citizen, field))
-			totals[field] += value
 			item.set_text(i, str(roundi(value)))
 			item.set_custom_color(i, _stat_color(value))
 		var informed: bool = not bool(citizen.get("net_uninformed")) if bool(citizen.get("is_puppet")) else citizen.data.known_policy_version >= PolicyEngine.board_version
-		item.set_text(7, "Yes" if informed else "No")
-		item.set_custom_color(7, PolicyCatalog.COLOR_GOOD if informed else PolicyCatalog.COLOR_WARN)
-		item.set_text(8, str(PolicyEngine.get_field(citizen, "task")))
-		item.set_custom_color(8, PolicyCatalog.COLOR_ACTION)
+		item.set_text(8, "Yes" if informed else "No")
+		item.set_custom_color(8, PolicyCatalog.COLOR_GOOD if informed else PolicyCatalog.COLOR_WARN)
+		item.set_text(9, str(PolicyEngine.get_field(citizen, "task")))
+		item.set_custom_color(9, PolicyCatalog.COLOR_ACTION)
 		var job := str(PolicyEngine.get_field(citizen, "job"))
-		item.set_text(9, job if job != "" else "-")
-		item.set_custom_color(9, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
+		item.set_text(10, job if job != "" else "-")
+		item.set_custom_color(10, PolicyCatalog.COLOR_VALUE if job != "" else PolicyCatalog.COLOR_MUTED)
 		item = item.get_next()
+	_update_hub_summary(citizens)
+
+func _update_hub_summary(citizens: Array) -> void:
 	if citizens.is_empty():
 		_hub_summary.text = PolicyCatalog.paint("Nobody lives here yet.", PolicyCatalog.COLOR_MUTED, true)
 		return
+	var totals := {"health": 0.0, "hunger": 0.0, "energy": 0.0, "happiness": 0.0, "approval": 0.0}
+	for citizen in citizens:
+		for field in totals.keys():
+			totals[field] += float(PolicyEngine.get_field(citizen, field))
 	var n := float(citizens.size())
 	var parts: Array[String] = []
 	for stat in ["health", "hunger", "energy", "happiness", "approval"]:
@@ -748,3 +833,115 @@ func _refresh_hub() -> void:
 		parts.append("%s %s" % [stat, PolicyCatalog.paint(str(roundi(average)), _stat_color(average), true)])
 	_hub_summary.text = "Population %s  |  average %s" % [
 		PolicyCatalog.paint(str(citizens.size()), PolicyCatalog.COLOR_VALUE, true), ", ".join(parts)]
+
+func _refresh_jobs(force := false) -> void:
+	if _jobs_container == null:
+		return
+	var citizens := _citizens()
+	var unlocked := PolicyEngine.is_jobs_unlocked()
+	var ro := Globals.online_client
+	var sig_parts: Array[String] = [str(unlocked), str(ro), str(PolicyEngine.job_leaders)]
+	for c in citizens:
+		sig_parts.append("%s:%s:%s" % [c.data.id, c.data.job, c.task_name()])
+	var sig := "|".join(sig_parts)
+	if not force and sig == _jobs_signature:
+		return
+	_jobs_signature = sig
+
+	for child in _jobs_container.get_children():
+		_jobs_container.remove_child(child)
+		child.queue_free()
+
+	if not unlocked:
+		var lock_lbl := Label.new()
+		lock_lbl.text = "Jobs are locked. Research 'Division of Labor' in Innovation to unlock long-term job roles and job leaders."
+		lock_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		PolicyCatalog.tint(lock_lbl, PolicyCatalog.COLOR_WARN)
+		_jobs_container.add_child(lock_lbl)
+		return
+
+	if ro:
+		var ro_lbl := Label.new()
+		ro_lbl.text = "Read-only online (the host manages job assignments and leaders)."
+		PolicyCatalog.tint(ro_lbl, PolicyCatalog.COLOR_MUTED)
+		_jobs_container.add_child(ro_lbl)
+
+	var leaders_header := Label.new()
+	leaders_header.text = "Job Leaders (+20% speed, +25% work speed)"
+	PolicyCatalog.tint(leaders_header, PolicyCatalog.COLOR_KEYWORD)
+	_jobs_container.add_child(leaders_header)
+
+	for role in PolicyCatalog.JOB_ROLES:
+		var role_id: String = role["id"]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var lbl := Label.new()
+		lbl.text = role["leader_title"]
+		lbl.custom_minimum_size = Vector2(180, 0)
+		PolicyCatalog.tint(lbl, PolicyCatalog.COLOR_NAME)
+		row.add_child(lbl)
+
+		var picker := OptionButton.new()
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picker.disabled = ro
+		picker.add_item("None", 0)
+		picker.set_item_metadata(0, "")
+		var current_leader: String = PolicyEngine.leader_of(role_id)
+		var selected_idx := 0
+		var idx := 1
+		for c in citizens:
+			if c.data.job == role_id:
+				picker.add_item(c.data.citizen_name, idx)
+				picker.set_item_metadata(idx, c.data.id)
+				if c.data.id == current_leader:
+					selected_idx = idx
+				idx += 1
+		picker.select(selected_idx)
+		if picker.item_count == 1:
+			picker.set_item_text(0, "None (assign a %s first)" % role_id)
+		picker.item_selected.connect(func(sel: int) -> void:
+			var cid := str(picker.get_item_metadata(sel))
+			PolicyEngine.set_job_leader(role_id, cid)
+			_refresh_jobs(true)
+		)
+		row.add_child(picker)
+		_jobs_container.add_child(row)
+
+	var assign_header := Label.new()
+	assign_header.text = "Assign Jobs"
+	PolicyCatalog.tint(assign_header, PolicyCatalog.COLOR_KEYWORD)
+	_jobs_container.add_child(assign_header)
+
+	for c in citizens:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var name_lbl := Label.new()
+		name_lbl.text = "%s (%s)" % [c.data.citizen_name, c.task_name()]
+		name_lbl.custom_minimum_size = Vector2(210, 0)
+		PolicyCatalog.tint(name_lbl, PolicyCatalog.COLOR_NAME)
+		row.add_child(name_lbl)
+
+		var none_btn := Button.new()
+		none_btn.text = "None"
+		none_btn.toggle_mode = true
+		none_btn.button_pressed = c.data.job == ""
+		none_btn.disabled = ro
+		none_btn.pressed.connect(func() -> void:
+			PolicyEngine.clear_citizen_job(c)
+			_refresh_jobs(true)
+		)
+		row.add_child(none_btn)
+
+		for role in PolicyCatalog.JOB_ROLES:
+			var role_id: String = role["id"]
+			var btn := Button.new()
+			btn.text = role_id
+			btn.toggle_mode = true
+			btn.button_pressed = c.data.job == role_id
+			btn.disabled = ro
+			btn.pressed.connect(func() -> void:
+				PolicyEngine.assign_job_role(c, role_id)
+				_refresh_jobs(true)
+			)
+			row.add_child(btn)
+		_jobs_container.add_child(row)

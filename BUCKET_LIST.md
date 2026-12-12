@@ -12,6 +12,13 @@ Major things that have yet to be added to the game
 ### HIGH PRIORITY
 
 1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
+	1a. Design hay shelter mesh
+	1b. Design proper stockpile meshes
+		1bi. Log stockpile
+		1bii. Food buckets
+		1biii. Hay stockpile
+	1c. Design bonfire mesh
+
 
 ### MID PRIORITY
 
@@ -79,7 +86,7 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### MID PRIORITY
 
-1. Tune the assembly: EMERGENCY only costs lost work for now (consider a happiness/approval cost), plus `NoticeBoard.hearing_radius` and the 90 s assembly length
+1. Playtest the assembly numbers: `PolicyEngine.ASSEMBLY_SECONDS` (60), `EMERGENCY_HAPPINESS_COST` (10), `EMERGENCY_APPROVAL_COST` (6) and `NoticeBoard.hearing_radius` (4.5). The EMERGENCY cost already exists; only the values need tuning by feel
 
 ### LOW PRIORITY
 

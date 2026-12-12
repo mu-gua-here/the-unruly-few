@@ -1,9 +1,9 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b6n3t6885m2fo"]
 
-[ext_resource type="Script" path="res://scripts/loading_screen.gd" id="1_loading"]
+[ext_resource type="Script" uid="uid://bpthrp0ejad4g" path="res://scripts/loading_screen.gd" id="1_loading"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
-[ext_resource type="Shader" path="res://shaders/menu_blur.gdshader" id="3_blur_shader"]
-[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="4_cancel_icon"]
+[ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="3_blur_shader"]
+[ext_resource type="Texture2D" uid="uid://8f5gkueg30fr" path="res://sprites/zone_cancel_icon.svg" id="4_cancel_icon"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_loading_blur"]
 shader = ExtResource("3_blur_shader")
@@ -12,13 +12,12 @@ shader_parameter/tint = Color(0.05, 0.06, 0.09, 1)
 shader_parameter/tint_strength = 0.35
 shader_parameter/vignette_strength = 0.5
 
-[node name="LoadingScreen" type="CanvasLayer"]
+[node name="LoadingScreen" type="CanvasLayer" unique_id=801911258]
 process_mode = 3
 layer = 20
-visible = false
 script = ExtResource("1_loading")
 
-[node name="Root" type="Control" parent="."]
+[node name="Root" type="Control" parent="." unique_id=550715293]
 unique_name_in_owner = true
 layout_mode = 3
 anchors_preset = 15
@@ -28,7 +27,7 @@ grow_horizontal = 2
 grow_vertical = 2
 theme = ExtResource("2_theme")
 
-[node name="Background" type="ColorRect" parent="Root"]
+[node name="Background" type="ColorRect" parent="Root" unique_id=1346340160]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -37,7 +36,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.07, 0.08, 0.1, 1)
 
-[node name="BlurOverlay" type="ColorRect" parent="Root"]
+[node name="BlurOverlay" type="ColorRect" parent="Root" unique_id=1518276744]
 visible = false
 material = SubResource("ShaderMaterial_loading_blur")
 layout_mode = 1
@@ -48,7 +47,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Center" type="CenterContainer" parent="Root"]
+[node name="Center" type="CenterContainer" parent="Root" unique_id=431112655]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -56,18 +55,18 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="Root/Center"]
+[node name="VBox" type="VBoxContainer" parent="Root/Center" unique_id=1192034688]
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
 theme_override_constants/separation = 14
 
-[node name="Title" type="Label" parent="Root/Center/VBox"]
+[node name="Title" type="Label" parent="Root/Center/VBox" unique_id=729719592]
 layout_mode = 2
 theme_override_font_sizes/font_size = 40
 text = "The Unruly Few"
 horizontal_alignment = 1
 
-[node name="MessageLabel" type="Label" parent="Root/Center/VBox"]
+[node name="MessageLabel" type="Label" parent="Root/Center/VBox" unique_id=240161249]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
@@ -76,7 +75,7 @@ text = "Loading ..."
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="ProgressBar" type="ProgressBar" parent="Root/Center/VBox"]
+[node name="ProgressBar" type="ProgressBar" parent="Root/Center/VBox" unique_id=1556601725]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 10)
 layout_mode = 2
@@ -84,7 +83,7 @@ max_value = 1.0
 step = 0.001
 show_percentage = false
 
-[node name="TipLabel" type="Label" parent="Root/Center/VBox"]
+[node name="TipLabel" type="Label" parent="Root/Center/VBox" unique_id=631837430]
 unique_name_in_owner = true
 modulate = Color(1, 1, 1, 0.6)
 custom_minimum_size = Vector2(0, 44)
@@ -93,7 +92,7 @@ theme_override_font_sizes/font_size = 12
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="CancelButton" type="Button" parent="Root/Center/VBox"]
+[node name="CancelButton" type="Button" parent="Root/Center/VBox" unique_id=2047615849]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4

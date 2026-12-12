@@ -313,6 +313,9 @@ func state(event: String, args: Array) -> void:
 		"policies":
 			if args.size() >= 1 and args[0] is Array:
 				PolicyEngine.apply_serialized_policies(args[0])
+		"policy_meta":
+			if args.size() >= 1 and args[0] is Dictionary:
+				PolicyEngine.apply_policy_meta(args[0])
 
 
 func props_state(props: Array) -> void:
@@ -427,6 +430,7 @@ func _send_snapshot(peer_id: int) -> void:
 		GDSync.call_func_on(peer_id, snapshot_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
 	GDSync.call_func_on(peer_id, state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
 	GDSync.call_func_on(peer_id, state, "policies", [PolicyEngine.serialize_policies()])
+	GDSync.call_func_on(peer_id, state, "policy_meta", [PolicyEngine.serialize_policy_meta()])
 	if day_night != null:
 		GDSync.call_func_on(peer_id, state, "time", [day_night.time_of_day])
 	for id in builder.gather_progress:
@@ -646,6 +650,7 @@ func req_attack_citizen(citizen_id: String) -> void:
 func _on_policies_changed() -> void:
 	if _online() and GDSync.is_host() and _has_other_peers():
 		GDSync.call_func(state, "policies", [PolicyEngine.serialize_policies()])
+		GDSync.call_func(state, "policy_meta", [PolicyEngine.serialize_policy_meta()])
 
 
 # --- Server Handlers ---

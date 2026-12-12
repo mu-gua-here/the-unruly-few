@@ -38,6 +38,9 @@ func _exit_tree() -> void:
 
 
 func _restore_audio() -> void:
+	if _entrance_tween != null and _entrance_tween.is_valid():
+		_entrance_tween.kill()
+		_entrance_tween = null
 	if _audio_faded:
 		AudioServer.set_bus_volume_db(0, _saved_master_db)
 		_audio_faded = false
@@ -56,6 +59,8 @@ func is_open() -> bool:
 
 func _on_game_over(reason: String) -> void:
 	reason_label.text = reason
+	if restart_button != null:
+		restart_button.text = "Restart" if Globals.is_offline() else "Respawn"
 	if eyebrow_label != null:
 		eyebrow_label.text = "THE SETTLEMENT HAS FALLEN" if "settlement" in reason.to_lower() else "YOUR JOURNEY HAS ENDED"
 	_update_summary_stats()
@@ -109,4 +114,7 @@ func _on_restart_pressed() -> void:
 	Globals.is_game_over = false
 	visible = false
 	_restore_audio()
-	get_tree().reload_current_scene()
+	if Globals.is_offline():
+		get_tree().reload_current_scene()
+	elif Globals.player != null and Globals.player.has_method("respawn"):
+		Globals.player.call("respawn")
