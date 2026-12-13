@@ -182,6 +182,23 @@ func _save_before_quit() -> void:
 	if _quit_saved or not CloudAccount.is_logged_in():
 		return
 	_quit_saved = true
+	await _await_cloud_save(tree)
+
+
+## For exits that change scene without going through the PauseMenu or the window-close handler (the game over screen's Quit,
+## leave_to_menu): saves the cloud profile and waits for the reply (with a timeout) before the caller changes scene.
+## Does nothing for guests, after a save already ran, or before the cloud profile was applied to the player (a half-loaded
+## session would otherwise overwrite the real profile with default stats).
+func save_cloud_profile() -> void:
+	var tree := get_tree()
+	if tree == null or _quit_saved or not _cloud_applied or not CloudAccount.is_logged_in():
+		return
+	_quit_saved = true
+	tree.paused = false # a paused tree would stall the HTTP request
+	await _await_cloud_save(tree)
+
+
+func _await_cloud_save(tree: SceneTree) -> void:
 	var state := {"done": false}
 	var run_save := func() -> void:
 		await CloudAccount.save_player_data()
@@ -963,5 +980,6 @@ func leave_to_menu(notice: String) -> void:
 		return
 	_exiting = true
 	Globals.menu_notice = notice
+	await save_cloud_profile()
 	get_tree().paused = false
 	get_tree().change_scene_to_file(MENU_SCENE)

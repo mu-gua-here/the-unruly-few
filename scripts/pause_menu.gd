@@ -83,6 +83,7 @@ const REBIND_ROWS := [
 	["Drop carried item", &"drop"],
 	["Drop all carried items", &"drop_all_display"],
 	["Attack", &"attack"],
+	["Destroy / damage (huts, bushes, entities)", &"destroy"],
 	["Sleep in shelter", &"grab"],
 	["Sleep", &"sleep"],
 	["Build menu", &"build_toggle"],
@@ -121,7 +122,7 @@ const TUTORIAL_CARDS := [
 	},
 	{
 		"title": "Claim a patch of ground",
-		"text": "Press [b]R[/b] for the Build Menu (Buildings & Zones), [b]B[/b] for quick placement, or [b]Y[/b] to paint zones. Use [b]1–0[/b] for the hotbar, [b]X[/b] (in build mode) to demolish, and [b]Esc[/b] to leave.",
+		"text": "Press [b]J[/b] for the Build Menu (Buildings & Zones), [b]B[/b] for quick placement, or [b]Y[/b] to paint zones. Use [b]1–0[/b] for the hotbar, [b]X[/b] (in build mode) to demolish, and [b]Esc[/b] to leave.",
 	},
 	{
 		"title": "Take in the whole valley",
@@ -129,7 +130,7 @@ const TUTORIAL_CARDS := [
 	},
 	{
 		"title": "Look after yourself",
-		"text": "Carry fruit, then hold [b]F[/b] to eat. Hold [b]U[/b] (anytime at night, or under 80% energy) to sleep - time races ahead until you get up or something hurts you. Playing offline? Use the game-speed keys to set your own pace.",
+		"text": "Carry fruit, then hold [b]C[/b] to eat. Hold [b]U[/b] (anytime at night, or under 80% energy) to sleep - time races ahead until you get up or something hurts you. Playing offline? Use the game-speed keys to set your own pace.",
 	},
 ]
 
@@ -602,10 +603,11 @@ func _snapshot_default_keybinds() -> void:
 		return
 	for row in REBIND_ROWS:
 		var action: StringName = row[1]
+		if not InputMap.has_action(action):
+			continue
 		var saved: Array[InputEvent] = []
-		if InputMap.has_action(action):
-			for ev in InputMap.action_get_events(action):
-				saved.append(ev.duplicate())
+		for ev in InputMap.action_get_events(action):
+			saved.append(ev.duplicate())
 		_project_default_keybinds[action] = saved
 
 func _build_keybinds_ui() -> void:
@@ -697,6 +699,8 @@ func _apply_rebind(action: StringName, new_event: InputEvent) -> void:
 func _reset_all_keybinds() -> void:
 	_listening_action = &""
 	for action in _project_default_keybinds:
+		if not InputMap.has_action(action):
+			continue
 		InputMap.action_erase_events(action)
 		for ev in _project_default_keybinds[action]:
 			InputMap.action_add_event(action, ev.duplicate())
@@ -784,6 +788,8 @@ func _load_settings() -> void:
 	_tutorial_seen = config.get_value("tutorial", "seen", _tutorial_seen)
 	for row in REBIND_ROWS:
 		var action: StringName = row[1]
+		if not InputMap.has_action(action):
+			continue
 		var key := String(action)
 		if config.has_section_key("keybinds", key):
 			var events = config.get_value("keybinds", key, [])

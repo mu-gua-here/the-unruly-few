@@ -73,6 +73,7 @@ func _rebuild_face(root: Node3D, days: int, facing_sign: float) -> void:
 
 	for g in range(groups):
 		var col := g % cols
+		@warning_ignore("integer_division")
 		var row := g / cols
 		var count_in_group := mini(5, days - g * 5)
 

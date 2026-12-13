@@ -287,11 +287,15 @@ func _update_eating(delta: float) -> void:
 
 # --- Fighting back: swings at the nearest citizen or remote player within reach, with a forward lunge. ---
 const ATTACK_ACTION := &"attack"
+const DESTROY_ACTION := &"destroy"
 const ATTACK_REACH := 2.5 # flat metres
+const DESTROY_REACH := 4.0 # flat metres for aimed/nearest destruction
 const ATTACK_DAMAGE := 5.0 # same as a citizen's hit on you (Citizen.attack_damage)
 const ATTACK_KNOCKBACK := 5.0
 const ATTACK_LUNGE := 17.0
+const DESTROY_LUNGE := 6.0
 const ATTACK_COOLDOWN_MS := 500
+const DESTROY_MAX_PROGRESS_STEP := 0.35 # matches WorldSync.MAX_CHOP_STEP so online clients sync each hit
 const LUNGE_ENERGY := 0.2
 const LUNGE_HUNGER := 0.1
 var _last_attack_ms := -ATTACK_COOLDOWN_MS
@@ -327,11 +331,115 @@ func _try_attack(_direction: Vector3) -> void:
 		else:
 			target_citizen.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
 
-func _nearest_attackable_player() -> NetPlayer:
+func _try_destroy(_direction: Vector3) -> void:
+	if builder == null:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_attack_ms < ATTACK_COOLDOWN_MS:
+		return
+	_last_attack_ms = now
+	var delta_vel := _direction * DESTROY_LUNGE if velocity.length() > 0.0 else _direction
+	velocity += delta_vel * vitality_mult
+	energy -= LUNGE_ENERGY * 0.5
+	hunger -= LUNGE_HUNGER * 0.5
+	if is_on_floor():
+		velocity.y = maxf(velocity.y, 1.5)
+	var target := _aimed_destroy_target(Globals.aim_position())
+	if target.is_empty():
+		return
+	match target.get("kind", ""):
+		"player":
+			var target_player := target["node"] as NetPlayer
+			if target_player != null:
+				if Globals.online_client:
+					if Globals.world_sync != null:
+						Globals.world_sync.req_attack_player(target_player.owner_id)
+				else:
+					GDSync.call_func_on(target_player.owner_id, target_player.apply_damage, ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+		"citizen":
+			var target_citizen := target["node"] as Node3D
+			if target_citizen != null:
+				if Globals.online_client:
+					var c_data = target_citizen.get("data")
+					if Globals.world_sync != null and c_data != null:
+						Globals.world_sync.req_attack_citizen(c_data.id)
+				else:
+					target_citizen.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+		"demolish":
+			var id: String = target["id"]
+			var step := clampf(1.0 / builder.get_demolish_time(id), 0.2, DESTROY_MAX_PROGRESS_STEP)
+			builder.add_demolish_progress(id, step)
+			Audio.play(Builder.SFX_REMOVE, -20)
+		"gatherable":
+			var id: String = target["id"]
+			var si: int = builder.get_structure_index(id)
+			var gather_time: float = maxf(builder.structures[si].gather_time, 0.1) if si >= 0 else 3.0
+			var step := clampf(1.0 / gather_time, 0.2, DESTROY_MAX_PROGRESS_STEP)
+			var result: Dictionary = builder.add_chop_progress(id, step, false)
+			if result.get("completed", false):
+				hunger += result.get("hunger_bonus", 0.0)
+			Audio.play(Builder.SFX_REMOVE, -20)
+
+func _aimed_destroy_target(screen_pos: Vector2) -> Dictionary:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		var from := camera.project_ray_origin(screen_pos)
+		var dir := camera.project_ray_normal(screen_pos)
+		var query := PhysicsRayQueryParameters3D.create(from, from + dir * PROP_PICK_RAY_LENGTH)
+		query.exclude = [get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var collider := hit.collider as Node
+			while collider != null:
+				if collider is NetPlayer:
+					var avatar := collider as NetPlayer
+					if not avatar._is_mine() and avatar.net_position != Vector3.ZERO \
+							and absf(avatar.global_position.y - global_position.y) <= 1.8 \
+							and Builder.flat_distance(avatar.global_position, global_position) <= DESTROY_REACH:
+						return {"kind": "player", "node": avatar}
+					break
+				if collider.is_in_group("citizen") and collider.has_method("hit_by_player") \
+						and collider.get("is_in_hut") != true \
+						and absf((collider as Node3D).global_position.y - global_position.y) <= 1.8 \
+						and Builder.flat_distance((collider as Node3D).global_position, global_position) <= DESTROY_REACH:
+					return {"kind": "citizen", "node": collider}
+				collider = collider.get_parent()
+
+	var site_id: String = builder.pick_site_in_screen(screen_pos, global_position, DESTROY_REACH)
+	if site_id != NO_ID and builder.can_demolish(site_id):
+		return {"kind": "demolish", "id": site_id}
+
+	var obj_id: String = builder.pick_object_at(screen_pos)
+	if obj_id != NO_ID:
+		var si: int = builder.get_structure_index(obj_id)
+		if si >= 0 and builder.structures[si].gatherable:
+			var reach := maxf(DESTROY_REACH, builder.get_gather_reach(obj_id))
+			if _distance_to(builder.get_structure_position(obj_id)) <= reach:
+				return {"kind": "gatherable", "id": obj_id}
+
+	if camera != null:
+		var from := camera.project_ray_origin(screen_pos)
+		var dir := camera.project_ray_normal(screen_pos)
+		var struct_query := PhysicsRayQueryParameters3D.create(
+			from, from + dir * Builder.PICK_RAY_LENGTH, builder.pick_collision_mask | builder.ground_collision_mask)
+		struct_query.exclude = builder._pick_excludes()
+		var struct_hit := get_world_3d().direct_space_state.intersect_ray(struct_query)
+		if not struct_hit.is_empty():
+			var hit_point: Vector3 = (struct_hit.position as Vector3) + dir * 0.05
+			var struct_id: String = builder.get_structure_at_point(hit_point, 0.0)
+			if struct_id != NO_ID and _flat_distance_to(builder.get_structure_position(struct_id)) <= DESTROY_REACH:
+				if builder.can_demolish(struct_id):
+					return {"kind": "demolish", "id": struct_id}
+				var si: int = builder.get_structure_index(struct_id)
+				if si >= 0 and builder.structures[si].gatherable:
+					return {"kind": "gatherable", "id": struct_id}
+	return {}
+
+func _nearest_attackable_player(max_reach: float = ATTACK_REACH) -> NetPlayer:
 	if Globals.network == null or Globals.network.net_players == null:
 		return null
 	var best: NetPlayer = null
-	var best_dist := ATTACK_REACH
+	var best_dist := max_reach
 	for child in Globals.network.net_players.get_children():
 		var avatar := child as NetPlayer
 		if avatar == null or avatar._is_mine() or avatar.net_position == Vector3.ZERO or absf(avatar.global_position.y - global_position.y) > 1.8:
@@ -343,9 +451,9 @@ func _nearest_attackable_player() -> NetPlayer:
 	return best
 
 ## The citizen a swing would hit right now (null = nobody in reach)
-func _nearest_attackable() -> Node3D:
+func _nearest_attackable(max_reach: float = ATTACK_REACH) -> Node3D:
 	var best: Node3D = null
-	var best_dist := ATTACK_REACH
+	var best_dist := max_reach
 	for c in get_tree().get_nodes_in_group("citizen"):
 		if not c.has_method("hit_by_player") or c.get("is_in_hut") == true or absf(c.global_position.y - global_position.y) > 1.8:
 			continue
@@ -449,7 +557,7 @@ func _update_grab() -> void:
 		top.release(Vector3(velocity.x, 0.0, velocity.z))
 	var full := _held_props.size() >= ResourceProp.MAX_CARRY
 	_update_pick_hover(false, full) # outlines the prop / bush under the cursor; a left click grabs it (_try_click_grab)
-	var drop_hint := ("   [Q] Drop  (hold [Q]: all)" + ("   [F] Eat" if _holding_food() else "")) if not _held_props.is_empty() else ""
+	var drop_hint := ("   [Q] Drop  (hold [Q]: all)" + ("   [C] Eat" if _holding_food() else "")) if not _held_props.is_empty() else ""
 	if _hover_prop != null:
 		if _hover_prop.is_log():
 			_set_grab_hint("Click to grab log%s" % drop_hint)
@@ -465,8 +573,8 @@ func _update_grab() -> void:
 	else:
 		_set_grab_hint("")
 
-# Holding fruit: hold F to eat it right out of your hands, one bite per EAT_BITE_INTERVAL (offline / host only, like eating at the store)
-const EAT_HELD_KEY := KEY_F
+# Holding fruit: hold C to eat it right out of your hands, one bite per EAT_BITE_INTERVAL (offline / host only, like eating at the store)
+const EAT_HELD_KEY := KEY_C
 var _eat_held_timer := 0.0
 var mobile_eat_held := false
 var mobile_bury_held := false
@@ -1070,6 +1178,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(ATTACK_ACTION) and not event.is_echo():
 		_try_attack(direction)
+		return
+	if event.is_action_pressed(DESTROY_ACTION) and not event.is_echo():
+		_try_destroy(direction)
 		return
 	# Click-AND-HOLD to gather a resource OR help build a construction site --
 	# same gesture, branches on what's under the cursor (see _try_start_work).

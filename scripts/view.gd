@@ -33,6 +33,11 @@ enum DragState { NONE, PENDING, ROTATING, BLOCKED }
 @export var wheel_zoom_speed := 0.5
 @export var wheel_rotate_sensitivity := 0.7
 @export var pinch_zoom_speed := 0.5
+## Two-finger trackpad pan (outside pointer lock) camera orbit speed, kept separate from mouse_sensitivity. Godot 4.8 changed how
+## macOS/Linux report pan gestures, so the old shared value felt far too fast; lower this if it still does
+@export_range(0.01, 2.0) var pan_sensitivity := 0.1
+## Largest pan delta (per axis) accepted from a single event, so one big trackpad/momentum event can't whip the camera round
+@export var pan_max_delta := 6.0
 @export var web_auto_pointer_lock := true
 
 @export_category("First person")
@@ -305,12 +310,13 @@ func _input(event: InputEvent) -> void:
 		_drag_state = DragState.NONE
 
 	if event is InputEventPanGesture:
-		camera_rotation.y -= event.delta.x * mouse_sensitivity
-		camera_rotation.x -= event.delta.y * mouse_sensitivity
+		var pan: Vector2 = event.delta.clamp(Vector2(-pan_max_delta, -pan_max_delta), Vector2(pan_max_delta, pan_max_delta))
+		camera_rotation.y -= pan.x * pan_sensitivity
+		camera_rotation.x -= pan.y * pan_sensitivity
 		_clamp_pitch()
 	elif event is InputEventMouseButton and event.pressed and _web_wheel() \
 			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
-		var amount := clampf(event.factor, 0.0, 10.0)
+		var amount := clampf(event.factor, 0.0, 2.0)
 		var zoom_step := amount * (pinch_zoom_speed if (event.ctrl_pressed or event.meta_pressed) else wheel_zoom_speed)
 		var orbit_step := amount * wheel_rotate_sensitivity
 		match event.button_index:

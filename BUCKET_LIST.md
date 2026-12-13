@@ -18,6 +18,7 @@ Major things that have yet to be added to the game
 		1bii. Food buckets
 		1biii. Hay stockpile
 	1c. Design bonfire mesh
+2. Torches that players can carry in the night
 
 
 ### MID PRIORITY

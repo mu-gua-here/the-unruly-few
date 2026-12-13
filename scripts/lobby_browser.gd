@@ -63,6 +63,7 @@ func close() -> void:
 	visible = false
 	set_process(false)
 	_awaiting_list = false
+	_finish_refresh()
 
 
 func _input(event: InputEvent) -> void:

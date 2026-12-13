@@ -47,6 +47,12 @@ func _restore_audio() -> void:
 
 
 func _on_quit_pressed() -> void:
+	quit_button.disabled = true
+	restart_button.disabled = true
+	var network := Globals.network as Network
+	if network != null:
+		quit_button.text = "Saving..."
+		await network.save_cloud_profile()
 	Globals.is_game_over = false
 	visible = false
 	_restore_audio()

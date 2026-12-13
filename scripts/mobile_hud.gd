@@ -20,6 +20,7 @@ const MOUSE_POINTER := -100 # pointer id for a real mouse (touchscreen laptops)
 
 @onready var _context_buttons := {
 	"drop": $SafeArea/ContextButtons/DropButton,
+	"feedback": $SafeArea/ContextButtons/FeedbackButton,
 	"eat": $SafeArea/ContextButtons/EatButton,
 	"sleep": $SafeArea/ContextButtons/SleepButton,
 	"bury": $SafeArea/ContextButtons/BuryButton,
@@ -49,6 +50,7 @@ func _ready() -> void:
 	# Drop: tap = put down the top item (Q), hold = put down everything (hold E, the "grab" action)
 	_bind(_context_buttons["drop"], _on_drop_down, _on_drop_up)
 	_bind(_context_buttons["attack"], _on_attack_pressed)
+	_bind(_context_buttons["feedback"], _on_feedback_pressed)
 	_bind(_context_buttons["eat"], _set_player_flag.bind("mobile_eat_held", true), _set_player_flag.bind("mobile_eat_held", false))
 	_bind(_context_buttons["bury"], _set_player_flag.bind("mobile_bury_held", true), _set_player_flag.bind("mobile_bury_held", false))
 	_bind(_context_buttons["sleep"], _on_sleep_button.bind(true), _on_sleep_button.bind(false))
@@ -175,6 +177,8 @@ func _refresh_context_buttons() -> void:
 	var available := PackedStringArray()
 	if player != null and player.has_method("mobile_context_actions"):
 		available = player.call("mobile_context_actions")
+	if _feedback_board_in_reach() != null:
+		available.append("feedback") # phones have no E key to read the feedback board
 	for id in _context_buttons:
 		var btn: Button = _context_buttons[id]
 		var applicable := available.has(id)
@@ -255,6 +259,20 @@ func _on_drop_up() -> void:
 func _set_player_flag(prop: String, value: bool) -> void:
 	if Globals.player != null:
 		Globals.player.set(prop, value)
+
+
+func _on_feedback_pressed() -> void:
+	var board := _feedback_board_in_reach()
+	if board != null:
+		board.open_feedback()
+
+
+func _feedback_board_in_reach() -> FeedbackBoard:
+	for node in get_tree().get_nodes_in_group("feedback_board"):
+		var board := node as FeedbackBoard
+		if board != null and board.can_open_now():
+			return board
+	return null
 
 
 func _on_attack_pressed() -> void:

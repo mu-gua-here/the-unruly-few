@@ -63,6 +63,11 @@ func open_feedback() -> void:
 	window.open()
 	opened.emit()
 
+## True while the player stands close enough to read the board and the window isn't already open (the touch HUD shows its
+## "Read" button on this, since phones have no E key)
+func can_open_now() -> bool:
+	return _player_within(reach) and not _editor_open()
+
 func _editor_open() -> bool:
 	var window = get_tree().get_first_node_in_group("feedback_window")
 	return window != null and window.is_open()

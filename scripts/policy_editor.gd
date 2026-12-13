@@ -876,7 +876,7 @@ func _refresh_jobs(force := false) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		var lbl := Label.new()
-		lbl.text = role["leader_title"]
+		lbl.text = role["leader"]
 		lbl.custom_minimum_size = Vector2(180, 0)
 		PolicyCatalog.tint(lbl, PolicyCatalog.COLOR_NAME)
 		row.add_child(lbl)

@@ -221,6 +221,11 @@ func _ready():
 	if _water_probe != null and _water_probe.shape is CapsuleShape3D:
 		_feet_offset = (_water_probe.shape as CapsuleShape3D).height * 0.5 - _water_probe.position.y # the capsule is centred on the origin, not standing on it
 	
+	# The agent's path points lie on the navmesh floor but this body's origin is its capsule centre, ~_feet_offset higher. Without this offset
+	# every waypoint is that far away in 3D, so "reached the waypoint" (path_desired_distance) is judged too late or never, and walking
+	# towards it slows or stalls. Raising the path points by the same amount makes the distances flat, like the heading.
+	nav_agent.path_height_offset = -_feet_offset
+	
 	nav_agent.velocity_computed.connect(_on_velocity_computed)
 	
 	# Create the override material
@@ -360,6 +365,19 @@ func _physics_process(delta):
 		if attack_cooldown > 0.0:
 			attack_cooldown -= delta
 
+	# set_new_destination() refused a target that has no route from here (see _goal_reachable): write it off before any path query is made
+	if _dest_unreachable:
+		_dest_unreachable = false
+		if is_gathering:
+			if not _warned_unreachable:
+				_warned_unreachable = true
+				push_warning("Citizen %s: gather target %s is not reachable on the navmesh -- picking another tree." % [name, gather_target_id])
+			_unreachable_targets[gather_target_id] = Time.get_ticks_msec() / 1000.0 + UNREACHABLE_RETRY_TIME
+			is_gathering = false
+			_start_gathering()
+		else:
+			_abandon_unreachable_path()
+	
 	# One navigation query trigger per frame: is_navigation_finished() / is_target_reachable() / get_next_path_position()
 	# all run update_navigation() (the path query) internally, so ask once, and never before the navmesh has synced.
 	var nav_ready := _navigation_ready() and _near_navmesh and _has_nav_target and not collapsed and not swimming # (swimming: _swim_wanted, no path queries)
@@ -392,8 +410,8 @@ func _physics_process(delta):
 			var chase_dir := Vector3(chase_pos.x - global_position.x, 0.0, chase_pos.z - global_position.z)
 			_wanted_velocity = chase_dir.normalized() * actual_speed if chase_dir.length() > 0.1 else Vector3.ZERO
 		elif not nav_finished:
-			var next = nav_agent.get_next_path_position()
-			var direction = (next - global_position).normalized()
+			var next = _round_huts(nav_agent.get_next_path_position())
+			var direction := _flat_direction(next)
 			_wanted_velocity = Vector3(direction.x * actual_speed, 0.0, direction.z * actual_speed)
 		else:
 			_wanted_velocity = Vector3.ZERO
@@ -426,8 +444,8 @@ func _physics_process(delta):
 		else:
 			_unreachable_time = 0.0
 			_unreachable_general = 0.0
-			var next = nav_agent.get_next_path_position()
-			var direction = (next - global_position).normalized()
+			var next = _round_huts(nav_agent.get_next_path_position())
+			var direction := _flat_direction(next)
 			var desired_velocity := Vector3(direction.x * actual_speed, 0.0, direction.z * actual_speed)
 			
 			if nav_agent.avoidance_enabled and not is_chasing_player:
@@ -589,6 +607,12 @@ func _leave_hut() -> void:
 		out = Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
 	out = out.normalized().rotated(Vector3.UP, randf_range(-0.6, 0.6))
 	var spot := _hut_center + out * HUT_EXIT_DISTANCE
+	# Never step out into the walled-in middle of the huts: swing round to the nearest side that is open
+	if builder != null:
+		for swing in [0.8, -0.8, 1.6, -1.6, 2.4, -2.4, PI]:
+			if not builder.is_blocked_by_huts(spot, 0.0, false):
+				break
+			spot = _hut_center + out.rotated(Vector3.UP, swing) * HUT_EXIT_DISTANCE
 	var map: RID = nav_agent.get_navigation_map()
 	if NavigationServer3D.map_get_iteration_id(map) != 0:
 		var on_mesh := NavigationServer3D.map_get_closest_point(map, spot)
@@ -637,6 +661,19 @@ func _tick_in_hut(delta: float) -> void:
 
 func _on_velocity_computed(safe_velocity: Vector3):
 	_wanted_velocity = Vector3(safe_velocity.x, 0.0, safe_velocity.z)
+
+## Unit heading towards `target` on the ground plane. Path points lie on the navmesh floor but a citizen's origin is its capsule centre
+## (~1 m up), so a 3D direction pointed partly downward and the walking speed shrank the closer they got to every waypoint.
+func _flat_direction(target: Vector3) -> Vector3:
+	var flat := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
+	return flat.normalized() if flat.length_squared() > 0.0001 else Vector3.ZERO
+
+## The navmesh was baked without the huts, so a path can cut straight through one. If the leg to `next` crosses a hut, head for a
+## corner of it first (see Builder.hut_detour): an obstacle's avoidance only slows a citizen who walks into it, it never routes round it.
+func _round_huts(next: Vector3) -> Vector3:
+	if builder == null:
+		return next
+	return builder.hut_detour(global_position, next, nav_agent.get_final_position())
 
 # Derives housing status directly from builder.buildings (the source of
 # truth for occupancy) instead of a since-removed has_housing_for() call.
@@ -1277,8 +1314,34 @@ func set_new_destination(target: Vector3):
 		return # navmesh not synced yet: the policies ask again within half a second
 	if _has_nav_target and nav_agent.target_position.distance_squared_to(_swim_goal) < 0.04:
 		return # destination barely moved: avoid re-dirtying the NavigationAgent3D path
+	# Check the route BEFORE the NavigationAgent3D sees the target. The engine prints "Invalid navigation index or connection pointers"
+	# (is_reachable == false) the moment a path query is made towards a piece of navmesh that is not connected to this citizen's own, and
+	# is_navigation_finished() / is_target_reachable() run that query themselves, so guarding after the fact still logs it once per target.
+	var swimming_now := is_in_fluid() and not is_on_floor() # (a swimmer heads straight for _swim_goal, no path queries)
+	if not swimming_now and not _goal_reachable(_swim_goal):
+		_has_nav_target = false
+		nav_agent.target_position = global_position # trivial query from our own spot
+		_dest_unreachable = true # handled in _physics_process (written off, or another tree is picked)
+		return
+	_dest_unreachable = false
 	_has_nav_target = true
 	nav_agent.target_position = _swim_goal
+
+# Cached reachability of the last destination (can_reach() is a full path query: repaths towards a prop that barely moved reuse it)
+var _dest_unreachable := false
+var _reach_goal := Vector3.INF
+var _reach_ok := true
+var _reach_cache_until_ms := 0
+const REACH_CACHE_MS := 2000
+
+func _goal_reachable(goal: Vector3) -> bool:
+	var now := Time.get_ticks_msec()
+	if now < _reach_cache_until_ms and _reach_goal != Vector3.INF and _reach_goal.distance_squared_to(goal) < 1.0:
+		return _reach_ok
+	_reach_ok = can_reach(goal)
+	_reach_goal = goal
+	_reach_cache_until_ms = now + REACH_CACHE_MS
+	return _reach_ok
 
 # --- Swimming ---
 const SWIM_DETOUR_ANGLE := deg_to_rad(70.0)

@@ -134,6 +134,7 @@ var _cell_ids: Dictionary = {} # Vector3i -> id, for every placed structure
 
 var buildings: Dictionary = {} # id (String) -> BuildingInstance, for placed HOUSE/SHOP/WORKPLACE structures
 var _structure_obstacles: Dictionary = {} # id (String) -> NavigationObstacle3D, runtime avoidance for placed structures
+const HUT_OBSTACLE_MARGIN := 0.15 # a hut's avoidance wall sits this far outside its cell edge, so a citizen's body never grazes the hut
 
 var construction_sites: Dictionary = {} # id (String) -> ConstructionSite, for structures still being built
 var _site_cells: Dictionary = {} # Vector3i -> site id
@@ -989,12 +990,25 @@ func _register_structure(structure_index: int, cell: Vector3i, rotation_y: float
 	if not structure.gatherable and not _structure_obstacles.has(id):
 		var obstacle := NavigationObstacle3D.new()
 		obstacle.radius = 1.2 if structure.type == Structure.Type.HOUSE else 2.3
-		obstacle.height = 3.0
+		obstacle.height = 12.0 # tall, and based well below the cell (see the position below): avoidance only counts an obstacle that overlaps the agent's height band
 		obstacle.use_3d_avoidance = false
 		obstacle.avoidance_layers = 2
 		obstacle.avoidance_enabled = true
+		if structure.type == Structure.Type.HOUSE:
+			# A hut fills its whole cell. A radius obstacle is only a soft, dynamic nudge on agents' velocities (and the old 1.2 radius was
+			# smaller than the hut), while the navmesh was baked without the hut, so paths still ran straight through it. A static footprint
+			# polygon is a hard wall for avoidance: citizens slide along it instead of walking into it.
+			# Winding matters: Godot pushes agents IN for clockwise vertices (seen from above) and OUT for counter-clockwise ones. This was
+			# wound clockwise, which is why citizens ignored the hut. Counter-clockwise (x right, z down on screen) keeps them outside.
+			var half := world.cell_size.x * 0.5 + HUT_OBSTACLE_MARGIN
+			obstacle.vertices = PackedVector3Array([
+				Vector3(-half, 0.0, -half),
+				Vector3(-half, 0.0, half),
+				Vector3(half, 0.0, half),
+				Vector3(half, 0.0, -half),
+			])
 		add_child(obstacle)
-		obstacle.global_position = cell_to_world(cell)
+		obstacle.global_position = cell_to_world(cell) - Vector3.UP * world.cell_size.y # (the cell's centre is only ~1 m below a citizen's head: too thin an overlap to count)
 		_structure_obstacles[id] = obstacle
 
 	return id
@@ -2293,8 +2307,15 @@ func try_birth(parent: Node3D) -> bool:
 		baby.data = null # before add_child: Citizen._ready only makes its own data when there is none
 		baby.name = "Citizen_%d" % _citizen_counter
 		add_child(baby)
-	var offset := Vector2.from_angle(randf() * TAU) * 1.2
-	baby.global_position = parent.global_position + Vector3(offset.x, 0.3, offset.y)
+	# Next to the parent, but never on a hut or in a walled-in gap between huts: widen the circle until a spot is clear
+	var baby_pos := parent.global_position + Vector3(0.0, 0.3, 0.0)
+	for attempt in 16:
+		var offset := Vector2.from_angle(randf() * TAU) * (1.2 + 0.5 * attempt)
+		var candidate := parent.global_position + Vector3(offset.x, 0.3, offset.y)
+		if not is_blocked_by_huts(candidate):
+			baby_pos = candidate
+			break
+	baby.global_position = baby_pos
 	citizens.append(baby)
 	return true
 
@@ -2339,6 +2360,151 @@ const CITIZEN_SPAWN_RADIUS := 20.0 # metres around the player's spawn point
 const CITIZEN_SPAWN_TRIES := 40
 const CITIZEN_SPAWN_GAP := 1.5 # metres a new citizen keeps from the ones already there (stacked capsules shove each other away)
 
+const HUT_CLEARANCE := 1.0 # metres kept clear around a hut's footprint when placing someone
+const HUT_ENCLOSE_REACH_CELLS := 2.5 # huts this many cells away (both axes) count as walling a spot in
+const HUT_ENCLOSE_QUADRANTS := 3 # huts in this many of the 4 quadrants around a spot = boxed in (the middle of a square of huts)
+
+## True if `pos` is on a hut (footprint + HUT_CLEARANCE), or boxed in by huts on three or four sides, like the middle of the square the
+## four starting huts make: somebody placed there can't get out. Used for spawning citizens and for where they step out of a hut.
+func is_blocked_by_huts(pos: Vector3, clearance := HUT_CLEARANCE, check_footprint := true) -> bool:
+	if world == null:
+		return false
+	var half := world.cell_size.x * 0.5 + HUT_OBSTACLE_MARGIN + clearance
+	var reach := world.cell_size.x * HUT_ENCLOSE_REACH_CELLS
+	var quadrants: Array[bool] = [false, false, false, false]
+	for id in shelter_ids():
+		var hut := get_structure_position(id)
+		if hut == Vector3.INF:
+			continue
+		var dx := hut.x - pos.x
+		var dz := hut.z - pos.z
+		if check_footprint and absf(dx) <= half and absf(dz) <= half:
+			return true
+		if absf(dx) <= reach and absf(dz) <= reach:
+			quadrants[(0 if dx >= 0.0 else 1) + (0 if dz >= 0.0 else 2)] = true
+	var walled := 0
+	for q in quadrants:
+		if q:
+			walled += 1
+	return walled >= HUT_ENCLOSE_QUADRANTS
+
+# --- Is a spot on the main navmesh? ---
+# A path query towards a piece of navmesh that is cut off from the rest makes the engine print "Invalid navigation index or connection pointers"
+# (and that query is the only way to find out), so each 2 m ground cell is asked ONCE, from one fixed reference point on the main mesh, and the
+# answer is remembered: a cut-off patch costs one error in total instead of one per citizen per destination.
+const REACH_CELL := 2.0
+var _reach_ref := Vector3.INF
+var _cell_on_main: Dictionary = {} # Vector2i -> bool
+
+func goal_on_main_island(goal: Vector3) -> bool:
+	var cell := Vector2i(floori(goal.x / REACH_CELL), floori(goal.z / REACH_CELL))
+	if _cell_on_main.has(cell):
+		return _cell_on_main[cell]
+	var map: RID = get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0:
+		return true # not synced yet: can't tell, and nothing is remembered
+	if _reach_ref == Vector3.INF:
+		var origin: Vector3 = Globals.player.get("spawn_point") if Globals.player != null else Globals.get_player_position()
+		if not origin.is_finite() or origin == Vector3.ZERO:
+			return true
+		_reach_ref = NavigationServer3D.map_get_closest_point(map, origin)
+	var snapped_goal := NavigationServer3D.map_get_closest_point(map, goal)
+	var path := NavigationServer3D.map_get_path(map, _reach_ref, snapped_goal, true)
+	var ok := not path.is_empty() and path[path.size() - 1].distance_to(snapped_goal) < 1.0
+	_cell_on_main[cell] = ok
+	return ok
+
+# --- Walking round huts ---
+# The navmesh was baked without the huts, so a path can run straight through one, and avoidance only slows an agent that heads into a
+# wall, it never plans a way round. So citizens bend their path here: if the straight leg to the next path point cuts across a hut's
+# footprint, they head for the best free corner of it first. Several touching huts act as one block (a corner inside another hut is skipped).
+const HUT_DETOUR_MARGIN := 0.9 # metres off the hut wall that the detour corners sit (clear of the avoidance outline)
+const HUT_BOX_REFRESH_MS := 500
+var _hut_centres: Array[Vector2] = []
+var _hut_centres_ms := -100000
+
+func _refresh_hut_centres() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _hut_centres_ms < HUT_BOX_REFRESH_MS:
+		return
+	_hut_centres_ms = now
+	_hut_centres.clear()
+	for id in shelter_ids():
+		var hut := get_structure_position(id)
+		if hut != Vector3.INF:
+			_hut_centres.append(Vector2(hut.x, hut.z))
+
+## Where to head instead of `to` when the leg from -> to crosses a hut. `final` is where the whole trip ends: a hut that contains it
+## (somebody going to bed) or contains `from` is never detoured round. Returns `to` when nothing is in the way.
+func hut_detour(from: Vector3, to: Vector3, final: Vector3) -> Vector3:
+	if world == null:
+		return to
+	_refresh_hut_centres()
+	if _hut_centres.is_empty():
+		return to
+	var half := world.cell_size.x * 0.5 + HUT_OBSTACLE_MARGIN + HUT_DETOUR_MARGIN
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(to.x, to.z)
+	var goal := Vector2(final.x, final.z)
+	var hit_index := -1
+	var hit_t := INF
+	for i in _hut_centres.size():
+		var c := _hut_centres[i]
+		if _in_box(a, c, half - HUT_DETOUR_MARGIN + 0.2) or _in_box(goal, c, half):
+			continue
+		var t := _segment_box_entry(a, b, c, half - 0.1) # (a hair smaller than the corners' box, so standing on a corner is not "inside")
+		if t >= 0.0 and t < hit_t:
+			hit_t = t
+			hit_index = i
+	if hit_index < 0:
+		return to
+	var centre := _hut_centres[hit_index]
+	var best := Vector2.INF
+	var best_cost := INF
+	for corner in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1)]:
+		var p: Vector2 = centre + corner * half
+		var blocked := false
+		for j in _hut_centres.size():
+			if j != hit_index and _in_box(p, _hut_centres[j], half - 0.05):
+				blocked = true # inside the next hut of a touching block
+				break
+		if blocked:
+			continue
+		var cost := a.distance_to(p) + p.distance_to(b)
+		if cost < best_cost:
+			best_cost = cost
+			best = p
+	if best == Vector2.INF:
+		return to
+	return Vector3(best.x, to.y, best.y)
+
+static func _in_box(p: Vector2, centre: Vector2, half: float) -> bool:
+	return absf(p.x - centre.x) < half and absf(p.y - centre.y) < half
+
+## Fraction (0..1) along a -> b where the segment first enters the square box, or -1 if it never does (slab test)
+static func _segment_box_entry(a: Vector2, b: Vector2, centre: Vector2, half: float) -> float:
+	var d := b - a
+	var t_min := 0.0
+	var t_max := 1.0
+	for axis in 2:
+		var lo := centre[axis] - half
+		var hi := centre[axis] + half
+		if absf(d[axis]) < 0.00001:
+			if a[axis] < lo or a[axis] > hi:
+				return -1.0
+			continue
+		var t1 := (lo - a[axis]) / d[axis]
+		var t2 := (hi - a[axis]) / d[axis]
+		if t1 > t2:
+			var swap := t1
+			t1 = t2
+			t2 = swap
+		t_min = maxf(t_min, t1)
+		t_max = minf(t_max, t2)
+		if t_min > t_max:
+			return -1.0
+	return t_min
+
 func _too_close_to_citizen(pos: Vector3) -> bool:
 	for other in citizens:
 		if is_instance_valid(other) and flat_distance(other.global_position, pos) < CITIZEN_SPAWN_GAP:
@@ -2354,8 +2520,8 @@ func _citizen_spawn_position() -> Vector3:
 	for i in CITIZEN_SPAWN_TRIES:
 		var offset := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * CITIZEN_SPAWN_RADIUS
 		var pos := origin + Vector3(offset.x, 0.0, offset.y)
-		if _too_close_to_citizen(pos):
-			continue
+		if _too_close_to_citizen(pos) or is_blocked_by_huts(pos):
+			continue # (not on a hut, and not in the walled-in middle of the four huts)
 		var ground_y := _ground_height_or_nan(pos)
 		if is_nan(ground_y):
 			continue # nothing to stand on (open sea)
@@ -2365,7 +2531,19 @@ func _citizen_spawn_position() -> Vector3:
 			if ground.get_cell_item(under) == GridMap.INVALID_CELL_ITEM:
 				continue
 		return Vector3(pos.x, ground_y + 1.1, pos.z)
-	# No free land found (ground not ready yet?): fan out around the spawn point instead of stacking everyone on one spot,
+	# No free spot in the random tries: walk outwards in rings from the spawn point until one is clear of the huts, on land and
+	# not on top of another citizen (the spawn point itself is usually the middle of the huts)
+	for ring in range(4, 34, 3):
+		for step in 12:
+			var ring_angle := (float(step) / 12.0 + float(citizens.size()) * 0.137) * TAU
+			var ring_pos := origin + Vector3(cos(ring_angle), 0.0, sin(ring_angle)) * float(ring)
+			if _too_close_to_citizen(ring_pos) or is_blocked_by_huts(ring_pos):
+				continue
+			var ring_y := _ground_height_or_nan(ring_pos)
+			if is_nan(ring_y):
+				continue
+			return Vector3(ring_pos.x, ring_y + 1.1, ring_pos.z)
+	# Nothing at all: fan out around the spawn point instead of stacking everyone on one spot,
 	# stacked capsules shove each other (and used to send citizens flying across the map)
 	var angle := float(citizens.size()) * 2.4
 	return origin + Vector3(cos(angle), 0.0, sin(angle)) * (1.5 + 0.4 * citizens.size())

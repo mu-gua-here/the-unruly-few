@@ -54,6 +54,14 @@ mouse_filter = 2
 theme_override_constants/separation = 8
 alignment = 2
 
+[node name="FeedbackButton" type="Button" parent="SafeArea/ContextButtons" unique_id=1900311507]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Read"
+
 [node name="AttackButton" type="Button" parent="SafeArea/ContextButtons" unique_id=1123957505]
 visible = false
 custom_minimum_size = Vector2(76, 64)

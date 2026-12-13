@@ -2795,7 +2795,6 @@ script = ExtResource("105_innovation")
 discoveries = Array[ExtResource("111_discovery_script")]([ExtResource("107_disc_oral"), ExtResource("108_disc_farming"), ExtResource("109_disc_storage"), ExtResource("110_disc_writing"), ExtResource("122_disc_division")])
 
 [node name="ResearchHUD" type="CanvasLayer" parent="." unique_id=1772407473 node_paths=PackedStringArray("innovation", "window", "icon_button", "toast_panel", "toast_label")]
-visible = false
 script = ExtResource("106_research_hud")
 innovation = NodePath("../Innovation")
 window = NodePath("../ResearchWindow")
