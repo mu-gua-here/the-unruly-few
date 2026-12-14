@@ -70,6 +70,14 @@ focus_mode = 0
 mouse_filter = 2
 text = "Hit"
 
+[node name="DestroyButton" type="Button" parent="SafeArea/ContextButtons"]
+visible = false
+custom_minimum_size = Vector2(76, 64)
+layout_mode = 2
+focus_mode = 0
+mouse_filter = 2
+text = "Destroy"
+
 [node name="BuryButton" type="Button" parent="SafeArea/ContextButtons" unique_id=470674954]
 visible = false
 custom_minimum_size = Vector2(76, 64)

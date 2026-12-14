@@ -2819,7 +2819,7 @@ func get_nearest_gatherable(pos: Vector3, resource_type: String = "", exclude: D
 
 ## The nearest standing bush (a pick-only gatherable, bare or not) to `pos` that is not in `exclude` (id -> time it is ignored until), or NO_ID.
 ## Used by the standing "clear bushes" task: the bush is chopped down, not picked.
-func get_nearest_bush(pos: Vector3, exclude: Dictionary = {}) -> String:
+func get_nearest_bush(pos: Vector3, exclude: Dictionary = {}, citizen: Node = null) -> String:
 	var nearest_id := NO_ID
 	var nearest_dist := INF
 	var now := Time.get_ticks_msec() / 1000.0
@@ -2828,6 +2828,8 @@ func get_nearest_bush(pos: Vector3, exclude: Dictionary = {}) -> String:
 			continue
 		var node = placed_structures[id].get("node")
 		if not (node is Gatherable) or not is_instance_valid(node) or not node.is_pick_only():
+			continue
+		if citizen != null and not PolicyEngine.is_permitted(citizen, Action.Activity.CHOP, placed_structures[id]["position"]):
 			continue
 		var dist := pos.distance_squared_to(placed_structures[id]["position"])
 		if dist < nearest_dist:

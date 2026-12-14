@@ -765,10 +765,32 @@ func start_destroying(id: String, mode: int, standing := false) -> bool:
 		if not builder.can_demolish(id):
 			PolicyEngine.last_failure = "That can't be taken apart."
 			return false
-	elif not can_reach(pos): # (a home's cell is inside the building, so only bushes are checked)
-		PolicyEngine.last_failure = "That target is unreachable."
-		stand_still(PolicyEngine.UNREACHABLE_PAUSE)
-		return false
+	else:
+		if not PolicyEngine.is_permitted(self, Action.Activity.CHOP, pos):
+			PolicyEngine.last_failure = "Chopping is forbidden there."
+			return false
+		if not can_reach(pos): # (a home's cell is inside the building, so only bushes are checked)
+			PolicyEngine.last_failure = "That target is unreachable."
+			stand_still(PolicyEngine.UNREACHABLE_PAUSE)
+			return false
+	if build_target_id != NO_ID and data != null:
+		builder.release_builder(data.id)
+	is_building = false
+	build_target_id = NO_ID
+	_building_courier = false
+	_build_fetch_target = null
+	is_pushing = false
+	if is_instance_valid(push_target) and push_target.has_meta("pusher") and push_target.get_meta("pusher") == self:
+		push_target.set_meta("pusher", null)
+	push_target = null
+	_log_run = false
+	_fruit_delivering = false
+	_fruit_run_bush = null
+	_drop_carried()
+	if is_resting or is_heading_to_rest:
+		_stop_resting(0.0)
+	if is_in_hut:
+		_leave_hut()
 	_manual_foraging = false
 	_forage_target_id = ""
 	_warned_unreachable = false
@@ -776,6 +798,7 @@ func start_destroying(id: String, mode: int, standing := false) -> bool:
 	is_hauling = false
 	is_going_to_position = false
 	is_going_to_zone = false
+	is_wandering = false
 	_destroy_mode = mode
 	_destroy_standing = standing
 	_strike_clock = 0.0
@@ -786,7 +809,7 @@ func start_destroying(id: String, mode: int, standing := false) -> bool:
 
 ## Standing task (Action.Kind.CLEAR_BUSHES): chop down the nearest bush, then the next one.
 func start_clearing_nearest_bush() -> bool:
-	var id: String = builder.get_nearest_bush(global_position, _unreachable_targets) if builder != null else NO_ID
+	var id: String = builder.get_nearest_bush(global_position, _unreachable_targets, self) if builder != null else NO_ID
 	if id == NO_ID:
 		PolicyEngine.last_failure = "There is no bush to clear."
 		return false

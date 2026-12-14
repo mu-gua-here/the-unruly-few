@@ -1081,7 +1081,11 @@ func mobile_attack() -> void:
 	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
 		_try_attack(direction)
 
-## Which context actions make sense right now ("drop", "eat", "sleep", "bury", "attack"): the mobile HUD shows only these,
+func mobile_destroy() -> void:
+	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
+		_try_destroy(direction)
+
+## Which context actions make sense right now ("drop", "eat", "sleep", "bury", "attack", "destroy"): the mobile HUD shows only these,
 ## instead of every button at once (see MobileHUD). Mirrors the conditions the keyboard actions check.
 func mobile_context_actions() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -1102,6 +1106,9 @@ func mobile_context_actions() -> PackedStringArray:
 		out.append("bury")
 	if not online and _nearest_attackable() != null:
 		out.append("attack")
+	var destroy_target := _aimed_destroy_target(Globals.aim_position())
+	if not destroy_target.is_empty() and destroy_target.get("kind", "") in ["demolish", "gatherable"]:
+		out.append("destroy")
 	return out
 
 func _corpse_in_reach() -> bool:

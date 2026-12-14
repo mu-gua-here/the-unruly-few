@@ -25,6 +25,7 @@ const MOUSE_POINTER := -100 # pointer id for a real mouse (touchscreen laptops)
 	"sleep": $SafeArea/ContextButtons/SleepButton,
 	"bury": $SafeArea/ContextButtons/BuryButton,
 	"attack": $SafeArea/ContextButtons/AttackButton,
+	"destroy": $SafeArea/ContextButtons/DestroyButton,
 }
 
 var _poll_timer := 0.0
@@ -50,6 +51,7 @@ func _ready() -> void:
 	# Drop: tap = put down the top item (Q), hold = put down everything (hold E, the "grab" action)
 	_bind(_context_buttons["drop"], _on_drop_down, _on_drop_up)
 	_bind(_context_buttons["attack"], _on_attack_pressed)
+	_bind(_context_buttons["destroy"], _on_destroy_pressed)
 	_bind(_context_buttons["feedback"], _on_feedback_pressed)
 	_bind(_context_buttons["eat"], _set_player_flag.bind("mobile_eat_held", true), _set_player_flag.bind("mobile_eat_held", false))
 	_bind(_context_buttons["bury"], _set_player_flag.bind("mobile_bury_held", true), _set_player_flag.bind("mobile_bury_held", false))
@@ -278,6 +280,11 @@ func _feedback_board_in_reach() -> FeedbackBoard:
 func _on_attack_pressed() -> void:
 	if Globals.player != null and Globals.player.has_method("mobile_attack"):
 		Globals.player.call("mobile_attack")
+
+
+func _on_destroy_pressed() -> void:
+	if Globals.player != null and Globals.player.has_method("mobile_destroy"):
+		Globals.player.call("mobile_destroy")
 
 
 func _on_sleep_button(pressed: bool) -> void:
