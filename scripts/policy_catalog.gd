@@ -94,9 +94,11 @@ const ACTIONS := [
 	{"kind": Action.Kind.ASSIGN_GATHER_LOGS, "label": "Gather logs", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_GATHER_FRUIT, "label": "Gather fruits", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_GATHER_HAY, "label": "Gather hay", "cat": "Work"},
-	{"kind": Action.Kind.ASSIGN_BUILD_TASK, "label": "Help build", "cat": "Work"},
+	{"kind": Action.Kind.ASSIGN_BUILD_TASK, "label": "Build homes and other sites", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HAUL, "label": "Haul logs to the stockpile", "cat": "Work"},
 	{"kind": Action.Kind.CLEAR_STUMPS, "label": "Clear stumps", "cat": "Work"},
+	{"kind": Action.Kind.CLEAR_BUSHES, "label": "Clear bushes", "cat": "Work"},
+	{"kind": Action.Kind.DEMOLISH_HOMES, "label": "Demolish homes", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_JOB, "label": "Take a job", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HOUSING, "label": "Move into a house", "cat": "Home & leisure"},
 	# Zone actions: Allow / Forbid are permissions (they never run, see PolicyEngine.is_permitted), Go to walks to a zone

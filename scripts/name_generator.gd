@@ -4,18 +4,16 @@ extends Node
 
 const FIRST_NAMES = [
 	"Aristotle", "Chanakya", "Cicero", "Confucius", "Mencius", "Plato", "Socrates",
-	"al-", "Dante", "Averroes", "Thomas","Ibn", "John of", "Maimonides", "Muhammad",
-	"William of", "Jeremy", "Edmund", "Benjamin", "Hugo", "Johann Gottfried von",
-	"Thomas", "Immanuel", "John", "Niccolo", "James", "John", "Thomas", "Montesquieu",
-	"Samuel von", "Adam", "Jean-Jacques", "Muhammad", "Hayk", "Mikhail", "Frederic",
-	"Samuel", "Juan", "Emile", "Friedrich", "Julius", "Rene", "William", "Emma",
-	"Georg", "Theodor", "Peter", "Muhammad", "Rose Wilder", "Gustave", "Vladimir",
-	"Gyorgy","Rosa", "Joseph de", "Herbert", "Charles", "Karl", "Adam",
-	"Thomas", "Pierre-Joseph", "Vinayak Damodar", "Joseph", "Oswald", "Lysander",
+	"Dante", "Averroes", "Thomas","Ibn", "John of", "Maimonides", "Muhammad", "Jeremy",
+	"Edmund", "Benjamin", "Hugo", "Thomas", "Immanuel", "Jane", "John", "Niccolo", "James",
+	"John", "Thomas", "Montesquieu", "Samuel von", "Adam", "Jean-Jacques", "Muhammad",
+	"Hayk", "Mikhail", "Frederic", "Samuel", "Juan", "Emile", "Friedrich", "Julius",
+	"Rene", "William", "Emma", "Georg", "Theodor", "Peter", "Muhammad", "Rose",
+	"Gustave", "Vladimir", "Gyorgy", "Rosa", "Joseph de", "Herbert", "Charles", "Karl", "Adam",
+	"Thomas", "Pierre-Joseph", "Vinayak", "Joseph", "Oswald", "Lysander", "Russell",
 	"Max", "Leo", "Leon", "Alexis de", "Mary Wollstonecraft", "Theodor Adorno",
-	"Tariq", "Louis", "Gabriel Almond", "Hannah Arendt", "Raymond Aron",
-	"Isaiah", "Muammar", "Che", "Ho Chi", "Hans-Hermann", "C. L. R.", "Ruhollah",
-	"Russell", "Antonio"
+	"Tariq", "Louis", "Gabriel Almond", "Hannah", "Raymond", "Antonio",
+	"Isaiah", "Muammar", "Che", "Ho Chi", "Hans-Hermann", "C. L. R.", "Ruhollah"
 ]
 
 const LAST_NAMES = [
@@ -32,7 +30,7 @@ const LAST_NAMES = [
 	"Savarkar", "Muller", "Schumpeter", "Spengler", "Spooner", "Stirner",
 	"Strauss", "Trotsky", "Tocqueville", "Weber", "Ali", "Althusser",
 	"Berlin", "Minh", "Gaddafi", "Guevara", "Hoppe", "James",
-	"Khomeini", "Kirk", "Negri"
+	"Khomeini", "Kirk", "Negri", "Doe"
 ]
 
 func generate_name() -> String:

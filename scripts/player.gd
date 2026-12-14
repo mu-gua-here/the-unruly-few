@@ -230,9 +230,7 @@ func _physics_process(delta: float) -> void:
 	if not Globals.dev_mode:
 		_check_out_of_world() # falling out of the world kills, see carrier.gd
 	
-	_update_gathering(delta)
 	_update_building_task(delta)
-	_update_demolishing(delta)
 	
 	_before_slide() # records pre-slide velocity for the push logic, see carrier.gd
 	
@@ -1008,6 +1006,9 @@ func _update_burying(delta: float) -> void:
 		_set_grab_hint("Burying... %d%%" % int(minf(_bury_progress / BURY_TIME, 1.0) * 100.0))
 		if _bury_progress >= BURY_TIME:
 			_bury_progress = 0.0
+			for citizen in get_tree().get_nodes_in_group("citizen"): # laying a body to rest eases everyone nearby (see Citizen.comfort_from_burial)
+				if citizen.has_method("comfort_from_burial") and Builder.flat_distance(citizen.global_position, corpse.global_position) <= 15.0:
+					citizen.comfort_from_burial()
 			corpse.queue_free()
 	else:
 		_bury_progress = 0.0
@@ -1222,12 +1223,9 @@ func _try_start_work(screen_pos: Vector2) -> void:
 	if hit.id == NO_ID:
 		return
 	
-	# In delete mode (B for build mode, then X) clicking a built structure (or a site) takes it apart. It takes
-	# labour: see _update_demolishing and Builder.add_demolish_progress. Clicking anything else in delete mode does nothing.
+	# Taking things apart (demolishing, felling trees, clearing bushes) is done with the attack/destroy strikes (_try_destroy),
+	# never by click-and-hold. Delete mode has no hold-click action either.
 	if builder.delete_mode:
-		if builder.can_demolish(hit.id):
-			demolish_target_id = hit.id
-			get_viewport().set_input_as_handled()
 		return
 	
 	# Construction site takes priority over gathering at the same spot.
@@ -1236,11 +1234,6 @@ func _try_start_work(screen_pos: Vector2) -> void:
 		builder.assign_builder_to_site(Builder.PLAYER_BUILDER_ID, hit.id)
 		get_viewport().set_input_as_handled()
 		return
-	
-	var si: int = builder.get_structure_index(hit.id)
-	if si >= 0 and builder.structures[si].gatherable:
-		gather_target_id = hit.id
-		get_viewport().set_input_as_handled()
 
 func _stop_work() -> void:
 	_stop_gathering()
@@ -1263,50 +1256,6 @@ func _stop_building_task() -> void:
 		builder.release_builder(Builder.PLAYER_BUILDER_ID)
 	build_target_id = NO_ID
 	_build_assigned = false
-
-# Called every physics frame while the mouse button is held.
-func _update_gathering(delta: float) -> void:
-	if gather_target_id == NO_ID:
-		return
-	if builder == null:
-		_stop_gathering()
-		return
-	
-	# Tree already destroyed (by us or someone else) -- stop.
-	var structure_index: int = builder.get_structure_index(gather_target_id)
-	if structure_index < 0 or not builder.structures[structure_index].gatherable:
-		_stop_gathering()
-		return
-	
-	# Wandered out of reach while holding -- stop rather than gathering at a distance.
-	if _distance_to(builder.get_structure_position(gather_target_id)) > builder.get_gather_reach(gather_target_id):
-		_stop_gathering()
-		return
-	
-	var structure: Structure = builder.structures[structure_index]
-	if not Globals.dev_mode:
-		energy -= structure.energy_required * delta
-	
-	var result: Dictionary = builder.add_chop_progress(gather_target_id, delta / structure.gather_time)
-	if result.get("completed", false):
-		hunger += result.get("hunger_bonus", 0.0)
-		_stop_gathering()
-
-# Called every physics frame while the mouse button is held on a structure in demolish mode. The ring over
-# the building (Builder.update_demolish_ring) fills as labour goes in; the structure only goes once it is full.
-func _update_demolishing(delta: float) -> void:
-	if demolish_target_id == NO_ID:
-		return
-	if builder == null or not builder.can_demolish(demolish_target_id) or not builder.delete_mode:
-		demolish_target_id = NO_ID # gone already, or delete mode was left
-		return
-	if _flat_distance_to(builder.get_demolish_position(demolish_target_id)) > Builder.PLAYER_WORK_REACH:
-		demolish_target_id = NO_ID # wandered off
-		return
-	if not Globals.dev_mode:
-		energy -= delta # same energy cost as any other labour
-	if builder.add_demolish_progress(demolish_target_id, delta / builder.get_demolish_time(demolish_target_id)):
-		demolish_target_id = NO_ID
 
 # Progress itself accrues in Builder._process_construction() purely because
 # PLAYER_BUILDER_ID is in assigned_builders -- this only validates the hold is

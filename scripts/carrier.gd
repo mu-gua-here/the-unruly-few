@@ -365,19 +365,31 @@ func _apply_gravity(delta: float) -> void:
 func water_probe_position() -> Vector3:
 	return _water_probe.global_position if _water_probe is CollisionShape3D else global_position
 
+# The water test is asked up to ~3 times per physics frame per body (gravity, swim, behaviour) and each ask samples the wave height,
+# so it is answered once per physics frame (and re-asked when the body enters or leaves a fluid area).
+var _fluid_cache_frame := -1
+var _fluid_cache := false
+
 func is_in_fluid() -> bool:
 	if fluid_area == null:
 		return false
+	var frame := Engine.get_physics_frames()
+	if frame == _fluid_cache_frame:
+		return _fluid_cache
 	var p := water_probe_position()
-	return p.y <= fluid_area.get_surface_height(p) - wade_depth
+	_fluid_cache = p.y <= fluid_area.get_surface_height(p) - wade_depth
+	_fluid_cache_frame = frame
+	return _fluid_cache
 
 # Called by FluidArea3D.body_enter/body_exit via duck typing.
 func fluid_area_enter(area: FluidArea3D) -> void:
 	fluid_area = area
+	_fluid_cache_frame = -1
 
 func fluid_area_exit(area: FluidArea3D) -> void:
 	if fluid_area == area:
 		fluid_area = null
+	_fluid_cache_frame = -1
 
 # Pushes rigid bodies and other carriers we walked into. Reads this frame's actual collisions, so
 # call it AFTER move_and_slide(). Each push is relative to the other body's velocity, so once we

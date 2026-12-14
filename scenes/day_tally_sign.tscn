@@ -43,20 +43,6 @@ albedo_color = Color(0.27, 0.13, 0.09, 1)
 material = SubResource("Tally_groove_mat")
 size = Vector3(0.98, 0.014, 0.004)
 
-[sub_resource type="StandardMaterial3D" id="Mat_roof"]
-albedo_color = Color(0.72, 0.6, 0.32, 1)
-
-[sub_resource type="BoxMesh" id="Tally_roof"]
-material = SubResource("Mat_roof")
-size = Vector3(1.3, 0.06, 0.4)
-
-[sub_resource type="StandardMaterial3D" id="D_ridge_mat"]
-albedo_color = Color(0.5, 0.38, 0.18, 1)
-
-[sub_resource type="BoxMesh" id="Tally_ridge"]
-material = SubResource("D_ridge_mat")
-size = Vector3(1.34, 0.06, 0.1)
-
 [sub_resource type="StandardMaterial3D" id="D_iron_mat"]
 albedo_color = Color(0.2, 0.2, 0.22, 1)
 
@@ -85,6 +71,10 @@ size = Vector3(0.17, 0.02, 0.012)
 
 [node name="DayTallySign" type="Node3D" unique_id=1741930469]
 script = ExtResource("1_cj54j")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=595950631]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+radius = 0.75
 
 [node name="StoneBase" type="MeshInstance3D" parent="." unique_id=611084368]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
@@ -137,18 +127,6 @@ mesh = SubResource("Tally_groove")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.33, -0.0515)
 cast_shadow = 0
 mesh = SubResource("Tally_groove")
-
-[node name="RoofFront" type="MeshInstance3D" parent="." unique_id=308705549]
-transform = Transform3D(1, 0, 0, 0, 0.906, 0.4226, 0, -0.4226, 0.906, 0, 2.14, 0.12)
-mesh = SubResource("Tally_roof")
-
-[node name="RoofBack" type="MeshInstance3D" parent="." unique_id=2058324512]
-transform = Transform3D(1, 0, 0, 0, 0.906, -0.4226, 0, 0.4226, 0.906, 0, 2.14, -0.12)
-mesh = SubResource("Tally_roof")
-
-[node name="RoofRidge" type="MeshInstance3D" parent="." unique_id=1737318032]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.235, 0)
-mesh = SubResource("Tally_ridge")
 
 [node name="NailFrontTopLeft" type="MeshInstance3D" parent="." unique_id=557168869]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.525, 1.96, 0.04)

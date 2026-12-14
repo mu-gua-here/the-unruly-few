@@ -15,7 +15,7 @@ class_name Action
 ## ALLOW / FORBID are PERMISSION actions: they never run, PolicyEngine.is_permitted() reads them (see Policy).
 ## GO_TO_ZONE walks to the nearest tile of `zone`.
 ## GO_TO_POSITION walks to a world position the player clicked (manual only: the Vector3 is the resolved_target).
-enum Kind { ASSIGN_JOB, ASSIGN_HOUSING, ASSIGN_GATHER, ASSIGN_BUILD_TASK, ASSIGN_HAUL, EAT, WANDER, REST, ALLOW, FORBID, GO_TO_ZONE, GO_TO_POSITION, ASSIGN_GATHER_LOGS, ASSIGN_GATHER_FRUIT, ASSIGN_GATHER_HAY, CLEAR_STUMPS }
+enum Kind { ASSIGN_JOB, ASSIGN_HOUSING, ASSIGN_GATHER, ASSIGN_BUILD_TASK, ASSIGN_HAUL, EAT, WANDER, REST, ALLOW, FORBID, GO_TO_ZONE, GO_TO_POSITION, ASSIGN_GATHER_LOGS, ASSIGN_GATHER_FRUIT, ASSIGN_GATHER_HAY, CLEAR_STUMPS, CLEAR_BUSHES, DEMOLISH_HOMES }
 
 ## What a permission is about. ENTER = stand on / walk through the tile; the others are the work a citizen does there.
 enum Activity { ENTER, CHOP, PICK_FRUIT, BUILD }
@@ -95,6 +95,18 @@ static func new_go_to_position() -> Action:
 static func new_clear_stumps() -> Action:
 	var a := Action.new()
 	a.kind = Kind.CLEAR_STUMPS
+	return a
+
+## Chop down the nearest bush with strikes (see Citizen.start_clearing_nearest_bush). A standing task: a free citizen goes for the next bush.
+static func new_clear_bushes() -> Action:
+	var a := Action.new()
+	a.kind = Kind.CLEAR_BUSHES
+	return a
+
+## Take the nearest home apart with strikes (see Citizen.start_demolishing_nearest_home). A standing task, like clearing bushes.
+static func new_demolish_homes() -> Action:
+	var a := Action.new()
+	a.kind = Kind.DEMOLISH_HOMES
 	return a
 
 ## Walk to the nearest tile of a zone (see Citizen.start_go_to_zone)

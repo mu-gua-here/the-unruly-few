@@ -127,6 +127,81 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 
 var citizens = []
 
+# --- Spatial lookups for the crowd ---------------------------------------------------------------------------------------
+# Citizens used to find their neighbours / corpses / stumps / loose props by looping over the whole world (O(n^2) with n citizens).
+# This keeps one shared snapshot, rebuilt at most every SPATIAL_REFRESH_MS, so a lookup only touches the few cells around the asker.
+# Positions are up to a fraction of a second old, which is fine for mood, foraging and stump checks (callers still read live state).
+const SPATIAL_CELL := 10.0 # metres per grid cell (matches Citizen.NEIGHBOUR_RADIUS)
+const SPATIAL_REFRESH_MS := 200
+var _spatial_ms := -100000
+var _citizen_grid: Dictionary = {} # Vector2i -> Array of citizens
+var _stump_grid: Dictionary = {} # Vector2i -> Array of depleted_object nodes
+var _corpse_snapshot: Array = []
+var _prop_snapshot: Array = []
+
+func _spatial_key(pos: Vector3) -> Vector2i:
+	return Vector2i(floori(pos.x / SPATIAL_CELL), floori(pos.z / SPATIAL_CELL))
+
+func _refresh_spatial() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _spatial_ms < SPATIAL_REFRESH_MS:
+		return
+	_spatial_ms = now
+	_citizen_grid.clear()
+	for c in citizens:
+		if not is_instance_valid(c):
+			continue
+		var key := _spatial_key(c.global_position)
+		var bucket = _citizen_grid.get(key)
+		if bucket == null:
+			bucket = []
+			_citizen_grid[key] = bucket
+		bucket.append(c)
+	_stump_grid.clear()
+	for s in get_tree().get_nodes_in_group("depleted_object"):
+		if not is_instance_valid(s) or not (s is Node3D):
+			continue
+		var skey := _spatial_key((s as Node3D).global_position)
+		var sbucket = _stump_grid.get(skey)
+		if sbucket == null:
+			sbucket = []
+			_stump_grid[skey] = sbucket
+		sbucket.append(s)
+	_corpse_snapshot = get_tree().get_nodes_in_group("corpse")
+	_prop_snapshot = get_tree().get_nodes_in_group("resource_prop")
+
+func _grid_query(grid: Dictionary, pos: Vector3, radius: float) -> Array:
+	var out: Array = []
+	var r := ceili(radius / SPATIAL_CELL)
+	var centre := _spatial_key(pos)
+	for dx in range(-r, r + 1):
+		for dz in range(-r, r + 1):
+			var bucket = grid.get(Vector2i(centre.x + dx, centre.y + dz))
+			if bucket != null:
+				out.append_array(bucket)
+	return out
+
+## Citizens in the cells around pos (a superset of those within radius: callers still do their own exact distance test).
+## May include freed or dead ones from the last snapshot: check is_instance_valid and state.
+func citizens_near(pos: Vector3, radius: float) -> Array:
+	_refresh_spatial()
+	return _grid_query(_citizen_grid, pos, radius)
+
+## Stumps (depleted_object) in the cells around pos
+func stumps_near(pos: Vector3, radius: float) -> Array:
+	_refresh_spatial()
+	return _grid_query(_stump_grid, pos, radius)
+
+## All corpses as of the last snapshot (there are few; may include freed nodes)
+func corpse_snapshot() -> Array:
+	_refresh_spatial()
+	return _corpse_snapshot
+
+## All loose resource props as of the last snapshot (callers loop it as before; may include freed nodes)
+func prop_snapshot() -> Array:
+	_refresh_spatial()
+	return _prop_snapshot
+
 # id (String) -> {"cell": Vector3i, "structure_index": int, "position": Vector3, "rotation_y": float,
 #                 "previous_item": int, "previous_orientation": int}
 var placed_structures: Dictionary = {}
@@ -134,7 +209,7 @@ var _cell_ids: Dictionary = {} # Vector3i -> id, for every placed structure
 
 var buildings: Dictionary = {} # id (String) -> BuildingInstance, for placed HOUSE/SHOP/WORKPLACE structures
 var _structure_obstacles: Dictionary = {} # id (String) -> NavigationObstacle3D, runtime avoidance for placed structures
-const HUT_OBSTACLE_MARGIN := 0.15 # a hut's avoidance wall sits this far outside its cell edge, so a citizen's body never grazes the hut
+const HUT_OBSTACLE_MARGIN := 0.15 # a structure's avoidance wall sits this far outside its mesh, so a citizen's body never grazes it
 
 var construction_sites: Dictionary = {} # id (String) -> ConstructionSite, for structures still being built
 var _site_cells: Dictionary = {} # Vector3i -> site id
@@ -314,6 +389,7 @@ func _yaw_for(orientation: int) -> float:
 # names that DO exist, so a typo / stale library is obvious instead of silently placing nothing.
 func _resolve_mesh_items() -> void:
 	_item_ids.clear()
+	_footprint_cache.clear()
 	_depleted_ids.clear()
 	if world == null or world.mesh_library == null:
 		push_error("Builder: `world` (the GridMap) is not set -- nothing can be built.")
@@ -989,24 +1065,21 @@ func _register_structure(structure_index: int, cell: Vector3i, rotation_y: float
 
 	if not structure.gatherable and not _structure_obstacles.has(id):
 		var obstacle := NavigationObstacle3D.new()
-		obstacle.radius = 1.2 if structure.type == Structure.Type.HOUSE else 2.3
 		obstacle.height = 12.0 # tall, and based well below the cell (see the position below): avoidance only counts an obstacle that overlaps the agent's height band
 		obstacle.use_3d_avoidance = false
 		obstacle.avoidance_layers = 2
 		obstacle.avoidance_enabled = true
-		if structure.type == Structure.Type.HOUSE:
-			# A hut fills its whole cell. A radius obstacle is only a soft, dynamic nudge on agents' velocities (and the old 1.2 radius was
-			# smaller than the hut), while the navmesh was baked without the hut, so paths still ran straight through it. A static footprint
-			# polygon is a hard wall for avoidance: citizens slide along it instead of walking into it.
-			# Winding matters: Godot pushes agents IN for clockwise vertices (seen from above) and OUT for counter-clockwise ones. This was
-			# wound clockwise, which is why citizens ignored the hut. Counter-clockwise (x right, z down on screen) keeps them outside.
-			var half := world.cell_size.x * 0.5 + HUT_OBSTACLE_MARGIN
-			obstacle.vertices = PackedVector3Array([
-				Vector3(-half, 0.0, -half),
-				Vector3(-half, 0.0, half),
-				Vector3(half, 0.0, half),
-				Vector3(half, 0.0, -half),
-			])
+		var footprint := structure_footprint(structure_index, rotation_y) # (read from the structure's own mesh: a new shape needs no code here)
+		if not footprint.is_empty():
+			# A radius obstacle is only a soft, dynamic nudge on agents' velocities, while the navmesh was baked without the structure, so
+			# paths still ran straight through it. A static footprint polygon is a hard wall for avoidance: citizens slide along it.
+			# Winding matters: Godot pushes agents IN for clockwise vertices (seen from above) and OUT for counter-clockwise ones. Counter-clockwise
+			# (x right, z down on screen, which is the negative-area direction in x/z maths) keeps them outside.
+			var wall := _offset_outline(footprint, HUT_OBSTACLE_MARGIN)
+			var vertices := PackedVector3Array()
+			for k in range(wall.size() - 1, -1, -1): # (reversed: footprints run the other way round)
+				vertices.append(Vector3(wall[k].x, 0.0, wall[k].y))
+			obstacle.vertices = vertices
 		add_child(obstacle)
 		obstacle.global_position = cell_to_world(cell) - Vector3.UP * world.cell_size.y # (the cell's centre is only ~1 m below a citizen's head: too thin an overlap to count)
 		_structure_obstacles[id] = obstacle
@@ -2369,7 +2442,7 @@ const HUT_ENCLOSE_QUADRANTS := 3 # huts in this many of the 4 quadrants around a
 func is_blocked_by_huts(pos: Vector3, clearance := HUT_CLEARANCE, check_footprint := true) -> bool:
 	if world == null:
 		return false
-	var half := world.cell_size.x * 0.5 + HUT_OBSTACLE_MARGIN + clearance
+	var margin := HUT_OBSTACLE_MARGIN + clearance
 	var reach := world.cell_size.x * HUT_ENCLOSE_REACH_CELLS
 	var quadrants: Array[bool] = [false, false, false, false]
 	for id in shelter_ids():
@@ -2378,7 +2451,7 @@ func is_blocked_by_huts(pos: Vector3, clearance := HUT_CLEARANCE, check_footprin
 			continue
 		var dx := hut.x - pos.x
 		var dz := hut.z - pos.z
-		if check_footprint and absf(dx) <= half and absf(dz) <= half:
+		if check_footprint and _distance_to_footprint(Vector2(pos.x, pos.z), _hut_world_footprint(id, hut)) <= margin:
 			return true
 		if absf(dx) <= reach and absf(dz) <= reach:
 			quadrants[(0 if dx >= 0.0 else 1) + (0 if dz >= 0.0 else 2)] = true
@@ -2400,27 +2473,33 @@ func goal_on_main_island(goal: Vector3) -> bool:
 	var cell := Vector2i(floori(goal.x / REACH_CELL), floori(goal.z / REACH_CELL))
 	if _cell_on_main.has(cell):
 		return _cell_on_main[cell]
-	var map: RID = get_world_3d().navigation_map
-	if NavigationServer3D.map_get_iteration_id(map) == 0:
+	var _map: RID = get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(_map) == 0:
 		return true # not synced yet: can't tell, and nothing is remembered
 	if _reach_ref == Vector3.INF:
 		var origin: Vector3 = Globals.player.get("spawn_point") if Globals.player != null else Globals.get_player_position()
 		if not origin.is_finite() or origin == Vector3.ZERO:
 			return true
-		_reach_ref = NavigationServer3D.map_get_closest_point(map, origin)
-	var snapped_goal := NavigationServer3D.map_get_closest_point(map, goal)
-	var path := NavigationServer3D.map_get_path(map, _reach_ref, snapped_goal, true)
+		_reach_ref = NavigationServer3D.map_get_closest_point(_map, origin)
+	var snapped_goal := NavigationServer3D.map_get_closest_point(_map, goal)
+	var path := NavigationServer3D.map_get_path(_map, _reach_ref, snapped_goal, true)
 	var ok := not path.is_empty() and path[path.size() - 1].distance_to(snapped_goal) < 1.0
 	_cell_on_main[cell] = ok
 	return ok
 
 # --- Walking round huts ---
 # The navmesh was baked without the huts, so a path can run straight through one, and avoidance only slows an agent that heads into a
-# wall, it never plans a way round. So citizens bend their path here: if the straight leg to the next path point cuts across a hut's
-# footprint, they head for the best free corner of it first. Several touching huts act as one block (a corner inside another hut is skipped).
-const HUT_DETOUR_MARGIN := 0.9 # metres off the hut wall that the detour corners sit (clear of the avoidance outline)
+# wall, it never plans a way round. So citizens bend their path here: if the straight leg to the next path point cuts across a hut, they
+# head for the corner of the hut's own outline (taken from its mesh, see structure_footprint) that the tangent from them touches, so they trace
+# round whatever shape it is instead of cutting across.
+const HUT_DETOUR_MARGIN := 0.9 # metres off the hut wall that the outline citizens walk round sits (clear of the avoidance wall)
 const HUT_BOX_REFRESH_MS := 500
-var _hut_centres: Array[Vector2] = []
+const HUT_DETOUR_COMMIT_MS := 6000 # the side a citizen chose to pass a hut on is dropped after this long (stuck, or the trip changed)
+const HUT_ARC_STEP := 1 # outline corners ahead to aim at once a citizen is standing on the outline (there the tangent point is under their feet)
+var _hut_rings: Array[PackedVector2Array] = [] # the outline citizens walk round, one per hut (x/z, counter-clockwise in x/z maths)
+var _hut_bodies: Array[PackedVector2Array] = [] # the hut itself plus a small margin: standing in it means "on the hut"
+var _hut_centres: Array[Vector2] = [] # the middle of each ring
+var _hut_boxes: Array[Rect2] = [] # the bounding box of each ring: a leg that misses it cannot enter the hut (cheap rejection, see hut_detour)
 var _hut_centres_ms := -100000
 
 func _refresh_hut_centres() -> void:
@@ -2428,82 +2507,230 @@ func _refresh_hut_centres() -> void:
 	if now - _hut_centres_ms < HUT_BOX_REFRESH_MS:
 		return
 	_hut_centres_ms = now
+	_hut_rings.clear()
+	_hut_bodies.clear()
 	_hut_centres.clear()
+	_hut_boxes.clear()
 	for id in shelter_ids():
 		var hut := get_structure_position(id)
-		if hut != Vector3.INF:
-			_hut_centres.append(Vector2(hut.x, hut.z))
+		if hut == Vector3.INF:
+			continue
+		var footprint := _hut_world_footprint(id, hut)
+		if footprint.is_empty():
+			continue
+		var ring := _offset_outline(footprint, HUT_OBSTACLE_MARGIN + HUT_DETOUR_MARGIN)
+		_hut_rings.append(ring)
+		_hut_bodies.append(_offset_outline(footprint, HUT_OBSTACLE_MARGIN + 0.2))
+		_hut_centres.append(_polygon_centre(ring))
+		var box := Rect2(ring[0], Vector2.ZERO)
+		for corner in ring:
+			box = box.expand(corner)
+		_hut_boxes.append(box.grow(0.3))
+
+# --- Structure outlines (read from the MeshLibrary, so no shape is written in code) ---
+var _footprint_cache: Dictionary = {} # structure_index * 32 + orientation -> PackedVector2Array
+
+## The outline of a structure as it sits in its cell: the convex hull of its MeshLibrary mesh on the ground plane, rotated like the placed
+## cell. Relative to the cell's centre, x/z, counter-clockwise in x/z maths. Empty if the structure has no mesh.
+func structure_footprint(structure_index: int, rotation_y: float) -> PackedVector2Array:
+	if world == null or world.mesh_library == null or structure_index < 0 or structure_index >= _item_ids.size():
+		return PackedVector2Array()
+	var item := _item_ids[structure_index]
+	if item == GridMap.INVALID_CELL_ITEM:
+		return PackedVector2Array()
+	var orientation := _orientation_for(rotation_y)
+	var key := structure_index * 32 + orientation
+	if _footprint_cache.has(key):
+		return _footprint_cache[key]
+	var lib := world.mesh_library
+	var mesh := lib.get_item_mesh(item)
+	var points := PackedVector2Array()
+	if mesh != null:
+		var xf := Transform3D(world.get_basis_with_orthogonal_index(orientation), Vector3.ZERO) * lib.get_item_mesh_transform(item)
+		var shift := Vector2(0.0 if world.cell_center_x else -world.cell_size.x * 0.5, 0.0 if world.cell_center_z else -world.cell_size.z * 0.5)
+		for v in mesh.get_faces():
+			var w := xf * v
+			points.append(Vector2(w.x, w.z) + shift)
+	var hull := PackedVector2Array()
+	if points.size() >= 3:
+		hull = Geometry2D.convex_hull(points)
+		if hull.size() > 1 and hull[0].is_equal_approx(hull[hull.size() - 1]):
+			hull.remove_at(hull.size() - 1) # (the engine repeats the first point at the end)
+		if hull.size() < 3:
+			hull = PackedVector2Array()
+		elif _polygon_area2(hull) < 0.0:
+			hull.reverse()
+	_footprint_cache[key] = hull
+	return hull
+
+## A placed structure's outline in world x/z (empty if it has none).
+func _hut_world_footprint(id: String, pos: Vector3) -> PackedVector2Array:
+	var info = placed_structures.get(id)
+	if info == null:
+		return PackedVector2Array()
+	var local := structure_footprint(int(info["structure_index"]), float(info["rotation_y"]))
+	var out := PackedVector2Array()
+	for p in local:
+		out.append(p + Vector2(pos.x, pos.z))
+	return out
+
+static func _polygon_area2(poly: PackedVector2Array) -> float:
+	var sum := 0.0
+	for i in poly.size():
+		var p := poly[i]
+		var q := poly[(i + 1) % poly.size()]
+		sum += p.x * q.y - q.x * p.y
+	return sum
+
+static func _polygon_centre(poly: PackedVector2Array) -> Vector2:
+	var sum := Vector2.ZERO
+	for p in poly:
+		sum += p
+	return sum / maxf(float(poly.size()), 1.0)
+
+## The outline pushed outwards by `delta` metres (rounded corners), counter-clockwise in x/z maths.
+static func _offset_outline(poly: PackedVector2Array, delta: float) -> PackedVector2Array:
+	var result := Geometry2D.offset_polygon(poly, delta, Geometry2D.JOIN_ROUND)
+	if result.is_empty():
+		return poly
+	var out: PackedVector2Array = result[0]
+	if _polygon_area2(out) < 0.0:
+		out.reverse()
+	return out
+
+## True if `p` is inside the convex counter-clockwise `poly`, at least `inset` metres from every edge (negative: up to that far outside).
+static func _point_in_convex(p: Vector2, poly: PackedVector2Array, inset := 0.0) -> bool:
+	for i in poly.size():
+		var v := poly[i]
+		var e := poly[(i + 1) % poly.size()] - v
+		var edge_len := e.length()
+		if edge_len < 0.00001:
+			continue
+		if e.cross(p - v) / edge_len <= inset:
+			return false
+	return true
+
+## Metres from `p` to the outline (0 inside it); INF if there is none.
+static func _distance_to_footprint(p: Vector2, poly: PackedVector2Array) -> float:
+	if poly.size() < 3:
+		return INF
+	if _point_in_convex(p, poly):
+		return 0.0
+	var best := INF
+	for i in poly.size():
+		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, poly[i], poly[(i + 1) % poly.size()])))
+	return best
 
 ## Where to head instead of `to` when the leg from -> to crosses a hut. `final` is where the whole trip ends: a hut that contains it
 ## (somebody going to bed) or contains `from` is never detoured round. Returns `to` when nothing is in the way.
-func hut_detour(from: Vector3, to: Vector3, final: Vector3) -> Vector3:
+func hut_detour(from: Vector3, to: Vector3, final: Vector3, memory := {}) -> Vector3:
 	if world == null:
 		return to
 	_refresh_hut_centres()
 	if _hut_centres.is_empty():
 		return to
-	var half := world.cell_size.x * 0.5 + HUT_OBSTACLE_MARGIN + HUT_DETOUR_MARGIN
 	var a := Vector2(from.x, from.z)
 	var b := Vector2(to.x, to.z)
 	var goal := Vector2(final.x, final.z)
 	var hit_index := -1
 	var hit_t := INF
-	for i in _hut_centres.size():
-		var c := _hut_centres[i]
-		if _in_box(a, c, half - HUT_DETOUR_MARGIN + 0.2) or _in_box(goal, c, half):
-			continue
-		var t := _segment_box_entry(a, b, c, half - 0.1) # (a hair smaller than the corners' box, so standing on a corner is not "inside")
+	var leg_box := Rect2(a, Vector2.ZERO).expand(b)
+	for i in _hut_rings.size():
+		if not _hut_boxes[i].intersects(leg_box, true):
+			continue # this leg is nowhere near the hut (nearly every hut for nearly every citizen): skip the exact tests
+		if _point_in_convex(a, _hut_bodies[i]) or _point_in_convex(goal, _hut_rings[i]):
+			continue # on the hut, or the trip ends at it (somebody going to bed)
+		var t := _segment_convex_entry(a, b, _hut_rings[i], 0.1) # (a hair inside the ring, so walking along it is not "inside")
 		if t >= 0.0 and t < hit_t:
 			hit_t = t
 			hit_index = i
 	if hit_index < 0:
+		memory.clear() # the way is clear: the detour is over
 		return to
+	var ring := _hut_rings[hit_index]
 	var centre := _hut_centres[hit_index]
-	var best := Vector2.INF
-	var best_cost := INF
-	for corner in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1)]:
-		var p: Vector2 = centre + corner * half
-		var blocked := false
-		for j in _hut_centres.size():
-			if j != hit_index and _in_box(p, _hut_centres[j], half - 0.05):
-				blocked = true # inside the next hut of a touching block
-				break
-		if blocked:
+	# Which way round is chosen once and kept: re-deciding every frame is what made citizens shuffle back and forth beside a hut.
+	var now := Time.get_ticks_msec()
+	var side := 0.0
+	if memory.has("side") and (memory["centre"] as Vector2).distance_to(centre) < 0.1 and goal.distance_to(memory["goal"]) < 3.0 \
+			and now - int(memory["ms"]) <= HUT_DETOUR_COMMIT_MS:
+		side = memory["side"]
+	if side == 0.0:
+		side = 1.0 if (b - a).cross(centre - a) > 0.0 else -1.0 # pass on the side the straight line already runs
+		memory["side"] = side
+		memory["centre"] = centre
+		memory["goal"] = goal
+		memory["ms"] = now
+	var p := _ring_waypoint(a, ring, centre, side)
+	if _inside_other_hut(p, hit_index):
+		# the next hut of a touching block is in the way on this side: try the other one, or give up and walk on
+		var other := _ring_waypoint(a, ring, centre, -side)
+		if _inside_other_hut(other, hit_index):
+			memory.clear()
+			return to
+		memory["side"] = -side
+		p = other
+	return Vector3(p.x, to.y, p.y)
+
+func _inside_other_hut(p: Vector2, except_index: int) -> bool:
+	for j in _hut_rings.size():
+		if j != except_index and _point_in_convex(p, _hut_rings[j], 0.05):
+			return true
+	return false
+
+## The corner of the outline `ring` to aim at from `a`, passing on the given side (+1 / -1; +1 keeps the hut on the citizen's left). Outside
+## the ring that is the corner the tangent from `a` touches, so aiming at it every frame traces the outline. On (or in) the ring there is no
+## tangent, so aim the next corner along it instead.
+static func _ring_waypoint(a: Vector2, ring: PackedVector2Array, centre: Vector2, side: float) -> Vector2:
+	var n := ring.size()
+	if _point_in_convex(a, ring, -0.05):
+		var nearest := 0
+		var nearest_d := INF
+		for i in n:
+			var d := a.distance_squared_to(ring[i])
+			if d < nearest_d:
+				nearest_d = d
+				nearest = i
+		return ring[posmod(nearest + int(side) * HUT_ARC_STEP, n)] # (the ring runs counter-clockwise: +1 is the way that keeps the hut on the left)
+	var dir := centre - a
+	var best := ring[0]
+	var best_angle := INF * side # (side +1 wants the smallest angle, -1 the largest)
+	for v in ring:
+		var w := v - a
+		if w.length() < 0.3:
 			continue
-		var cost := a.distance_to(p) + p.distance_to(b)
-		if cost < best_cost:
-			best_cost = cost
-			best = p
-	if best == Vector2.INF:
-		return to
-	return Vector3(best.x, to.y, best.y)
+		var angle := atan2(dir.cross(w), dir.dot(w))
+		if (side > 0.0 and angle < best_angle) or (side < 0.0 and angle > best_angle):
+			best_angle = angle
+			best = v
+	return best
 
-static func _in_box(p: Vector2, centre: Vector2, half: float) -> bool:
-	return absf(p.x - centre.x) < half and absf(p.y - centre.y) < half
-
-## Fraction (0..1) along a -> b where the segment first enters the square box, or -1 if it never does (slab test)
-static func _segment_box_entry(a: Vector2, b: Vector2, centre: Vector2, half: float) -> float:
+## Fraction (0..1) along a -> b where the segment first enters the convex counter-clockwise `poly` (shrunk by `inset`), or -1 if it never does
+static func _segment_convex_entry(a: Vector2, b: Vector2, poly: PackedVector2Array, inset: float) -> float:
 	var d := b - a
-	var t_min := 0.0
-	var t_max := 1.0
-	for axis in 2:
-		var lo := centre[axis] - half
-		var hi := centre[axis] + half
-		if absf(d[axis]) < 0.00001:
-			if a[axis] < lo or a[axis] > hi:
+	var t_in := 0.0
+	var t_out := 1.0
+	for i in poly.size():
+		var v := poly[i]
+		var e := poly[(i + 1) % poly.size()] - v
+		var edge_len := e.length()
+		if edge_len < 0.00001:
+			continue
+		var inward := Vector2(-e.y, e.x) / edge_len # (the left of the edge is the inside)
+		var num := inward.dot(a - v) - inset
+		var denom := inward.dot(d)
+		if absf(denom) < 0.000001:
+			if num < 0.0:
 				return -1.0
 			continue
-		var t1 := (lo - a[axis]) / d[axis]
-		var t2 := (hi - a[axis]) / d[axis]
-		if t1 > t2:
-			var swap := t1
-			t1 = t2
-			t2 = swap
-		t_min = maxf(t_min, t1)
-		t_max = minf(t_max, t2)
-		if t_min > t_max:
+		var t := -num / denom
+		if denom < 0.0:
+			t_out = minf(t_out, t)
+		else:
+			t_in = maxf(t_in, t)
+		if t_in > t_out:
 			return -1.0
-	return t_min
+	return t_in
 
 func _too_close_to_citizen(pos: Vector3) -> bool:
 	for other in citizens:
@@ -2588,6 +2815,44 @@ func get_nearest_gatherable(pos: Vector3, resource_type: String = "", exclude: D
 			nearest_dist = dist
 			nearest_id = id
 
+	return nearest_id
+
+## The nearest standing bush (a pick-only gatherable, bare or not) to `pos` that is not in `exclude` (id -> time it is ignored until), or NO_ID.
+## Used by the standing "clear bushes" task: the bush is chopped down, not picked.
+func get_nearest_bush(pos: Vector3, exclude: Dictionary = {}) -> String:
+	var nearest_id := NO_ID
+	var nearest_dist := INF
+	var now := Time.get_ticks_msec() / 1000.0
+	for id in placed_structures.keys():
+		if exclude.get(id, 0.0) > now:
+			continue
+		var node = placed_structures[id].get("node")
+		if not (node is Gatherable) or not is_instance_valid(node) or not node.is_pick_only():
+			continue
+		var dist := pos.distance_squared_to(placed_structures[id]["position"])
+		if dist < nearest_dist:
+			nearest_dist = dist
+			nearest_id = id
+	return nearest_id
+
+## The nearest placed home (a HOUSE structure that can be taken apart) to `pos` that is not in `exclude`, or NO_ID. Used by the
+## standing "demolish homes" task.
+func get_nearest_home(pos: Vector3, exclude: Dictionary = {}) -> String:
+	var nearest_id := NO_ID
+	var nearest_dist := INF
+	var now := Time.get_ticks_msec() / 1000.0
+	for id in placed_structures.keys():
+		if exclude.get(id, 0.0) > now or not can_demolish(id):
+			continue
+		var structure_index: int = placed_structures[id]["structure_index"]
+		if structure_index < 0 or structure_index >= structures.size():
+			continue
+		if structures[structure_index].gatherable or structures[structure_index].type != Structure.Type.HOUSE:
+			continue
+		var dist := pos.distance_squared_to(placed_structures[id]["position"])
+		if dist < nearest_dist:
+			nearest_dist = dist
+			nearest_id = id
 	return nearest_id
 
 # Removes a fully-gathered structure (per design: chopping is permanent,

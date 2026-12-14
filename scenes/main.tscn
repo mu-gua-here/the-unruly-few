@@ -11,7 +11,6 @@
 [ext_resource type="PackedScene" uid="uid://d1sw4502ux10j" path="res://models/primitive/boat.tscn" id="7_gqmmt"]
 [ext_resource type="PackedScene" uid="uid://ipdasb067d7p" path="res://models/primitive/pine-tree.tscn" id="7_txyw0"]
 [ext_resource type="Script" uid="uid://dec71yx4xpg2c" path="res://scripts/view.gd" id="8_yovpv"]
-[ext_resource type="MeshLibrary" uid="uid://r26xsmwuhmek" path="res://combined-assets/mesh-libs/structures.meshlib" id="9_e755i"]
 [ext_resource type="Shader" uid="uid://cpxqw732s4kn1" path="res://shaders/water_surface.gdshader" id="9_pm3ni"]
 [ext_resource type="PackedScene" uid="uid://c0fwlaeyw52f6" path="res://models/primitive/fruit-bush.tscn" id="9_vc5cj"]
 [ext_resource type="Script" uid="uid://c5pwfameg2urf" path="res://scripts/gatherable.gd" id="11_bu4jf"]
@@ -531,15 +530,6 @@ underwater_ambient_multiplier = 0.5
 
 [node name="NavigationRegion3D" parent="." unique_id=1286866604 instance=ExtResource("4_vc5cj")]
 
-[node name="Structures" type="GridMap" parent="." unique_id=852977317]
-mesh_library = ExtResource("9_e755i")
-cell_size = Vector3(4, 4, 4)
-cell_scale = 4.0
-data = {
-"cells": PackedInt32Array(65536, 65532, 1441792, 65536, 65533, 655360, 131071, 65533, 1048576, 131071, 65532, 0, 131069, 65533, 655360)
-}
-metadata/_editor_floor_ = Vector3(0, 1, 0)
-
 [node name="Zones" type="GridMap" parent="." unique_id=700000100]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
 mesh_library = ExtResource("101_zone_tiles")
@@ -590,12 +580,6 @@ metadata/asset_placer_res_id = "uid://ipdasb067d7p"
 
 [node name="PineTree (3)" parent="Trees" unique_id=1190974768 instance=ExtResource("7_txyw0")]
 transform = Transform3D(0.8956736, 0, 0.10046459, 0, 0.90129036, 0, -0.10046459, 0, 0.8956736, -29.575785, 6, 11.979056)
-script = ExtResource("11_bu4jf")
-structure = SubResource("Resource_ty1g6")
-metadata/asset_placer_res_id = "uid://ipdasb067d7p"
-
-[node name="PineTree (4)" parent="Trees" unique_id=1626167640 instance=ExtResource("7_txyw0")]
-transform = Transform3D(0.32657647, 0, 0.81017435, 0, 0.87351847, 0, -0.81017435, 0, 0.32657647, -5.1184087, 6, -19.884132)
 script = ExtResource("11_bu4jf")
 structure = SubResource("Resource_ty1g6")
 metadata/asset_placer_res_id = "uid://ipdasb067d7p"
@@ -1386,10 +1370,6 @@ metadata/asset_placer_res_id = "uid://c0fwlaeyw52f6"
 transform = Transform3D(-0.25239813, 0, 0.9676235, 0, 1, 0, -0.9676235, 0, -0.25239813, 20.156845, 6, -17.948748)
 metadata/asset_placer_res_id = "uid://c0fwlaeyw52f6"
 
-[node name="FruitBush (15)" parent="Bushes" unique_id=1209348921 instance=ExtResource("9_vc5cj")]
-transform = Transform3D(-0.00071326393, 0, 0.99999976, 0, 1, 0, -0.99999976, 0, -0.00071326393, 0.8713045, 5.999999, -20.43717)
-metadata/asset_placer_res_id = "uid://c0fwlaeyw52f6"
-
 [node name="FruitBush (16)" parent="Bushes" unique_id=982455256 instance=ExtResource("9_vc5cj")]
 transform = Transform3D(-0.8951988, 0, 0.445667, 0, 1, 0, -0.445667, 0, -0.8951988, 7.9537926, 6, -18.283512)
 metadata/asset_placer_res_id = "uid://c0fwlaeyw52f6"
@@ -1600,7 +1580,7 @@ environment = ExtResource("3_gqmmt")
 
 [node name="DayNightCycle" type="Node3D" parent="." unique_id=1613808279 node_paths=PackedStringArray("sun", "world_environment", "cloud_layer")]
 script = ExtResource("29_fv21b")
-start_time = 0.35
+start_time = 0.3
 sun = NodePath("../Sun")
 world_environment = NodePath("../WorldEnvironment")
 moon_light_color = Color(0.10747395, 0.15688983, 0.42612538, 1)
@@ -1673,6 +1653,7 @@ mesh = SubResource("PlaneMesh_clouds")
 [node name="Builder" type="Node3D" parent="." unique_id=837941451 node_paths=PackedStringArray("world_scene", "selector", "preview", "view_camera", "objects_root", "zone_overlay", "build_info_label", "build_hint_label", "cursor_sprite")]
 script = ExtResource("1_jybm7")
 structures = Array[ExtResource("2_54v6r")]([SubResource("Resource_2f3dj")])
+starting_citizens = 100
 world_scene = NodePath("../NavigationRegion3D")
 selector = NodePath("Selector")
 preview = NodePath("Selector/Preview")
