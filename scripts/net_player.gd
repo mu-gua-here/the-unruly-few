@@ -71,6 +71,13 @@ func _ready() -> void:
 	GDSync.expose_func(request_push)
 	GDSync.expose_func(apply_push, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(apply_damage, ENUMS.EXPOSE_PERMISSION.HOST)
+	if torch_node != null:
+		var fire := FireDamage.new()
+		fire.source = torch_node
+		fire.immune = self
+		fire.entity_dps = 4.0
+		fire.ignite_seconds = 1.5
+		torch_node.add_child(fire)
 
 
 func _is_mine() -> bool:

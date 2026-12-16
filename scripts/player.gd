@@ -615,7 +615,6 @@ func _update_grab() -> void:
 	_update_pick_hover(false, full) # outlines the prop / bush under the cursor; a left click grabs it (_try_click_grab)
 	if _hover_burning_id != NO_ID and not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab") and not is_resting:
 		builder.extinguish_target(_hover_burning_id)
-		_hover_burning_id = NO_ID
 	var drop_hint := ("   [Q] Drop  (hold [Q]: all)" + ("   [C] Eat" if _holding_food() else "")) if not _held_props.is_empty() else ""
 	if _hover_burning_id != NO_ID:
 		_set_grab_hint("Click or [E] to put out fire%s" % drop_hint)
@@ -834,6 +833,9 @@ func _set_hover_outline(target: Node3D) -> void:
 	for mesh in _hover_meshes:
 		if is_instance_valid(mesh):
 			mesh.material_overlay = null
+			if mesh.has_meta("_orig_layers"):
+				mesh.layers = int(mesh.get_meta("_orig_layers"))
+				mesh.remove_meta("_orig_layers")
 	_hover_meshes.clear()
 	_hover_target = target
 	var selector = get_tree().get_first_node_in_group("citizen_selector")
@@ -842,6 +844,9 @@ func _set_hover_outline(target: Node3D) -> void:
 		return
 	for node in target.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
+		if mesh.layers == 0:
+			mesh.set_meta("_orig_layers", 0)
+			mesh.layers = 1
 		mesh.material_overlay = outline
 		_hover_meshes.append(mesh)
 
@@ -898,7 +903,6 @@ func _update_grab_online() -> void:
 	_update_pick_hover(true, full)
 	if _hover_burning_id != NO_ID and not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab") and not is_resting:
 		builder.extinguish_target(_hover_burning_id)
-		_hover_burning_id = NO_ID
 	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("drop") and not _held_prop_names.is_empty():
 		sync.req_prop_grab(String(_held_prop_names.pop_back()), false)
 	var drop_hint := "   [Q] Drop  (hold [Q]: all)" if not _held_prop_names.is_empty() else ""
@@ -1159,6 +1163,10 @@ func mobile_destroy() -> void:
 	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
 		_try_destroy(direction)
 
+func mobile_ignite() -> void:
+	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
+		_try_ignite()
+
 ## Which context actions make sense right now ("drop", "eat", "sleep", "bury", "attack", "destroy"): the mobile HUD shows only these,
 ## instead of every button at once (see MobileHUD). Mirrors the conditions the keyboard actions check.
 func mobile_context_actions() -> PackedStringArray:
@@ -1183,6 +1191,8 @@ func mobile_context_actions() -> PackedStringArray:
 	var destroy_target := _aimed_destroy_target(Globals.aim_position())
 	if not destroy_target.is_empty() and destroy_target.get("kind", "") in ["demolish", "gatherable"]:
 		out.append("destroy")
+	if _torch != null and _torch.lit:
+		out.append("ignite")
 	return out
 
 func _corpse_in_reach() -> bool:

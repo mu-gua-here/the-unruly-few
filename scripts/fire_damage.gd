@@ -53,6 +53,10 @@ func _burn_entities(origin: Vector3) -> void:
 	var candidates: Array = get_tree().get_nodes_in_group("citizen")
 	if Globals.player != null:
 		candidates.append(Globals.player)
+	if Globals.network != null and Globals.network.net_players != null:
+		for child in Globals.network.net_players.get_children():
+			if child is NetPlayer and child.owner_id != GDSync.get_client_id() and child.net_position != Vector3.ZERO:
+				candidates.append(child)
 	for entity in candidates:
 		if entity == immune or not is_instance_valid(entity):
 			continue
@@ -61,6 +65,11 @@ func _burn_entities(origin: Vector3) -> void:
 				or absf(body.global_position.y - origin.y) > HEIGHT_REACH:
 			continue
 		if entity == Globals.player and Globals.dev_mode:
+			continue
+		if entity is NetPlayer:
+			if entity.net_health <= 0:
+				continue
+			GDSync.call_func_on(entity.owner_id, entity.apply_damage, entity_dps * TICK, origin, 0.0)
 			continue
 		if entity.get("is_dead") == true:
 			continue

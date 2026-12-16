@@ -305,6 +305,11 @@ func _capture_gatherables(b: Builder, data: SaveData) -> void:
 		if stage < 2:
 			data.hay_grass_names.append(String(hay.name))
 			data.hay_grass_stages.append(stage)
+	for ruin in b.burnt_ruins:
+		var xform: Transform3D = ruin["transform"]
+		data.burnt_ruin_kinds.append(String(ruin["kind"]))
+		data.burnt_ruin_positions.append(xform.origin)
+		data.burnt_ruin_rotations.append(xform.basis.get_euler())
 
 ## Loose logs / fruit, a chunk per frame. Returns false if the player cancelled.
 func _capture_props(data: SaveData) -> bool:
@@ -417,6 +422,9 @@ func _is_sane(d: SaveData) -> bool:
 	var f := d.fruit_bush_names.size()
 	var h := d.hay_grass_names.size()
 	if d.felled_object_names.size() > MAX_GATHERABLES or d.cleared_stump_names.size() > MAX_GATHERABLES or f > MAX_GATHERABLES or d.fruit_bush_fruits_left.size() != f or h > MAX_GATHERABLES or d.hay_grass_stages.size() != h:
+		return false
+	var br := d.burnt_ruin_kinds.size()
+	if br > MAX_GATHERABLES or d.burnt_ruin_positions.size() != br or d.burnt_ruin_rotations.size() != br:
 		return false
 	var z := d.zone_cells.size()
 	return z <= MAX_ZONE_CELLS and d.zone_names.size() == z
@@ -599,6 +607,12 @@ func _apply_gatherables(b: Builder, data: SaveData) -> void:
 		var hay := node as HayGrass
 		if hay != null and hay_by_name.has(String(hay.name)):
 			hay.set_stage(clampi(hay_by_name[String(hay.name)], 0, 2))
+	for i in data.burnt_ruin_kinds.size():
+		var pos := data.burnt_ruin_positions[i]
+		var rot := data.burnt_ruin_rotations[i]
+		if not _vec_ok(pos) or not _vec_ok(rot):
+			continue
+		b.restore_burnt_ruin(data.burnt_ruin_kinds[i], Transform3D(Basis.from_euler(rot), pos))
 
 func _apply_props(b: Builder, data: SaveData) -> bool:
 	var total := data.prop_types.size()

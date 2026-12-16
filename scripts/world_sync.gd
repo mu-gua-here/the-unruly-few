@@ -722,7 +722,7 @@ func _req_build(structure_index: int, cell: Vector3i, rotation_y: float, world_p
 	var max_reach := (Builder.BUILD_RANGE_CELLS * builder.world.cell_size.x if builder.world != null else 20.0) + REACH_SLACK
 	if Builder.flat_distance(avatar.net_position, world_position) > max_reach:
 		return
-	if structure_index >= 0 and structure_index < builder.structures.size() and builder.structures[structure_index].scene == null and builder.world != null:
+	if structure_index >= 0 and structure_index < builder.structures.size() and not builder.structures[structure_index].gatherable and builder.world != null:
 		var cell_pos: Vector3 = builder.world.to_global(builder.world.map_to_local(cell))
 		if Builder.flat_distance(avatar.net_position, cell_pos) > max_reach:
 			return

@@ -80,29 +80,20 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 @export var cursor_sprite: Sprite3D # tile outline on the build cursor (Selector/Sprite): green = can build here, red = can't
 @export var demolish_ring_scene: PackedScene # the circular timer over a building being taken apart (demolish_ring_3d.tscn)
 @export_group("Stockpile stacking")
-## A log pushed into the log stockpile tidies itself onto a neat triangular woodpile inside the yellow area.
-@export var stack_columns := 4 # logs side by side along x in one layer
-@export var stack_rows := 2 # rows along z in the bottom layer; each layer above has one row fewer (never fewer than 1)
-@export var stack_spacing := Vector3(1.5, 0.6, 0.7) # metres between logs (x), layers (y) and rows (z)
-@export var stack_rotation_degrees := Vector3(0, 90, 0) # how a log lies on the pile: change this if yours points the wrong way
+## How each resource type tidies onto a pile inside its stockpile tile, keyed by resource type ("wood", "food", "hay"). A type with a
+## style piles up; one without just lies where it falls. Leave an entry out to use the built-in style (see PileStyle.BUILTIN) - make a
+## PileStyle resource only to change the look. Everything else (items per row, layers, when a tile is full) is worked out from the tile size.
+@export var pile_styles: Dictionary[String, PileStyle] = {}
 @export_group("Food")
 ## Fruit piles up on tiles zoned FOOD_STOCKPILE, logs on tiles zoned LOG_STOCKPILE (see ZoneMap). Those tiles can't be built on.
 @export var food_stockpile_sign: StockpileSign # green "FOOD STORE" board at the food area's edge (food_stockpile_sign.tscn); bounces when fruit is stored
 @export var hay_stockpile_sign: StockpileSign # straw-coloured "HAY" board at the hay area's edge (hay_stockpile_sign.tscn); bounces when hay is stored
 ## Heavy resource types that are pushed or carried a few at a time (logs).
 @export var stacked_resource_types: Array[String] = ["wood"]
-## Resource types that tidy themselves onto a pile inside their stockpile (logs: triangular woodpile, fruit: pyramid).
-## Nothing on a pile is frozen: it is all physics bodies, so taking or shoving one makes the ones above it tumble.
-@export var piled_resource_types: Array[String] = ["wood", "food", "hay"]
-## The fruit pyramid in the food stockpile: a square base of food_stack_base x food_stack_base fruit, and every layer above
-## has one fruit fewer per side, nested in the gaps below (base 4 -> 16 + 9 + 4 + 1 = 30 fruit). Any more just lie there.
-@export var food_stack_base := 4
-@export var food_stack_spacing := 0.34 # metres between neighbouring fruit; each layer sits spacing * 0.82 higher
 ## Ready-made prop scene per resource type (RigidBody3D with resource_prop.gd), e.g. "food" -> scenes/fruit_prop.tscn.
 ## Mass, damping, physics material, collision layers, mesh and collider are all set in that scene, not here.
 ## A type with no entry falls back to resource_prop_meshes (logs) / a placeholder sphere.
 @export var resource_prop_scenes: Dictionary[String, PackedScene] = {}
-@export var food_stack_lift := 0.2 # how far above the food stockpile marker the bottom layer's fruit sit
 ## Hunger one unit of food ("food" in the stockpile) restores when eaten.
 @export var food_hunger := 5.0
 ## How long a citizen's year lasts, in game seconds (a game day is 1200 s, so the default 60 s is 20 years a day). Citizens age one
@@ -1320,7 +1311,11 @@ func _spawn_burnt_ruin(xform: Transform3D, kind: String, parent: Node = null) ->
 	var target_parent: Node = parent if parent != null and is_instance_valid(parent) else (objects_root if objects_root != null else self)
 	target_parent.add_child(ruin)
 	ruin.global_transform = xform
+	burnt_ruins.append({"kind": kind, "transform": xform})
 	_push_citizens_off(ruin.global_position, 2.0 if (kind == "hut" or kind == "hay_shelter") else STUMP_PUSH_RADIUS)
+
+func restore_burnt_ruin(kind: String, xform: Transform3D) -> void:
+	_spawn_burnt_ruin(xform, kind)
 
 # Removes a placed structure: its cell reverts to what was there before (or the ground tile,
 # or Structure.depleted_item_name), and any BuildingInstance tracking it is dropped.
@@ -1718,8 +1713,8 @@ func drop_props_into_stockpile(props: Array) -> void:
 		(group[group.size() - 1] as ResourceProp).set_meta("pile_popup_amount", total)
 
 # Where the next prop that reaches a pile goes (server / offline). Wood fills one layer at a time on a triangular woodpile:
-# the bottom layer has stack_rows rows and each layer above has one row fewer (never fewer than 1), so with 2 rows the
-# top layer's single row nests in the groove between the two below. Fruit fills a square pyramid (see _food_slot_transform).
+# the bottom layer has `rows` rows and each layer above has one row fewer (never fewer than 1), so with 2 rows the
+# top layer's single row nests in the groove between the two below. Fruit fills a square pyramid, hay flat layers (see PileStyle).
 # A slot left empty (its prop was taken, used up or knocked off) is refilled first. Returns the slot's Transform3D, or null
 # when that pile is full (the prop then just lies where it is).
 func claim_stack_slot(prop: ResourceProp) -> Variant:
@@ -1751,26 +1746,67 @@ func claim_stack_slot(prop: ResourceProp) -> Variant:
 
 # Where slot `slot` of the pile for this resource type is (null = the pile has no such slot, it is full)
 func _slot_transform(resource_type: String, slot: int, cell: Vector3i) -> Variant:
-	if resource_type == "food":
-		return _food_slot_transform(slot, cell)
-	if resource_type == "hay":
-		return _hay_slot_transform(slot, cell)
-	# Each zone tile holds its own pile, so the layout is sized to ONE tile: as many columns as fit across it
+	var style := pile_style(resource_type)
+	if style == null:
+		return null
+	# Each zone tile holds its own pile, so every layout is sized to ONE tile
 	var cell_w := world.cell_size.x if world != null else 2.0
-	var columns := clampi(floori(cell_w / stack_spacing.x), 1, maxi(stack_columns, 1))
-	var base_rows := maxi(stack_rows, 1)
-	# One "triangle" = base_rows rows in the bottom layer, one fewer in each layer above, down to a single row.
+	var local: Variant
+	match style.shape:
+		PileStyle.Shape.TRIANGLE:
+			local = _triangle_slot(style, slot, cell_w)
+		PileStyle.Shape.PYRAMID:
+			local = _pyramid_slot(style, slot, cell_w)
+		_:
+			local = _grid_slot(style, slot, cell_w)
+	if local == null:
+		return null # this tile's pile is full
+	var centre := cell_to_world(cell)
+	var origin := Vector3(centre.x, _zone_floor_y(cell), centre.z) + (local as Vector3)
+	var lying := Basis.from_euler(Vector3(deg_to_rad(style.rotation_degrees.x), deg_to_rad(style.rotation_degrees.y), deg_to_rad(style.rotation_degrees.z)))
+	return Transform3D(lying, origin)
+
+# The pile style for a resource type: the one set in pile_styles, else the built-in one (null = this type does not pile up)
+func pile_style(resource_type: String) -> PileStyle:
+	var style: PileStyle = pile_styles.get(resource_type)
+	return style if style != null else PileStyle.builtin(resource_type)
+
+# --- The three pile shapes. Each returns the slot's position relative to the tile centre (null = the tile's pile is full).
+# How many fit across the tile comes from the tile size and the style's spacing, unless the style forces a number.
+
+# Flat layers of a columns x rows grid, up to max_layers tall (hay)
+func _grid_slot(style: PileStyle, slot: int, cell_w: float) -> Variant:
+	var s := style.spacing
+	var cols: int = style.columns if style.columns > 0 else maxi(floori(cell_w / s.x), 1)
+	var rows: int = style.rows if style.rows > 0 else maxi(floori(cell_w / s.z), 1)
+	var layer_size := cols * rows
+	if slot >= layer_size * style.max_layers:
+		return null
+	@warning_ignore("integer_division")
+	var layer := slot / layer_size
+	var in_layer := slot % layer_size
+	@warning_ignore("integer_division")
+	var row := in_layer / cols
+	var col := in_layer % cols
+	return Vector3(
+		(col - (cols - 1) * 0.5) * s.x,
+		style.lift + layer * s.y,
+		(row - (rows - 1) * 0.5) * s.z)
+
+# A woodpile: one "triangle" = `rows` rows in the bottom layer, one fewer in each layer above, down to a single row. Finished
+# triangles are followed by a NEW one beside it (along z first, then along x), each built up from its own bottom layer.
+func _triangle_slot(style: PileStyle, slot: int, cell_w: float) -> Variant:
+	var s := style.spacing
+	var columns: int = style.columns if style.columns > 0 else maxi(floori(cell_w / s.x), 1)
+	var base_rows: int = style.rows if style.rows > 0 else maxi(floori(cell_w / s.z), 1)
 	var unit_size := 0
 	for r in range(base_rows, 0, -1):
 		unit_size += columns * r
 	@warning_ignore("integer_division")
 	var unit := slot / unit_size
 	var in_unit := slot % unit_size
-	# Finished triangles are followed by a NEW one beside it (along z first, then along x), each built up from its own
-	# bottom layer. When the block has no room for another triangle the pile is full.
-	var block := cell_w
-	var units_z := maxi(floori(block / (base_rows * stack_spacing.z)), 1)
-	var units_x := maxi(floori(block / (columns * stack_spacing.x)), 1)
+	var units_z := maxi(floori(cell_w / (base_rows * s.z)), 1)
+	var units_x := maxi(floori(cell_w / (columns * s.x)), 1)
 	if unit >= units_z * units_x:
 		return null
 	var layer := 0
@@ -1782,30 +1818,25 @@ func _slot_transform(resource_type: String, slot: int, cell: Vector3i) -> Varian
 		rows = maxi(base_rows - layer, 1)
 	var row := floori(float(in_layer) / columns)
 	var column := in_layer % columns
-	var local := Vector3(
-		(column - (columns - 1) * 0.5) * stack_spacing.x + (floori(float(unit) / units_z) - (units_x - 1) * 0.5) * columns * stack_spacing.x,
-		0.25 + layer * stack_spacing.y,
-		(row - (rows - 1) * 0.5) * stack_spacing.z + (unit % units_z - (units_z - 1) * 0.5) * base_rows * stack_spacing.z)
-	var centre := cell_to_world(cell)
-	var origin := Vector3(centre.x, _zone_floor_y(cell), centre.z) + local
-	var lying := Basis.from_euler(Vector3(deg_to_rad(stack_rotation_degrees.x), deg_to_rad(stack_rotation_degrees.y), deg_to_rad(stack_rotation_degrees.z)))
-	return Transform3D(lying, origin)
+	return Vector3(
+		(column - (columns - 1) * 0.5) * s.x + (floori(float(unit) / units_z) - (units_x - 1) * 0.5) * columns * s.x,
+		style.lift + layer * s.y,
+		(row - (rows - 1) * 0.5) * s.z + (unit % units_z - (units_z - 1) * 0.5) * base_rows * s.z)
 
-# The fruit pyramid: a food_stack_base x food_stack_base square of fruit, then one fewer per side on every layer above,
-# each fruit resting in the gap between four below it (so it is centred and sits spacing * 0.82 higher).
-func _food_slot_transform(slot: int, cell: Vector3i) -> Variant:
-	var cell_w := world.cell_size.x if world != null else 2.0
-	var base := clampi(floori(cell_w / food_stack_spacing), 1, maxi(food_stack_base, 1))
+# A square pyramid (fruit): base x base on the bottom, one fewer per side on every layer above, each item resting in the gap
+# between four below it. A finished pyramid is followed by another one beside it, until the tile has no room for more.
+func _pyramid_slot(style: PileStyle, slot: int, cell_w: float) -> Variant:
+	var s := style.spacing
+	var base: int = style.columns if style.columns > 0 else maxi(floori(cell_w / s.x), 1)
 	var unit_size := 0
-	for s in range(base, 0, -1):
-		unit_size += s * s
-	# A finished pyramid is followed by another one beside it, until the block has no room for more.
-	var unit := floori(float(slot) / unit_size)
-	var footprint := base * food_stack_spacing
-	var block := cell_w
-	var per_side := maxi(floori(block / footprint), 1)
-	if unit >= per_side * per_side:
-		return null # every pyramid in the block is complete
+	for side_len in range(base, 0, -1):
+		unit_size += side_len * side_len
+	@warning_ignore("integer_division")
+	var unit := slot / unit_size
+	var units_x := maxi(floori(cell_w / (base * s.x)), 1)
+	var units_z := maxi(floori(cell_w / (base * s.z)), 1)
+	if unit >= units_x * units_z:
+		return null # every pyramid in the tile is complete
 	var side := base
 	var layer := 0
 	var in_layer := slot % unit_size
@@ -1815,34 +1846,10 @@ func _food_slot_transform(slot: int, cell: Vector3i) -> Variant:
 		side -= 1
 	var row := floori(float(in_layer) / side)
 	var column := in_layer % side
-	var local := Vector3(
-		(column - (side - 1) * 0.5) * food_stack_spacing + (unit % per_side - (per_side - 1) * 0.5) * footprint,
-		food_stack_lift + layer * food_stack_spacing * 0.82,
-		(row - (side - 1) * 0.5) * food_stack_spacing + (floori(float(unit) / per_side) - (per_side - 1) * 0.5) * footprint)
-	var centre := cell_to_world(cell)
-	return Transform3D(Basis.IDENTITY, Vector3(centre.x, _zone_floor_y(cell), centre.z) + local)
-
-func _hay_slot_transform(slot: int, cell: Vector3i) -> Variant:
-	var cell_w := world.cell_size.x if world != null else 2.0
-	var hay_spacing := Vector3(0.82, 0.43, 0.52)
-	var cols := maxi(floori(cell_w / hay_spacing.x), 1)
-	var rows := maxi(floori(cell_w / hay_spacing.z), 1)
-	var max_layers := 3
-	var layer_size := cols * rows
-	if slot >= layer_size * max_layers:
-		return null
-	@warning_ignore("integer_division")
-	var layer := slot / layer_size
-	var in_layer := slot % layer_size
-	@warning_ignore("integer_division")
-	var row := in_layer / cols
-	var col := in_layer % cols
-	var local := Vector3(
-		(col - (cols - 1) * 0.5) * hay_spacing.x,
-		0.21 + layer * hay_spacing.y,
-		(row - (rows - 1) * 0.5) * hay_spacing.z)
-	var centre := cell_to_world(cell)
-	return Transform3D(Basis.IDENTITY, Vector3(centre.x, _zone_floor_y(cell), centre.z) + local)
+	return Vector3(
+		(column - (side - 1) * 0.5) * s.x + (unit % units_x - (units_x - 1) * 0.5) * base * s.x,
+		style.lift + layer * s.y,
+		(row - (side - 1) * 0.5) * s.z + (floori(float(unit) / units_x) - (units_z - 1) * 0.5) * base * s.z)
 
 # Forgets slots whose prop is gone, was used up, or stopped being a pile member, so they can be filled again
 func _prune_pile(pile: Array, cell: Vector3i, resource_type: String) -> void:
@@ -1857,12 +1864,13 @@ func _prune_pile(pile: Array, cell: Vector3i, resource_type: String) -> void:
 
 # True if a prop that holds a slot has ended up well away from it. Props still flying to their slot are not displaced.
 func is_pile_displaced(prop: ResourceProp, cell: Vector3i, slot: int, resource_type: String) -> bool:
-	if not prop.in_pile or not prop.has_arrived():
+	var style := pile_style(resource_type)
+	if style == null or not prop.in_pile or not prop.has_arrived():
 		return false
 	var slot_transform: Variant = _slot_transform(resource_type, slot, cell)
 	if slot_transform == null:
 		return true
-	var step := food_stack_spacing if resource_type == "food" else (0.43 if resource_type == "hay" else minf(stack_spacing.y, stack_spacing.z))
+	var step := style.displaced_step()
 	var tolerance := 0.45 * step
 	return prop.global_position.distance_to((slot_transform as Transform3D).origin) > tolerance
 
@@ -1879,7 +1887,7 @@ func release_stack_slot(prop: ResourceProp) -> void:
 		return
 
 func is_piled_type(resource_type: String) -> bool:
-	return piled_resource_types.has(resource_type)
+	return pile_style(resource_type) != null
 
 # True if a world position is over the stockpile block this resource type piles up in
 func is_in_pile_block(resource_type: String, pos: Vector3) -> bool:
@@ -2530,6 +2538,7 @@ func _flash_build_hint(text: String) -> void:
 # Builder-side pieces it needs. Everything is saved by NAME (item_name, node name), never by index.
 
 var felled_objects: Array[String] = [] # names of hand-placed trees chopped down this game, so a load can fell them again
+var burnt_ruins: Array[Dictionary] = [] # {"kind": String, "transform": Transform3D} for each spawned burnt ruin
 var cleared_stumps: Array[String] = [] # names of felled hand-placed trees whose stumps were cleared, so a load clears them too
 
 func clear_placed_structures() -> void:
@@ -3703,6 +3712,8 @@ func add_chop_progress(id: String, amount: float, picking := false, yield_resour
 	# A bush isn't chopped by citizens: each full gather_time of work (picking = true) picks ONE fruit, no progress bar, and the
 	# bush stays. The player (picking = false) chops it down like a tree.
 	var bush = placed_structures[id].get("node")
+	if bush is Gatherable and is_instance_valid(bush) and bush.regrows_in_place() and bush.is_depleted():
+		return {"completed": false, "hunger_bonus": 0.0}
 	if picking and bush is Gatherable and is_instance_valid(bush) and bush.is_pick_only():
 		var picked: float = gather_progress.get(id, 0.0) + amount
 		if picked < 1.0:

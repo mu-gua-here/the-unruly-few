@@ -49,6 +49,9 @@ const CHECKSUM_MIN_VERSION := 2
 @export var fruit_bush_fruits_left := PackedInt32Array() # parallel to fruit_bush_names
 @export var hay_grass_names := PackedStringArray() # hay grass patches with stage < 2
 @export var hay_grass_stages := PackedInt32Array() # parallel to hay_grass_names
+@export var burnt_ruin_kinds := PackedStringArray()
+@export var burnt_ruin_positions := PackedVector3Array()
+@export var burnt_ruin_rotations := PackedVector3Array() # Euler angles
 
 # --- Integrity check ---
 @export var checksum := ""

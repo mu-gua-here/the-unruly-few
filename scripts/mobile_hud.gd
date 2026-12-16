@@ -52,6 +52,14 @@ func _ready() -> void:
 	_bind(_context_buttons["drop"], _on_drop_down, _on_drop_up)
 	_bind(_context_buttons["attack"], _on_attack_pressed)
 	_bind(_context_buttons["destroy"], _on_destroy_pressed)
+	var ignite_btn := _context_buttons["destroy"].duplicate() as BaseButton
+	if ignite_btn != null:
+		ignite_btn.name = "IgniteButton"
+		if ignite_btn is Button:
+			(ignite_btn as Button).text = "Ignite"
+		$SafeArea/ContextButtons.add_child(ignite_btn)
+		_context_buttons["ignite"] = ignite_btn
+		_bind(ignite_btn, _on_ignite_pressed)
 	_bind(_context_buttons["feedback"], _on_feedback_pressed)
 	_bind(_context_buttons["eat"], _set_player_flag.bind("mobile_eat_held", true), _set_player_flag.bind("mobile_eat_held", false))
 	_bind(_context_buttons["bury"], _set_player_flag.bind("mobile_bury_held", true), _set_player_flag.bind("mobile_bury_held", false))
@@ -285,6 +293,11 @@ func _on_attack_pressed() -> void:
 func _on_destroy_pressed() -> void:
 	if Globals.player != null and Globals.player.has_method("mobile_destroy"):
 		Globals.player.call("mobile_destroy")
+
+
+func _on_ignite_pressed() -> void:
+	if Globals.player != null and Globals.player.has_method("mobile_ignite"):
+		Globals.player.call("mobile_ignite")
 
 
 func _on_sleep_button(pressed: bool) -> void:
