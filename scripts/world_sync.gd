@@ -126,6 +126,8 @@ func _ready() -> void:
 	GDSync.expose_func(_req_snapshot)
 	GDSync.expose_func(_req_attack_player)
 	GDSync.expose_func(_req_attack_citizen)
+	GDSync.expose_func(_req_ignite)
+	GDSync.expose_func(_req_extinguish)
 
 
 func _exit_tree() -> void:
@@ -366,14 +368,16 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 				builder._start_construction(a[1], a[2], a[0])
 		"site_cancel":
 			if builder.construction_sites.has(a[0]):
-				builder._cancel_construction(a[0])
+				var burnt := bool(a[1]) if a.size() >= 2 else false
+				builder._cancel_construction(a[0], burnt)
 		"site_complete":
 			if builder.construction_sites.has(a[0]):
 				builder._complete_construction(a[0])
 		"remove":
 			builder.clear_chop_progress(a[0])
 			if builder.placed_structures.has(a[0]):
-				builder.remove_structure_instance(a[0])
+				var burnt := bool(a[1]) if a.size() >= 2 else false
+				builder.remove_structure_instance(a[0], burnt)
 		"regrow":
 			# Capped like "plant": _regrow_tree instantiates a scene whenever the name is free, so an unchecked host could spawn nodes without limit
 			if a.size() >= 4 and builder.can_plant_more():
@@ -406,9 +410,20 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 				var bush := get_node_or_null(NodePath(String(a[0]))) as FruitBush
 				if bush != null:
 					bush.set_fruits_left(int(a[1]))
+		"hay_stage":
+			if a.size() >= 2:
+				var hay := get_node_or_null(NodePath(String(a[0]))) as HayGrass
+				if hay != null:
+					hay.set_stage(int(a[1]))
 		"stump_clear":
 			if a.size() >= 2:
 				builder.apply_stump_clear(String(a[0]), String(a[1]))
+		"ignite":
+			if a.size() >= 1:
+				builder._start_fire(String(a[0]))
+		"extinguish":
+			if a.size() >= 1:
+				builder._stop_fire(String(a[0]))
 
 
 func _on_peer_connected(peer_id: int) -> void:
@@ -437,6 +452,12 @@ func _send_snapshot(peer_id: int) -> void:
 		GDSync.call_func_on(peer_id, state, "chop_progress", [id, builder.gather_progress[id]])
 	for id in builder.demolish_progress:
 		GDSync.call_func_on(peer_id, state, "demolish_progress", [id, builder.demolish_progress[id]])
+	for id in builder.burning_targets:
+		GDSync.call_func_on(peer_id, evt, "ignite", [id])
+	for node in get_tree().get_nodes_in_group("hay_grass"):
+		var hay := node as HayGrass
+		if hay != null and hay.get_stage() < 2:
+			GDSync.call_func_on(peer_id, evt, "hay_stage", [String(hay.get_path()), hay.get_stage()])
 	for id in builder.construction_sites:
 		var site: ConstructionSite = builder.construction_sites[id]
 		GDSync.call_func_on(peer_id, state, "site_state", [id, site.progress, builder.is_site_resourced(id), site.resources_committed.duplicate()])
@@ -645,6 +666,16 @@ func req_attack_player(target_peer_id: int) -> void:
 func req_attack_citizen(citizen_id: String) -> void:
 	if _online():
 		GDSync.call_func_on(GDSync.get_host(), _req_attack_citizen, citizen_id)
+
+
+func req_ignite(id: String) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_ignite, id)
+
+
+func req_extinguish(id: String) -> void:
+	if _online():
+		GDSync.call_func_on(GDSync.get_host(), _req_extinguish, id)
 
 
 func _on_policies_changed() -> void:
@@ -899,6 +930,36 @@ func _req_attack_citizen(citizen_id: String) -> void:
 		return
 	if Builder.flat_distance(attacker.net_position, citizen.global_position) <= PlayerScript.ATTACK_REACH + REACH_SLACK and citizen.has_method("hit_by_player"):
 		citizen.hit_by_player(PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK)
+
+
+func _req_ignite(id: String) -> void:
+	if not GDSync.is_host() or not builder.can_ignite(id):
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null or avatar.net_position == Vector3.ZERO:
+		return
+	var target_pos := builder.get_fire_position(id)
+	if target_pos == Vector3.INF or Builder.flat_distance(avatar.net_position, target_pos) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
+		return
+	builder.ignite_target(id)
+
+
+func _req_extinguish(id: String) -> void:
+	if not GDSync.is_host() or not builder.is_burning(id):
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null or avatar.net_position == Vector3.ZERO:
+		return
+	var target_pos := builder.get_fire_position(id)
+	if target_pos == Vector3.INF or Builder.flat_distance(avatar.net_position, target_pos) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
+		return
+	builder.extinguish_target(id)
 
 
 func _find_citizen(citizen_id: String):

@@ -1,8 +1,7 @@
 extends CanvasLayer
 ## Minecraft-style row of 10 small rounded slots at the bottom of the screen (nodes live in scenes/ui/inventory_bar.tscn).
 ## Build mode: the structures of the current page (keys 1-9 and 0 pick them).
-## Outside build mode: a held tool if there is one (it takes slot 1), otherwise every carried item gets a slot of its own
-## (no stacking), shown as its icon. Logs and fruit can be carried together. Empty slots are selectable too.
+## Outside build mode: carried items fill the slots in the order they were picked up (no stacking), shown as icons. The torch is one of them: it takes the first free slot, and picking its slot equips it.
 
 const SLOT_COUNT := 10
 
@@ -23,8 +22,9 @@ var _slots: Array[InventorySlot] = []
 var _zone_page := 0 # which page of 10 zones the slots show while zone tiles are being picked
 var _was_zone_editing := false
 var _carried_slots: Array = [] # fixed-index slots (ResourceProp or null) so removing an item leaves its slot empty instead of shifting later items forward
+var _torch_slot := -1 # the slot the player's torch sits in (-1 = no torch); not part of _carried_slots, which only tracks props
 var _last_signature := ""
-var _active_slot := 0 # outside build mode: which slot is active, filled or not (build mode uses builder.index instead)
+var _active_slot := -1 # outside build mode: the slot in hand (-1 = empty hand)
 var _mesh_thumbnails: Dictionary = {} # int (MeshLibrary item_id) -> ViewportTexture
 
 
@@ -46,10 +46,9 @@ func _process(_delta: float) -> void:
 	var builder := Globals.builder as Builder
 	var player = Globals.player
 	var zone_editing := builder != null and builder.zone_edit_type != ZoneMap.Type.NONE
-	var building := builder != null and builder.build_mode and not builder.delete_mode and not zone_editing
-	var held_tool := "" if zone_editing else _held_tool(player)
-	var carried: Array[String] = _sync_carried_slots(player if (not building and not zone_editing and held_tool == "") else null)
-	var has_carried := carried.any(func(t: String) -> bool: return t != "")
+	var in_build_mode := builder != null and builder.build_mode
+	var building := in_build_mode and not builder.delete_mode and not zone_editing
+	var carried: Array[String] = _sync_carried_slots(player if (not building and not zone_editing) else null)
 	_zone_actions.visible = zone_editing
 	if zone_editing:
 		_update_zone_page(builder)
@@ -57,7 +56,7 @@ func _process(_delta: float) -> void:
 		_erase_button.set_pressed_no_signal(builder.zone_edit_erase)
 	_was_zone_editing = zone_editing
 	var loading := get_tree().get_nodes_in_group("loading_screen").any(func(n: Node) -> bool: return n.has_method("is_showing") and bool(n.call("is_showing")))
-	visible = not loading and (zone_editing or building or held_tool != "" or has_carried or not hide_when_empty)
+	visible = not loading and (zone_editing or building or not hide_when_empty)
 
 	# Number keys 1-9 and 0 pick a slot. In build mode the builder already handles them (structure selection).
 	if not building and not input_blocked:
@@ -65,14 +64,17 @@ func _process(_delta: float) -> void:
 			if Input.is_action_just_pressed("selection_%d" % i):
 				_select(i)
 
-	var signature := _signature(builder, building, held_tool, carried)
+	if player != null and player.has_method("set_torch_equipped"):
+		player.set_torch_equipped(_torch_slot >= 0 and _active_slot == _torch_slot)
+
+	var signature := _signature(builder, building, carried)
 	if signature == _last_signature:
 		return
 	_last_signature = signature
-	_rebuild(builder, building, held_tool, carried)
+	_rebuild(builder, building, carried)
 
 
-func _signature(builder: Builder, building: bool, held_tool: String, carried: Array[String]) -> String:
+func _signature(builder: Builder, building: bool, carried: Array[String]) -> String:
 	if builder != null and builder.zone_edit_type != ZoneMap.Type.NONE:
 		var labels := ""
 		for t in ZoneMap.zone_types():
@@ -84,28 +86,20 @@ func _signature(builder: Builder, building: bool, held_tool: String, carried: Ar
 		for i in SLOT_COUNT:
 			unlocked += "1" if (start + i < builder._hotbar_count and builder.is_unlocked(start + i)) else "0"
 		return "build|%s|%d|%d|%d|%s" % [builder.world != null, builder.hotbar_page, builder.index, builder._hotbar_count, unlocked]
-	if held_tool != "":
-		return "tool|%d|%s" % [_active_slot, held_tool]
 	return "carry|%d|%s" % [_active_slot, ",".join(carried)]
 
 
-# A tool in hand (the shovel...). The player is expected to expose `held_tool` (String, "" = empty hands); until it does,
-# this stays "" and the bar just shows carried items.
-func _held_tool(player) -> String:
-	if player == null:
-		return ""
-	var value = player.get("held_tool")
-	return String(value) if value != null else ""
-
-
-# Keeps each carried item in its assigned slot index (0..SLOT_COUNT-1) so removing an item leaves its slot empty
-# instead of shifting later items forward.
+# Keeps each carried item in its assigned slot index so removing an item leaves its slot empty instead of shifting later
+# items forward. The torch is assigned a slot the same way, the first time a player who owns one is seen.
 func _sync_carried_slots(player) -> Array[String]:
 	var active_props: Array = []
 	if player != null and player.has_method("_carried_props"):
 		for item in player._carried_props(Globals.online_client):
 			if is_instance_valid(item):
 				active_props.append(item)
+
+	if _torch_slot < 0 and player != null and player.has_method("has_torch") and player.has_torch():
+		_torch_slot = _first_free_slot()
 
 	for i in SLOT_COUNT:
 		var existing = _carried_slots[i]
@@ -115,19 +109,29 @@ func _sync_carried_slots(player) -> Array[String]:
 	for item in active_props:
 		if _carried_slots.has(item):
 			continue
-		var empty_idx := _carried_slots.find(null)
+		var empty_idx := _first_free_slot()
 		if empty_idx >= 0:
 			_carried_slots[empty_idx] = item
 
 	var types: Array[String] = []
 	types.resize(SLOT_COUNT)
 	for i in SLOT_COUNT:
+		if i == _torch_slot:
+			types[i] = "torch"
+			continue
 		var prop = _carried_slots[i]
 		types[i] = String(prop.get_meta("resource_type", "item")) if prop != null and is_instance_valid(prop) else ""
 	return types
 
 
-func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Array[String]) -> void:
+func _first_free_slot() -> int:
+	for i in SLOT_COUNT:
+		if i != _torch_slot and _carried_slots[i] == null:
+			return i
+	return -1
+
+
+func _rebuild(builder: Builder, building: bool, carried: Array[String]) -> void:
 	# Picking a zone's tiles by hand: the slots are the zones (like structures when building); Add / Erase / Confirm / Cancel
 	# are the buttons above the bar
 	if builder != null and builder.zone_edit_type != ZoneMap.Type.NONE:
@@ -154,9 +158,7 @@ func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Arra
 	for i in SLOT_COUNT:
 		var number := (i + 1) % 10
 		var selected := i == _active_slot
-		if held_tool != "" and i == 0:
-			_slots[i].show_item(number, held_tool.capitalize(), 0, selected)
-		elif held_tool == "" and carried[i] != "":
+		if carried[i] != "":
 			var rtype: String = carried[i]
 			_slots[i].show_item(number, "Log" if rtype == "wood" else rtype.capitalize(), 0, selected, false, item_icons.get(rtype) as Texture2D)
 		else:
@@ -164,6 +166,8 @@ func _rebuild(builder: Builder, building: bool, held_tool: String, carried: Arra
 
 
 func _building_icon(builder: Builder, structure_index: int) -> Texture2D:
+	if structure_index >= 0 and structure_index < builder.structures.size() and builder.structures[structure_index].icon != null:
+		return builder.structures[structure_index].icon
 	var lib: MeshLibrary = builder.world.mesh_library if builder.world != null else null
 	var item_id: int = builder._item_ids[structure_index] if structure_index < builder._item_ids.size() else GridMap.INVALID_CELL_ITEM
 	if lib != null and item_id != GridMap.INVALID_CELL_ITEM:
@@ -176,7 +180,7 @@ func _building_icon(builder: Builder, structure_index: int) -> Texture2D:
 			var tex := vp.get_texture()
 			_mesh_thumbnails[item_id] = tex
 			return tex
-	return builder.structures[structure_index].icon
+	return null
 
 
 # Clicking a slot does the same as its number key

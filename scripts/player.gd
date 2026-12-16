@@ -8,11 +8,20 @@ extends Carrier
 ## "[E] Grab" prompt box shown near small pick-up items (fruit); a PanelContainer in player.tscn (its Label child holds the text)
 @export var grab_hint: Control
 @export var grab_hint_label: Label
+@onready var _torch: PlayerTorch = get_node_or_null("Torch") as PlayerTorch
 const GRAB_REACH := 6.0
 var _held_props: Array = [] # ResourceProps carried overhead, oldest first (up to ResourceProp.MAX_CARRY)
 var _held_prop_names: Array = [] # online client: names of the props the server let us pick up (some still optimistic)
 
 var vitality_mult := 0.0
+
+## The torch is an inventory item (see InventoryBar): the bar tells the player when its slot is in hand
+func has_torch() -> bool:
+	return _torch != null
+
+func set_torch_equipped(equipped: bool) -> void:
+	if _torch != null:
+		_torch.set_equipped(equipped)
 
 func set_body_color(color: Color) -> void:
 	var base := body_mesh.get_active_material(0)
@@ -286,6 +295,7 @@ func _update_eating(delta: float) -> void:
 # --- Fighting back: swings at the nearest citizen or remote player within reach, with a forward lunge. ---
 const ATTACK_ACTION := &"attack"
 const DESTROY_ACTION := &"destroy"
+const IGNITE_ACTION := &"ignite"
 const ATTACK_REACH := 2.5 # flat metres
 const DESTROY_REACH := 4.0 # flat metres for aimed/nearest destruction
 const ATTACK_DAMAGE := 5.0 # same as a citizen's hit on you (Citizen.attack_damage)
@@ -293,10 +303,11 @@ const ATTACK_KNOCKBACK := 5.0
 const ATTACK_LUNGE := 17.0
 const DESTROY_LUNGE := 6.0
 const ATTACK_COOLDOWN_MS := 500
-const DESTROY_MAX_PROGRESS_STEP := 0.35 # matches WorldSync.MAX_CHOP_STEP so online clients sync each hit
+const DESTROY_DAMAGE_PERCENT := 0.1
 const LUNGE_ENERGY := 0.2
 const LUNGE_HUNGER := 0.1
 var _last_attack_ms := -ATTACK_COOLDOWN_MS
+var _last_ignite_ms := -ATTACK_COOLDOWN_MS
 
 func _try_attack(_direction: Vector3) -> void:
 	if builder == null:
@@ -328,6 +339,19 @@ func _try_attack(_direction: Vector3) -> void:
 				Globals.world_sync.req_attack_citizen(c_data.id)
 		else:
 			target_citizen.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
+
+## Touches the lit torch to whatever the cursor is on (a building, a construction site, a tree, a bush) and sets it alight
+func _try_ignite() -> void:
+	if builder == null or _torch == null or not _torch.lit:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_ignite_ms < ATTACK_COOLDOWN_MS:
+		return
+	_last_ignite_ms = now
+	_torch.swing()
+	var fire_id := _aimed_fire_target(Globals.aim_position())
+	if fire_id != NO_ID and builder.ignite_target(fire_id):
+		Audio.play(Builder.SFX_PLACE, -20)
 
 func _try_destroy(_direction: Vector3) -> void:
 	if builder == null:
@@ -364,16 +388,10 @@ func _try_destroy(_direction: Vector3) -> void:
 				else:
 					target_citizen.hit_by_player(ATTACK_DAMAGE, global_position, ATTACK_KNOCKBACK)
 		"demolish":
-			var id: String = target["id"]
-			var step := clampf(1.0 / builder.get_demolish_time(id), 0.2, DESTROY_MAX_PROGRESS_STEP)
-			builder.add_demolish_progress(id, step)
+			builder.add_demolish_progress(target["id"], DESTROY_DAMAGE_PERCENT)
 			Audio.play(Builder.SFX_REMOVE, -20)
 		"gatherable":
-			var id: String = target["id"]
-			var si: int = builder.get_structure_index(id)
-			var gather_time: float = maxf(builder.structures[si].gather_time, 0.1) if si >= 0 else 3.0
-			var step := clampf(1.0 / gather_time, 0.2, DESTROY_MAX_PROGRESS_STEP)
-			var result: Dictionary = builder.add_chop_progress(id, step, false)
+			var result: Dictionary = builder.add_chop_progress(target["id"], DESTROY_DAMAGE_PERCENT, false)
 			if result.get("completed", false):
 				hunger += result.get("hunger_bonus", 0.0)
 			Audio.play(Builder.SFX_REMOVE, -20)
@@ -432,6 +450,38 @@ func _aimed_destroy_target(screen_pos: Vector2) -> Dictionary:
 				if si >= 0 and builder.structures[si].gatherable:
 					return {"kind": "gatherable", "id": struct_id}
 	return {}
+
+func _aimed_world_target_id(screen_pos: Vector2, predicate: Callable) -> String:
+	var site_id: String = builder.pick_site_in_screen(screen_pos, global_position, DESTROY_REACH)
+	if site_id != NO_ID and bool(predicate.call(site_id)):
+		return site_id
+
+	var obj_id: String = builder.pick_object_at(screen_pos)
+	if obj_id != NO_ID and bool(predicate.call(obj_id)):
+		var reach := maxf(DESTROY_REACH, builder.get_gather_reach(obj_id))
+		if _distance_to(builder.get_structure_position(obj_id)) <= reach:
+			return obj_id
+
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		var from := camera.project_ray_origin(screen_pos)
+		var dir := camera.project_ray_normal(screen_pos)
+		var struct_query := PhysicsRayQueryParameters3D.create(
+			from, from + dir * Builder.PICK_RAY_LENGTH, builder.pick_collision_mask | builder.ground_collision_mask)
+		struct_query.exclude = builder._pick_excludes()
+		var struct_hit := get_world_3d().direct_space_state.intersect_ray(struct_query)
+		if not struct_hit.is_empty():
+			var hit_point: Vector3 = (struct_hit.position as Vector3) + dir * 0.05
+			var struct_id: String = builder.get_structure_at_point(hit_point, 0.0)
+			if struct_id != NO_ID and _flat_distance_to(builder.get_structure_position(struct_id)) <= DESTROY_REACH and bool(predicate.call(struct_id)):
+				return struct_id
+	return NO_ID
+
+func _aimed_fire_target(screen_pos: Vector2) -> String:
+	return _aimed_world_target_id(screen_pos, func(id: String) -> bool: return builder.can_ignite(id))
+
+func _aimed_burning_target(screen_pos: Vector2) -> String:
+	return _aimed_world_target_id(screen_pos, func(id: String) -> bool: return builder.is_burning(id))
 
 func _nearest_attackable_player(max_reach: float = ATTACK_REACH) -> NetPlayer:
 	if Globals.network == null or Globals.network.net_players == null:
@@ -517,7 +567,15 @@ func _on_death() -> void:
 	_death_anim_t = 0.0
 	Globals.trigger_game_over("You died")
 
+func burn_away() -> void:
+	if Globals.dev_mode or is_dead:
+		return
+	visible = false
+	invuln_timer = 0.0
+	health = 0.0
+
 func respawn() -> void:
+	visible = true
 	global_position = _resolve_spawn_point()
 	rotation.x = 0.0
 	velocity = Vector3.ZERO
@@ -555,10 +613,15 @@ func _update_grab() -> void:
 		top.release(Vector3(velocity.x, 0.0, velocity.z))
 	var full := _held_props.size() >= ResourceProp.MAX_CARRY
 	_update_pick_hover(false, full) # outlines the prop / bush under the cursor; a left click grabs it (_try_click_grab)
+	if _hover_burning_id != NO_ID and not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab") and not is_resting:
+		builder.extinguish_target(_hover_burning_id)
+		_hover_burning_id = NO_ID
 	var drop_hint := ("   [Q] Drop  (hold [Q]: all)" + ("   [C] Eat" if _holding_food() else "")) if not _held_props.is_empty() else ""
-	if _hover_prop != null:
+	if _hover_burning_id != NO_ID:
+		_set_grab_hint("Click or [E] to put out fire%s" % drop_hint)
+	elif _hover_prop != null:
 		if _hover_prop.is_log():
-			_set_grab_hint("Click to grab log%s" % drop_hint)
+			_set_grab_hint("Click to grab log (%d/%d)%s" % [_held_props.size(), ResourceProp.MAX_CARRY, drop_hint])
 		else:
 			_set_grab_hint("Click to grab (%d/%d)%s" % [_held_props.size(), ResourceProp.MAX_CARRY, drop_hint])
 	elif _hover_bush != null:
@@ -634,6 +697,7 @@ func _carried_mass() -> float:
 const PROP_PICK_RAY_LENGTH := 60.0
 var _hover_prop: ResourceProp = null # the grabbable prop under the cursor (null: none)
 var _hover_bush: FruitBush = null # the bush under the cursor whose fruit can be picked (null: none)
+var _hover_burning_id: String = NO_ID
 var _hover_target: Node3D = null
 var _hover_meshes: Array[MeshInstance3D] = []
 
@@ -751,11 +815,14 @@ func prop_under_cursor(screen_pos: Vector2) -> ResourceProp:
 func _update_pick_hover(is_client: bool, full: bool) -> void:
 	_hover_prop = null
 	_hover_bush = null
+	_hover_burning_id = NO_ID
 	if _can_pick_by_click():
 		var screen_pos := Globals.aim_position()
 		_hover_prop = _grabbable_prop_at(screen_pos, is_client)
 		if _hover_prop == null and not full:
 			_hover_bush = builder.pick_bush_at(screen_pos, global_position, GRAB_REACH)
+		if _hover_prop == null and _hover_bush == null:
+			_hover_burning_id = _aimed_burning_target(screen_pos)
 	var target: Node3D = _hover_prop
 	if target == null:
 		target = _hover_bush
@@ -829,12 +896,17 @@ func _update_grab_online() -> void:
 			_held_prop_names.remove_at(i) # it was collected (or is gone)
 	var full := _held_prop_names.size() >= ResourceProp.MAX_CARRY
 	_update_pick_hover(true, full)
+	if _hover_burning_id != NO_ID and not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab") and not is_resting:
+		builder.extinguish_target(_hover_burning_id)
+		_hover_burning_id = NO_ID
 	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("drop") and not _held_prop_names.is_empty():
 		sync.req_prop_grab(String(_held_prop_names.pop_back()), false)
 	var drop_hint := "   [Q] Drop  (hold [Q]: all)" if not _held_prop_names.is_empty() else ""
-	if _hover_prop != null:
+	if _hover_burning_id != NO_ID:
+		_set_grab_hint("Click or [E] to put out fire%s" % drop_hint)
+	elif _hover_prop != null:
 		if _hover_prop.is_log():
-			_set_grab_hint("Click to grab log%s" % drop_hint)
+			_set_grab_hint("Click to grab log (%d/%d)%s" % [_held_prop_names.size(), ResourceProp.MAX_CARRY, drop_hint])
 		else:
 			_set_grab_hint("Click to grab (%d/%d)%s" % [_held_prop_names.size(), ResourceProp.MAX_CARRY, drop_hint])
 	elif _hover_bush != null:
@@ -1021,6 +1093,8 @@ func _update_hut_sleep() -> void:
 		if Input.is_action_just_pressed("grab"):
 			_toggle_sleep()
 		return
+	if _hover_burning_id != NO_ID:
+		return
 	var holding := not (_held_prop_names.is_empty() if Globals.online_client else _held_props.is_empty())
 	if holding or not builder.is_near_shelter(global_position):
 		return
@@ -1190,6 +1264,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(DESTROY_ACTION) and not event.is_echo():
 		_try_destroy(direction)
 		return
+	if event.is_action_pressed(IGNITE_ACTION) and not event.is_echo():
+		_try_ignite()
+		return
 	# Click-AND-HOLD to gather a resource OR help build a construction site --
 	# same gesture, branches on what's under the cursor (see _try_start_work).
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1197,6 +1274,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _try_click_grab(Globals.aim_position()):
 				get_viewport().set_input_as_handled()
 				return
+			if _can_pick_by_click():
+				var burning_id := _aimed_burning_target(Globals.aim_position())
+				if burning_id != NO_ID:
+					builder.extinguish_target(burning_id)
+					get_viewport().set_input_as_handled()
+					return
 			_try_start_work(Globals.aim_position())
 		else:
 			_stop_work()
@@ -1225,6 +1308,16 @@ func _try_start_work(screen_pos: Vector2) -> void:
 		_try_start_stump(screen_pos)
 		if _stump_target != null:
 			return
+		var obj_id: String = builder.pick_object_at(screen_pos)
+		if obj_id != NO_ID and builder.placed_structures.has(obj_id):
+			var obj_node = builder.placed_structures[obj_id].get("node")
+			if obj_node is HayGrass and not obj_node.is_depleted() and _distance_to(builder.get_structure_position(obj_id)) <= builder.get_gather_reach(obj_id):
+				var result: Dictionary = builder.add_chop_progress(obj_id, DESTROY_DAMAGE_PERCENT, false)
+				if result.get("completed", false):
+					hunger += result.get("hunger_bonus", 0.0)
+				Audio.play(Builder.SFX_REMOVE, -20)
+				get_viewport().set_input_as_handled()
+				return
 	
 	var hit := _raycast_target_in_reach(screen_pos)
 	if hit.id == NO_ID:

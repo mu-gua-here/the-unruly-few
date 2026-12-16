@@ -52,14 +52,8 @@ func is_log() -> bool:
 	return owning_builder != null and owning_builder.is_stacked_type(String(get_meta("resource_type", "")))
 
 ## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. Everything shares MAX_CARRY slots
-## (one item per slot, any mix of types); a log also needs a free log slot, since it is heavy.
-static func has_room_for(carried: Array, prop: ResourceProp) -> bool:
-	var logs := 0
-	for held_prop in carried:
-		if is_instance_valid(held_prop) and (held_prop as ResourceProp).is_log():
-			logs += 1
-	if prop.is_log() and logs >= MAX_CARRY_LOGS:
-		return false
+## (one item per slot, any mix of types).
+static func has_room_for(carried: Array, _prop: ResourceProp) -> bool:
 	return carried.size() < MAX_CARRY
 
 ## How much slower a carrier walks for what is in its arms: 1.0 empty-handed or with fruit, LOG_CARRY_SPEED_MULT with a log

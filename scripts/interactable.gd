@@ -19,6 +19,9 @@ var _hint_timer := randf() * HINT_CHECK_INTERVAL # desync the objects so they do
 
 func _ready() -> void:
 	add_to_group("interactable")
+	if Engine.is_editor_hint():
+		set_process(false)
+		return
 	set_process(interact_hint != null)
 	if interact_hint != null:
 		interact_hint.visible = false
@@ -32,6 +35,8 @@ func get_reach() -> float:
 	return hint_distance
 
 func _process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	_hint_timer -= delta
 	if _hint_timer > 0.0:
 		return

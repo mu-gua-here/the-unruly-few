@@ -259,7 +259,10 @@ func _check_out_of_world() -> void:
 
 # Call right AFTER move_and_slide() with the downward speed captured right BEFORE it (the slide zeroes
 # velocity.y on landing) and whether we were in the water. Landing in water hurts half as much.
+var _no_fall_damage_until_ms := 0 # set by a citizen that was just put over a roof edge: the drop onto the ground does not hurt
 func _apply_fall_damage(fall_speed: float, was_in_fluid: bool) -> void:
+	if Time.get_ticks_msec() < _no_fall_damage_until_ms:
+		return
 	# A heavy load makes the same fall hurt more: the threshold drops and the damage grows with the weight carried
 	var load_factor := 1.0 if was_in_fluid else _weight_factor()
 	var threshold := fall_dmg_threshold / load_factor

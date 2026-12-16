@@ -155,6 +155,18 @@ func _close_account_modal() -> void:
 	_account_modal.visible = false
 
 
+func _input(event: InputEvent) -> void:
+	if not _account_modal.visible or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	var typing := focus_owner is LineEdit or focus_owner is TextEdit
+	var key := event as InputEventKey
+	var is_e := key.keycode == KEY_E and not key.alt_pressed and not key.ctrl_pressed and not key.meta_pressed
+	if event.is_action_pressed("ui_cancel") or (not typing and is_e):
+		get_viewport().set_input_as_handled()
+		_close_account_modal()
+
+
 func _toggle_account_mode() -> void:
 	_signup_mode = not _signup_mode
 	_needs_verification = false

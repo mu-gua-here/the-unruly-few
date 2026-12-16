@@ -551,13 +551,26 @@ func awareness() -> Dictionary:
 				informed += 1
 	return {"informed": informed, "total": total}
 
-## A citizen standing at the notice board visibly reads it before learning the latest rules
+## Is there a gathering zone painted? Word of new rules spreads inside it; with none, the area around the notice board stands in.
+func _has_gathering_zone() -> bool:
+	var b = _builder()
+	return b != null and b.zones.has_any(ZoneMap.Type.GATHERING)
+
+## Is this spot where citizens hear the rules? The gathering zone, or (only while no gathering zone exists, so rules can still
+## reach people) within hearing range of the notice board.
+func _is_hearing_spot(pos: Vector3, board: NoticeBoard) -> bool:
+	if _has_gathering_zone():
+		var b = _builder()
+		return b.zone_at(pos) == ZoneMap.Type.GATHERING
+	return board != null and board.is_within_hearing(pos)
+
+## A citizen standing in the gathering zone learns the latest rules (they visibly turn to read the board first, if there is one)
 func _hear_the_notices(citizen) -> void:
 	if citizen.data == null or citizen.data.known_policy_version >= board_version:
 		return
 	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
-	if board != null and board.is_within_hearing(citizen.global_position):
-		if citizen.has_method("start_reading_board"):
+	if _is_hearing_spot(citizen.global_position, board):
+		if board != null and citizen.has_method("start_reading_board"):
 			citizen.start_reading_board(board.global_position)
 		else:
 			_learn(citizen)
@@ -585,12 +598,13 @@ func _answer_assembly(citizen) -> bool:
 	if citizen.data.known_policy_version >= board_version:
 		return false
 	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
-	if board == null:
+	var use_zone := _has_gathering_zone()
+	if board == null and not use_zone:
 		return false
 	var id: int = citizen.get_instance_id()
 	var now := Time.get_ticks_msec() / 1000.0
 	if _summoned.has(id):
-		if citizen.is_going_to_position:
+		if citizen.is_going_to_position or citizen.is_going_to_zone:
 			return true
 		if now - float(_summoned[id]) < SUMMON_RETRY:
 			return false
@@ -606,7 +620,8 @@ func _answer_assembly(citizen) -> bool:
 		citizen.manual_task = false
 		citizen.cancel_innate_tasks()
 		citizen._drop_tasks_for_food()
-	var on_their_way: bool = citizen.start_go_to_position(board.reading_spot())
+	# Called to the gathering zone (where the rules are heard); only with no zone painted do they go to the board itself
+	var on_their_way: bool = citizen.start_go_to_zone(ZoneMap.Type.GATHERING) if use_zone else citizen.start_go_to_position(board.reading_spot())
 	last_failure = saved_failure
 	return on_their_way
 
@@ -631,6 +646,9 @@ func is_jobs_unlocked() -> bool:
 
 func leader_of(job_id: String) -> String:
 	return String(job_leaders.get(job_id, ""))
+
+## Work-speed multiplier a job leader gets: gathering speed (Citizen._tick_work_updates) and construction labor (Builder._builder_labor_in_range).
+const LEADER_WORK_MULTIPLIER := 1.25
 
 func is_job_leader(citizen) -> bool:
 	return citizen != null and citizen.get("data") != null and citizen.data.job != "" and leader_of(citizen.data.job) == citizen.data.id
@@ -978,6 +996,11 @@ func _execute_assign_build_task(b, citizen, resolved_target = null) -> bool:
 	var site_id: String
 	if resolved_target is String and resolved_target != b.NO_ID:
 		site_id = resolved_target
+		# A site picked by hand skips the permission filter get_nearest_construction_site applies, so check it here
+		if not b.construction_sites.has(site_id):
+			return false
+		if not is_permitted(citizen, Action.Activity.BUILD, b.construction_sites[site_id].position):
+			return false
 	else:
 		site_id = b.get_nearest_construction_site(citizen.global_position, citizen)
 		if site_id == b.NO_ID:

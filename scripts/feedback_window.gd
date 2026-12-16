@@ -10,6 +10,9 @@ const PAUSE_ACTION := &"pause_menu" # project.godot input map
 const REFRESH_EVERY := 1.0 # seconds between refreshes while open
 const WINDOW_SCALE := 0.75 # the same as the policy editor and the research window
 const READ_LOG_MAX := 40 # the Read tab keeps the newest this many comments
+## The seen-set outlives the Read tab's list so a comment that scrolled out of it stays "read" while it is still being said, but it is
+## capped too (oldest forgotten first) or speaker names would pile up in it for ever.
+const READ_KEYS_MAX := 400
 const TAB_PROBLEMS := 0
 const TAB_GOOD := 1
 const TAB_READ := 2
@@ -135,7 +138,9 @@ func close() -> void:
 func _input(event: InputEvent) -> void:
 	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(PAUSE_ACTION):
+	var key := event as InputEventKey
+	var is_e := key.keycode == KEY_E and not key.alt_pressed and not key.ctrl_pressed and not key.meta_pressed
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(PAUSE_ACTION) or is_e:
 		close()
 		get_viewport().set_input_as_handled()
 
@@ -194,6 +199,8 @@ func _mark_tab_read(tab: int) -> void:
 		_read_log.push_front(line.duplicate())
 	while _read_log.size() > READ_LOG_MAX:
 		_read_log.pop_back()
+	while _read_keys.size() > READ_KEYS_MAX:
+		_read_keys.erase(_read_keys.keys()[0]) # Dictionaries keep insertion order, so this is the oldest key
 	_last_signature = ""
 
 

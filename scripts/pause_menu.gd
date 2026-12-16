@@ -273,7 +273,9 @@ func _max_quality() -> int:
 func _input(event: InputEvent) -> void:
 	if _tutorial_layer.visible:
 		if event is InputEventKey:
-			if event.is_action_pressed(PAUSE_ACTION, false, true):
+			var tkey := event as InputEventKey
+			var t_is_e := tkey.pressed and not tkey.echo and tkey.keycode == KEY_E and not tkey.alt_pressed and not tkey.ctrl_pressed and not tkey.meta_pressed
+			if event.is_action_pressed(PAUSE_ACTION, false, true) or t_is_e:
 				_finish_tutorial()
 			get_viewport().set_input_as_handled()
 		return
@@ -285,7 +287,9 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
 	# Input is disabled while paused: keys never reach the game (some nodes keep running while paused, e.g. quick save)
-	if event.is_action_pressed(PAUSE_ACTION, false, true):
+	var key := event as InputEventKey
+	var is_e := key.pressed and not key.echo and key.keycode == KEY_E and not key.alt_pressed and not key.ctrl_pressed and not key.meta_pressed
+	if event.is_action_pressed(PAUSE_ACTION, false, true) or is_e:
 		close()
 	get_viewport().set_input_as_handled()
 

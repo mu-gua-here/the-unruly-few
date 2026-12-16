@@ -27,7 +27,7 @@ Focus on genuine bugs, desyncs, exploits, and gameplay-breaking problems.
 2. **Settlement, Zones & Stockpiles (`builder.gd`, `zone_map.gd`, `resource_prop.gd`)**: check physical stockpile counting, pile slot pruning, construction resource commitment, regrowth (`_stumps`, `FruitBush`), and hut/obstacle avoidance.
 3. **Policies, Notices & Feedback (`policy_engine.gd`, `policy_editor.gd`, `notice_board.gd`, `feedback_board.gd`, `feedback_window.gd`)**: check rule evaluation, `board_version` / `known_policy_version` propagation, and feedback reporting.
 4. **Save/Load (`save_manager.gd`, `save_data.gd`)**: verify world, zones, structures, props, citizens, policies, and discoveries are saved/restored by stable names rather than volatile indices, without dropping runtime state.
-5. **Input & UI**: check `Globals.is_gameplay_input_blocked()` guards, pause handling (`get_tree().paused`), and desktop/mobile (`mobile_hud.gd`) parity.
+5. **Input & UI**: check `Globals.is_gameplay_input_blocked()` guards, pause handling (`get_tree().paused`), and desktop/mobile (`mobile_hud.gd`) parity. Pressing `E` (`KEY_E` without modifiers) inside any menu or modal must close it and consume the event (`set_input_as_handled()`), except when typing in a `LineEdit`/`TextEdit` or listening for a keybind.
 
 ## Review Requirements
 

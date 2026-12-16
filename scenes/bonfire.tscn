@@ -1,0 +1,207 @@
+[gd_scene format=3 uid="uid://dl00llcvh4y74"]
+
+[ext_resource type="Script" uid="uid://bl0asnqfsuvg0" path="res://scripts/bonfire.gd" id="1_bonfire"]
+[ext_resource type="Script" uid="uid://dg0h8mb0h8gq6" path="res://scripts/fire_damage.gd" id="2_firedamage"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_log"]
+albedo_color = Color(0.33, 0.2, 0.09, 1)
+
+[sub_resource type="CylinderMesh" id="Mesh_log"]
+material = SubResource("Mat_log")
+top_radius = 0.12
+bottom_radius = 0.12
+height = 1.4
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="Mat_stone"]
+albedo_color = Color(0.46, 0.46, 0.5, 1)
+
+[sub_resource type="SphereMesh" id="Mesh_stone"]
+material = SubResource("Mat_stone")
+radius = 0.22
+height = 0.44
+radial_segments = 8
+rings = 4
+
+[sub_resource type="Gradient" id="Gradient_flame"]
+offsets = PackedFloat32Array(0, 0.4, 1)
+colors = PackedColorArray(1, 0.92, 0.45, 1, 1, 0.45, 0.1, 0.8, 0.6, 0.1, 0, 0)
+
+[sub_resource type="GradientTexture1D" id="GradTex_flame"]
+gradient = SubResource("Gradient_flame")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_flame"]
+emission_shape = 1
+emission_sphere_radius = 0.35
+direction = Vector3(0, 1, 0)
+spread = 10.0
+initial_velocity_min = 0.8
+initial_velocity_max = 1.6
+gravity = Vector3(0, 0, 0)
+scale_min = 0.7
+scale_max = 1.2
+color_ramp = SubResource("GradTex_flame")
+
+[sub_resource type="StandardMaterial3D" id="Mat_flame"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1, 0.5882353, 0, 1)
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Quad_flame"]
+material = SubResource("Mat_flame")
+size = Vector2(0.7, 0.7)
+
+[sub_resource type="Gradient" id="Gradient_ember"]
+colors = PackedColorArray(1, 0.8, 0.3, 1, 1, 0.3, 0.05, 0)
+
+[sub_resource type="GradientTexture1D" id="GradTex_ember"]
+gradient = SubResource("Gradient_ember")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_ember"]
+emission_shape = 1
+emission_sphere_radius = 0.4
+direction = Vector3(0, 1, 0)
+spread = 25.0
+initial_velocity_min = 1.5
+initial_velocity_max = 2.5
+gravity = Vector3(0, 0.5, 0)
+color_ramp = SubResource("GradTex_ember")
+
+[sub_resource type="QuadMesh" id="Quad_ember"]
+material = SubResource("Mat_flame")
+size = Vector2(0.06, 0.06)
+
+[sub_resource type="CylinderShape3D" id="Shape_body"]
+height = 0.6
+radius = 0.8
+
+[node name="Bonfire" type="Node3D" unique_id=700002001 node_paths=PackedStringArray("light", "flame", "embers", "body", "obstacle")]
+script = ExtResource("1_bonfire")
+light = NodePath("Light")
+flame = NodePath("Flame")
+embers = NodePath("Embers")
+body = NodePath("Body")
+obstacle = NodePath("Obstacle")
+
+[node name="Model" type="Node3D" parent="." unique_id=700002002]
+
+[node name="Log1" type="MeshInstance3D" parent="Model" unique_id=700002003]
+transform = Transform3D(1, 0, 0, 0, 0.45121992, -0.8924128, 0, 0.8924128, 0.45121992, 0, 0.35, 0)
+mesh = SubResource("Mesh_log")
+
+[node name="Log2" type="MeshInstance3D" parent="Model" unique_id=700002004]
+transform = Transform3D(-3.90086e-08, -0.8924128, 0.45121998, 1, -4.371139e-08, 0, 1.9723451e-08, 0.45121998, 0.8924128, 0, 0.35, 0)
+mesh = SubResource("Mesh_log")
+
+[node name="Log3" type="MeshInstance3D" parent="Model" unique_id=700002005]
+transform = Transform3D(1, 0, 0, 0, 0.45121992, 0.8924128, 0, -0.8924128, 0.45121992, 0, 0.35, 0)
+mesh = SubResource("Mesh_log")
+
+[node name="Log4" type="MeshInstance3D" parent="Model" unique_id=700002006]
+transform = Transform3D(-3.90086e-08, 0.8924128, -0.45121998, -1, -4.371139e-08, 0, -1.9723451e-08, 0.45121998, 0.8924128, 0, 0.35, 0)
+mesh = SubResource("Mesh_log")
+
+[node name="Stone1" type="MeshInstance3D" parent="Model" unique_id=700002007]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.95, 0.12, 0)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone16" type="MeshInstance3D" parent="Model" unique_id=168019859]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.8896786, 0.12, 0.3373394)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone9" type="MeshInstance3D" parent="Model" unique_id=2065655642]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.9107198, 0.12, -0.36980224)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone2" type="MeshInstance3D" parent="Model" unique_id=700002008]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.67, 0.12, 0.67)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone15" type="MeshInstance3D" parent="Model" unique_id=344919723]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.37711957, 0.12, 0.88455105)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone3" type="MeshInstance3D" parent="Model" unique_id=700002009]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0, 0.12, 0.95)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone4" type="MeshInstance3D" parent="Model" unique_id=700002010]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.67, 0.12, 0.67)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone14" type="MeshInstance3D" parent="Model" unique_id=1133027303]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.37259117, 0.12, 0.86395985)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone5" type="MeshInstance3D" parent="Model" unique_id=700002011]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.95, 0.12, 0)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone12" type="MeshInstance3D" parent="Model" unique_id=1272302100]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.8591969, 0.11999988, -0.3411227)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone13" type="MeshInstance3D" parent="Model" unique_id=454955100]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.87914944, 0.11999988, 0.35228914)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone6" type="MeshInstance3D" parent="Model" unique_id=700002012]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.67, 0.12, -0.67)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone7" type="MeshInstance3D" parent="Model" unique_id=700002013]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0, 0.12, -0.95)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone8" type="MeshInstance3D" parent="Model" unique_id=700002014]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.67, 0.12, -0.67)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone10" type="MeshInstance3D" parent="Model" unique_id=1367235198]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, 0.35450864, 0.11999988, -0.8763681)
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone11" type="MeshInstance3D" parent="Model" unique_id=1251943248]
+transform = Transform3D(1, 0, 0, 0, 0.7, 0, 0, 0, 1, -0.33862436, 0.11999964, -0.86399233)
+mesh = SubResource("Mesh_stone")
+
+[node name="Flame" type="GPUParticles3D" parent="." unique_id=700002015]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+amount = 40
+lifetime = 0.9
+process_material = SubResource("PPM_flame")
+draw_pass_1 = SubResource("Quad_flame")
+
+[node name="Embers" type="GPUParticles3D" parent="." unique_id=700002016]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+amount = 14
+lifetime = 2.2
+process_material = SubResource("PPM_ember")
+draw_pass_1 = SubResource("Quad_ember")
+
+[node name="Light" type="OmniLight3D" parent="." unique_id=700002017]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+light_color = Color(1, 0.6, 0.25, 1)
+light_energy = 4.0
+omni_range = 18.0
+
+[node name="Body" type="StaticBody3D" parent="." unique_id=700002018]
+collision_layer = 2
+collision_mask = 2
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Body" unique_id=700002019]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+shape = SubResource("Shape_body")
+
+[node name="Obstacle" type="NavigationObstacle3D" parent="." unique_id=700002020]
+radius = 1.1
+height = 1.5
+
+[node name="FireDamage" type="Node" parent="." unique_id=700002030]
+script = ExtResource("2_firedamage")
+radius = 1.0
+entity_dps = 8.0

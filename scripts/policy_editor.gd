@@ -104,6 +104,10 @@ var _jobs_scroll: ScrollContainer = null
 var _jobs_container: VBoxContainer = null
 var _last_hub_button_click_msec: int = 0
 var _jobs_signature: String = ""
+## Task labels on the Jobs page by citizen id, refreshed in place so a task change never rebuilds the page
+var _jobs_task_labels: Dictionary = {}
+## The leader pickers on the Jobs page; while one is open the page is not rebuilt under it
+var _leader_pickers: Array[OptionButton] = []
 
 ## What the subtitle says for each category (tab). Rules keeps the scene's own text.
 const HUB_SUBTITLE := "Every citizen's vital signs, at a glance."
@@ -248,15 +252,18 @@ func _input(event: InputEvent) -> void:
 		return
 	if _reset_dialog.visible or _unsaved_dialog.visible:
 		return # Esc cancels the dialog, not the editor
-	# Typing a rule name must not close the editor when the name has a "p" in it (or Tab move focus in the text box)
-	var typing := get_viewport().gui_get_focus_owner() is LineEdit
+	# Typing a rule name must not close the editor when the name has a "p" or "e" in it (or Tab move focus in the text box)
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	var typing := focus_owner is LineEdit or focus_owner is TextEdit
 	if not typing:
 		var tab_idx := _tab_index_for_key(event as InputEventKey)
 		if tab_idx >= 0 and tab_idx < _tabs.get_tab_count():
 			_tabs.current_tab = tab_idx
 			get_viewport().set_input_as_handled()
 			return
-	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION))):
+	var key := event as InputEventKey
+	var is_e := key.keycode == KEY_E and not key.alt_pressed and not key.ctrl_pressed and not key.meta_pressed
+	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION) or is_e)):
 		request_close()
 		get_viewport().set_input_as_handled()
 
@@ -834,6 +841,19 @@ func _update_hub_summary(citizens: Array) -> void:
 	_hub_summary.text = "Population %s  |  average %s" % [
 		PolicyCatalog.paint(str(citizens.size()), PolicyCatalog.COLOR_VALUE, true), ", ".join(parts)]
 
+func _leader_picker_open() -> bool:
+	for picker in _leader_pickers:
+		if is_instance_valid(picker) and picker.get_popup().visible:
+			return true
+	return false
+
+## Refreshes the "Name (task)" labels without rebuilding the Jobs page
+func _update_jobs_task_labels(citizens: Array) -> void:
+	for c in citizens:
+		var lbl = _jobs_task_labels.get(c.data.id)
+		if is_instance_valid(lbl):
+			lbl.text = "%s (%s)" % [c.data.citizen_name, c.task_name()]
+
 func _refresh_jobs(force := false) -> void:
 	if _jobs_container == null:
 		return
@@ -842,11 +862,18 @@ func _refresh_jobs(force := false) -> void:
 	var ro := Globals.online_client
 	var sig_parts: Array[String] = [str(unlocked), str(ro), str(PolicyEngine.job_leaders)]
 	for c in citizens:
-		sig_parts.append("%s:%s:%s" % [c.data.id, c.data.job, c.task_name()])
+		sig_parts.append("%s:%s" % [c.data.id, c.data.job]) # structure only: task names are updated in place below
 	var sig := "|".join(sig_parts)
 	if not force and sig == _jobs_signature:
+		_update_jobs_task_labels(citizens)
+		return
+	if not force and _leader_picker_open():
+		# Keep an open picker alive (the signature stays stale, so the page rebuilds on the first refresh after it closes)
+		_update_jobs_task_labels(citizens)
 		return
 	_jobs_signature = sig
+	_jobs_task_labels.clear()
+	_leader_pickers.clear()
 
 	for child in _jobs_container.get_children():
 		_jobs_container.remove_child(child)
@@ -905,6 +932,7 @@ func _refresh_jobs(force := false) -> void:
 			_refresh_jobs(true)
 		)
 		row.add_child(picker)
+		_leader_pickers.append(picker)
 		_jobs_container.add_child(row)
 
 	var assign_header := Label.new()
@@ -918,6 +946,7 @@ func _refresh_jobs(force := false) -> void:
 		var name_lbl := Label.new()
 		name_lbl.text = "%s (%s)" % [c.data.citizen_name, c.task_name()]
 		name_lbl.custom_minimum_size = Vector2(210, 0)
+		_jobs_task_labels[c.data.id] = name_lbl
 		PolicyCatalog.tint(name_lbl, PolicyCatalog.COLOR_NAME)
 		row.add_child(name_lbl)
 

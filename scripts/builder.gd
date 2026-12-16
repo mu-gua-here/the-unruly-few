@@ -24,6 +24,8 @@ var index: int = 0 # Index of structure being built
 @export var birth_min_stat := 35.0
 @export var birth_interval_days := 2.0
 @export_range(0.0, 1.0) var birth_chance := 0.6
+## A citizen can't have children until they are this many years old (a year is seconds_per_year game seconds). Newborns start at age 0.
+@export var birth_min_age := 13
 
 @export var world_scene: WorldScene
 var world: GridMap ## the GridMap that holds the structures you build (NOT the ground: that's the Base GridMap)
@@ -87,8 +89,8 @@ var _prop_visuals := {} # resource_type -> {"mesh": Mesh, "xform": Transform3D},
 ## Fruit piles up on tiles zoned FOOD_STOCKPILE, logs on tiles zoned LOG_STOCKPILE (see ZoneMap). Those tiles can't be built on.
 @export var food_stockpile_sign: StockpileSign # green "FOOD STORE" board at the food area's edge (food_stockpile_sign.tscn); bounces when fruit is stored
 @export var hay_stockpile_sign: StockpileSign # straw-coloured "HAY" board at the hay area's edge (hay_stockpile_sign.tscn); bounces when hay is stored
-## Heavy resource types that are pushed or carried one at a time (logs, hay).
-@export var stacked_resource_types: Array[String] = ["wood", "hay"]
+## Heavy resource types that are pushed or carried a few at a time (logs).
+@export var stacked_resource_types: Array[String] = ["wood"]
 ## Resource types that tidy themselves onto a pile inside their stockpile (logs: triangular woodpile, fruit: pyramid).
 ## Nothing on a pile is frozen: it is all physics bodies, so taking or shoving one makes the ones above it tumble.
 @export var piled_resource_types: Array[String] = ["wood", "food", "hay"]
@@ -247,10 +249,16 @@ var gather_progress: Dictionary = {} # id (String) -> 0.0-1.0 persisted chop pro
 var _gather_touched: Dictionary = {} # id -> msec of last work, before low-damage progress starts to recover
 var _gather_reward_progress: Dictionary = {} # id -> highest chop progress that has already spawned resources
 var _gather_decay_elapsed := 0.0
+const FIRE_SCENE := preload("res://scenes/structure_fire.tscn")
+const BURNT_HUT_SCENE := preload("res://scenes/burnt_hut.tscn")
+const BURNT_HAY_SHELTER_SCENE := preload("res://scenes/burnt_hay_shelter.tscn")
+var _scene_preview_meshes: Dictionary = {}
+const BURNT_TREE_SCENE := preload("res://models/primitive/burnt_tree.tscn")
+const BURNT_BUSH_SCENE := preload("res://models/primitive/burnt_bush.tscn")
+const FIRE_DAMAGE_PER_SEC := 0.01
+var burning_targets: Dictionary = {} # id (String) -> Node3D (StructureFire)
 var demolish_progress: Dictionary = {} # id (String) -> 0.0-1.0 how far a structure/site has been taken apart
 var demolish_visuals: Dictionary = {} # id (String) -> DemolishRing3D
-var _demolish_touched: Dictionary = {} # id (String) -> msec when labour last went into it (progress fades once it stops)
-var _demolish_decay_elapsed := 0.0
 var _count_timer := 0.0 # how long until the live stockpile counts are recomputed
 var _progress_visibility_timer := 0.0
 var _rolled_yields := {} # tree id -> {"primary": int, "secondary": int}: what this particular tree drops (rolled once, server/offline only)
@@ -296,9 +304,9 @@ var _planted_counter := 0
 
 func _ready():
 	if world_scene == null:
-		world_scene = get_node_or_null("../NavigationRegion3D") as WorldScene
+		world_scene = get_node_or_null("../Base") as WorldScene
 	if world_scene == null:
-		push_error("Builder: assign a WorldScene or add one at ../NavigationRegion3D.")
+		push_error("Builder: assign a WorldScene or add one at ../Base.")
 		return
 
 	world = world_scene.get_structures()
@@ -400,7 +408,7 @@ func _resolve_mesh_items() -> void:
 	_ground_item = _find_item(ground_item_name)
 	_construction_item = _find_item(construction_item_name, ground.mesh_library if ground != null else null)
 	for structure in structures:
-		_item_ids.append(_find_item(structure.item_name))
+		_item_ids.append(GridMap.INVALID_CELL_ITEM if structure.scene != null else _find_item(structure.item_name))
 		_depleted_ids.append(_find_item(structure.depleted_item_name) if structure.depleted_item_name != "" else _ground_item)
 
 func _find_item(item_name: String, lib: MeshLibrary = null) -> int:
@@ -1017,12 +1025,12 @@ func _process(delta):
 			var cell := world_to_cell(world_position)
 			_update_cursor(cell)
 			# Free-standing objects (trees) aren't grid-bound: the cursor follows the mouse exactly
-			var target := world_position if (not structures.is_empty() and structures[index].scene != null) else cell_to_world(cell)
+			var target := world_position if (not structures.is_empty() and structures[index].scene != null and structures[index].gatherable) else cell_to_world(cell)
 			selector.global_position = selector.global_position.lerp(target, min(delta * 40, 1.0))
 			action_build(cell, world_position)
 
 	_process_construction(delta)
-	_decay_demolish(delta)
+	_process_fires(delta)
 	_decay_gather_progress(delta)
 	_update_progress_bar_visibility(delta)
 	_refresh_live_counts(delta)
@@ -1090,6 +1098,21 @@ func _register_structure(structure_index: int, cell: Vector3i, rotation_y: float
 func _place_structure(structure_index: int, cell: Vector3i, rotation_y: float, previous_item: int = GridMap.INVALID_CELL_ITEM, previous_orientation: int = 0) -> String:
 	if structure_index < 0 or structure_index >= structures.size() or structure_index >= _item_ids.size():
 		return NO_ID
+	var structure := structures[structure_index]
+	if structure.scene != null and not structure.gatherable:
+		if previous_item == GridMap.INVALID_CELL_ITEM:
+			previous_item = world.get_cell_item(cell)
+			previous_orientation = world.get_cell_item_orientation(cell)
+		var node := structure.scene.instantiate() as Node3D
+		if node == null:
+			return NO_ID
+		var target_parent: Node = objects_root if objects_root != null else self
+		target_parent.add_child(node)
+		node.global_position = cell_to_world(cell)
+		node.rotation.y = rotation_y
+		var id := _register_structure(structure_index, cell, rotation_y, previous_item, previous_orientation)
+		placed_structures[id]["scene_instance"] = node
+		return id
 	var item := _item_ids[structure_index]
 	if item == GridMap.INVALID_CELL_ITEM:
 		return NO_ID
@@ -1128,6 +1151,7 @@ func register_gatherable(node: Node3D, structure: Structure) -> String:
 
 # An object left the tree (chopped, or freed by something else): forget it
 func _on_object_exiting(id: String, node: Node3D) -> void:
+	_stop_fire(id)
 	_object_ids.erase(node)
 	if placed_structures.has(id):
 		clear_chop_progress(id)
@@ -1226,9 +1250,12 @@ func _regrow_tick(delta: float) -> void:
 			var gatherable := node as Gatherable
 			if gatherable != null:
 				var before_fruits: int = gatherable.fruits_left() if gatherable is FruitBush else -1
+				var before_hay_stage: int = gatherable.get_stage() if gatherable is HayGrass else -1
 				gatherable.regrow(days_passed)
 				if gatherable is FruitBush and gatherable.fruits_left() != before_fruits:
 					_net("bush_fruits", [String(gatherable.get_path()), gatherable.fruits_left()])
+				elif gatherable is HayGrass and gatherable.get_stage() != before_hay_stage:
+					_net("hay_stage", [String(gatherable.get_path()), gatherable.get_stage()])
 
 # Nobody (player, online player, citizen) close enough to end up inside a trunk that appears here
 func _stump_is_clear(pos: Vector3) -> bool:
@@ -1273,9 +1300,32 @@ func _regrow_tree(tree_name: String, scene_path: String, xform: Transform3D, pla
 	felled_objects.erase(tree_name) # a hand-placed tree stands again: a save must not fell it
 	cleared_stumps.erase(tree_name)
 
+func _spawn_burnt_ruin(xform: Transform3D, kind: String, parent: Node = null) -> void:
+	var scene: PackedScene = null
+	match kind:
+		"hut":
+			scene = BURNT_HUT_SCENE
+		"hay_shelter":
+			scene = BURNT_HAY_SHELTER_SCENE
+		"tree":
+			scene = BURNT_TREE_SCENE
+		"bush":
+			scene = BURNT_BUSH_SCENE
+	if scene == null:
+		return
+	var ruin := scene.instantiate() as Node3D
+	if ruin == null:
+		return
+	ruin.add_to_group("depleted_object")
+	var target_parent: Node = parent if parent != null and is_instance_valid(parent) else (objects_root if objects_root != null else self)
+	target_parent.add_child(ruin)
+	ruin.global_transform = xform
+	_push_citizens_off(ruin.global_position, 2.0 if (kind == "hut" or kind == "hay_shelter") else STUMP_PUSH_RADIUS)
+
 # Removes a placed structure: its cell reverts to what was there before (or the ground tile,
 # or Structure.depleted_item_name), and any BuildingInstance tracking it is dropped.
-func remove_structure_instance(id: String) -> void:
+func remove_structure_instance(id: String, burnt := false) -> void:
+	_stop_fire(id)
 	clear_demolish(id)
 	if not placed_structures.has(id):
 		return
@@ -1284,27 +1334,41 @@ func remove_structure_instance(id: String) -> void:
 		# free-standing object: just remove the node (_on_object_exiting cleans up the records)
 		var node: Node3D = entry["node"]
 		if is_instance_valid(node):
+			if not burnt and node is Gatherable and node.regrows_in_place():
+				node.harvest()
+				return
 			if not node.has_meta("planted") and node.get_parent() == objects_root and not felled_objects.has(String(node.name)):
 				felled_objects.append(String(node.name)) # a hand-placed tree went down: remembered for the save file
-			_leave_depleted_model(node)
+			if burnt:
+				var is_bush: bool = node is FruitBush or node is HayGrass or (node is Gatherable and node.is_pick_only())
+				_spawn_burnt_ruin(node.global_transform, "bush" if is_bush else "tree", node.get_parent())
+			else:
+				_leave_depleted_model(node)
 			node.queue_free()
 		else:
 			placed_structures.erase(id)
 		return
 	var structure_index: int = entry["structure_index"]
 	var cell: Vector3i = entry["cell"]
+	var ruin_pos: Vector3 = entry["position"]
+	var ruin_yaw: float = float(entry["rotation_y"])
 
-	var revert_item := GridMap.INVALID_CELL_ITEM
-	var revert_orientation := 0
-	var has_depleted := structure_index >= 0 and structure_index < structures.size() and structures[structure_index].depleted_item_name != ""
-	if has_depleted:
-		revert_item = _depleted_ids[structure_index]
-	elif entry["previous_item"] != GridMap.INVALID_CELL_ITEM:
-		revert_item = entry["previous_item"]
-		revert_orientation = entry["previous_orientation"]
+	if entry.has("scene_instance"):
+		var scene_inst: Node = entry["scene_instance"]
+		if is_instance_valid(scene_inst):
+			scene_inst.queue_free()
 	else:
-		revert_item = _ground_item
-	world.set_cell_item(cell, revert_item, revert_orientation)
+		var revert_item := GridMap.INVALID_CELL_ITEM
+		var revert_orientation := 0
+		var has_depleted := not burnt and structure_index >= 0 and structure_index < structures.size() and structures[structure_index].depleted_item_name != ""
+		if has_depleted:
+			revert_item = _depleted_ids[structure_index]
+		elif entry["previous_item"] != GridMap.INVALID_CELL_ITEM:
+			revert_item = entry["previous_item"]
+			revert_orientation = entry["previous_orientation"]
+		else:
+			revert_item = _ground_item
+		world.set_cell_item(cell, revert_item, revert_orientation)
 
 	placed_structures.erase(id)
 	_cell_ids.erase(cell)
@@ -1315,6 +1379,9 @@ func remove_structure_instance(id: String) -> void:
 		if is_instance_valid(obstacle):
 			obstacle.queue_free()
 		_structure_obstacles.erase(id)
+	if burnt:
+		var ruin_kind := "hay_shelter" if (structure_index >= 0 and structure_index < structures.size() and structures[structure_index].item_name == "hay_shelter") else "hut"
+		_spawn_burnt_ruin(Transform3D(Basis(Vector3.UP, ruin_yaw), ruin_pos), ruin_kind)
 
 func get_structure_index(id: String) -> int:
 	if not placed_structures.has(id):
@@ -1371,7 +1438,7 @@ func action_build(cell: Vector3i, world_position: Vector3):
 			return
 
 		# Free-standing objects (trees) are planted at the mouse point, anywhere
-		if structures[index].scene != null:
+		if structures[index].scene != null and structures[index].gatherable:
 			_build_or_request(index, cell, world_position)
 			Audio.play(SFX_PLACE, -20)
 			return
@@ -1425,7 +1492,6 @@ func _warn_if_insufficient_resources(structure: Structure) -> void:
 
 # --- Demolishing takes labour: enter with Command+B, then click-and-hold the structure (see Player._update_demolishing) ---
 
-const DEMOLISH_RECOVERY := 0.25 # share of the job a building recovers per second once nobody is working on it
 const DEMOLISH_RING_HEIGHT := 3.5 # metres above the structure's floor
 
 # Can this id (a placed structure or a construction site) be taken apart? Trees are chopped, not demolished.
@@ -1449,7 +1515,7 @@ func get_demolish_time(id: String) -> float:
 	return maxf(structures[structure_index].demolish_time, 0.1)
 
 ## Puts `amount` (0..1 of the whole job) of labour into taking `id` apart. True once it has fallen down.
-func add_demolish_progress(id: String, amount: float) -> bool:
+func add_demolish_progress(id: String, amount: float, burnt := false) -> bool:
 	if not can_demolish(id):
 		return false
 	if Globals.online_client:
@@ -1457,48 +1523,116 @@ func add_demolish_progress(id: String, amount: float) -> bool:
 		return false
 	var progress := clampf(demolish_progress.get(id, 0.0) + amount, 0.0, 1.0)
 	demolish_progress[id] = progress
-	_demolish_touched[id] = Time.get_ticks_msec()
 	update_demolish_ring(id, progress)
 	if Globals.hosting_world and Globals.world_sync != null:
 		Globals.world_sync.server_demolish_progress(id, progress)
 	if progress < 1.0:
 		return false
-	_finish_demolish(id)
+	_finish_demolish(id, burnt)
 	return true
 
 # The circle has completed its turn: the structure (or site) goes
-func _finish_demolish(id: String) -> void:
+func _finish_demolish(id: String, burnt := false) -> void:
 	if construction_sites.has(id):
-		_cancel_construction(id)
-		_net("site_cancel", [id])
+		_cancel_construction(id, burnt)
+		_net("site_cancel", [id, burnt])
 	else:
-		remove_structure_instance(id)
-		_net("remove", [id])
+		remove_structure_instance(id, burnt)
+		_net("remove", [id, burnt])
 	Audio.play(SFX_REMOVE, -20)
 
-# Labour that stops lets the building recover
-func _decay_demolish(delta: float) -> void:
-	if Globals.online_client or demolish_progress.is_empty():
-		_demolish_decay_elapsed = 0.0
+func is_burning(id: String) -> bool:
+	return burning_targets.has(id)
+
+func can_ignite(id: String) -> bool:
+	if id == NO_ID or is_burning(id):
+		return false
+	if can_demolish(id):
+		return true
+	if placed_structures.has(id):
+		var si := get_structure_index(id)
+		return si >= 0 and si < structures.size() and structures[si].gatherable
+	return false
+
+func get_fire_position(id: String) -> Vector3:
+	if construction_sites.has(id):
+		return construction_sites[id].position
+	return get_structure_position(id)
+
+func ignite_target(id: String) -> bool:
+	if not can_ignite(id):
+		return false
+	if Globals.online_client:
+		if Globals.world_sync != null:
+			Globals.world_sync.req_ignite(id)
+		return true
+	_start_fire(id)
+	_net("ignite", [id])
+	return true
+
+func extinguish_target(id: String) -> bool:
+	if not is_burning(id):
+		return false
+	if Globals.online_client:
+		if Globals.world_sync != null:
+			Globals.world_sync.req_extinguish(id)
+		return true
+	_stop_fire(id)
+	_net("extinguish", [id])
+	return true
+
+func _fire_kind(id: String) -> String:
+	if construction_sites.has(id):
+		return "site"
+	if placed_structures.has(id):
+		var entry: Dictionary = placed_structures[id]
+		if not entry.has("node"):
+			return "structure"
+		var node = entry.get("node")
+		if node is FruitBush or (node is Gatherable and is_instance_valid(node) and node.is_pick_only()):
+			return "bush"
+	return "tree"
+
+func _start_fire(id: String) -> void:
+	if is_burning(id):
 		return
-	_demolish_decay_elapsed += delta
-	if _demolish_decay_elapsed < RECOVERY_UPDATE_INTERVAL:
+	var pos := get_fire_position(id)
+	if pos == Vector3.INF:
 		return
-	var recovery_delta := _demolish_decay_elapsed
-	_demolish_decay_elapsed = 0.0
-	var now := Time.get_ticks_msec()
-	for id in demolish_progress.keys():
-		if now - int(_demolish_touched.get(id, now)) < 600:
-			continue
-		var progress: float = demolish_progress[id] - recovery_delta * DEMOLISH_RECOVERY
-		if progress <= 0.0:
-			clear_demolish(id)
-			progress = 0.0
+	var fire := FIRE_SCENE.instantiate() as Node3D
+	if fire == null:
+		return
+	add_child(fire)
+	fire.global_position = pos + Vector3(0.0, 0.2, 0.0)
+	if fire.has_method("setup"):
+		fire.setup(_fire_kind(id))
+	burning_targets[id] = fire
+
+func _stop_fire(id: String) -> void:
+	if not burning_targets.has(id):
+		return
+	var fire: Node3D = burning_targets[id]
+	burning_targets.erase(id)
+	if is_instance_valid(fire):
+		fire.queue_free()
+
+func _process_fires(delta: float) -> void:
+	if Globals.online_client or burning_targets.is_empty():
+		return
+	var dmg := FIRE_DAMAGE_PER_SEC * delta
+	for id in burning_targets.keys():
+		if can_demolish(id):
+			add_demolish_progress(id, dmg, true)
+		elif placed_structures.has(id):
+			var si := get_structure_index(id)
+			if si >= 0 and si < structures.size() and structures[si].gatherable:
+				add_chop_progress(id, dmg, false, false)
+			else:
+				_stop_fire(id)
+				_net("extinguish", [id])
 		else:
-			demolish_progress[id] = progress
-			update_demolish_ring(id, progress)
-		if Globals.hosting_world and Globals.world_sync != null:
-			Globals.world_sync.server_demolish_progress(id, progress)
+			_stop_fire(id)
+			_net("extinguish", [id])
 
 func update_demolish_ring(id: String, progress: float) -> void:
 	if progress <= 0.0:
@@ -1516,7 +1650,6 @@ func update_demolish_ring(id: String, progress: float) -> void:
 # Forgets the damage and removes the ring (also called when the structure is gone)
 func clear_demolish(id: String) -> void:
 	demolish_progress.erase(id)
-	_demolish_touched.erase(id)
 	if demolish_visuals.has(id):
 		demolish_visuals[id].queue_free()
 		demolish_visuals.erase(id)
@@ -1541,9 +1674,9 @@ func _update_cursor(cell: Vector3i) -> void:
 	if cursor_sprite == null or structures.is_empty():
 		return
 	# Trees are planted at the mouse point, not on a tile
-	cursor_sprite.visible = structures[index].scene == null
-	var can_build := is_unlocked(index) and not _cell_ids.has(cell) and not _site_cells.has(cell) and not zones.blocks_building(cell) and not _object_in_cell(cell) and _is_land_cell(cell) and _tile_meets_requirements(structures[index], cell_to_world(cell)) == "" and _within_build_range(cell_to_world(cell)) \
-			and index < _item_ids.size() and _item_ids[index] != GridMap.INVALID_CELL_ITEM
+	cursor_sprite.visible = not (structures[index].scene != null and structures[index].gatherable)
+	var has_visual := structures[index].scene != null or (index < _item_ids.size() and _item_ids[index] != GridMap.INVALID_CELL_ITEM)
+	var can_build := is_unlocked(index) and not _cell_ids.has(cell) and not _site_cells.has(cell) and not zones.blocks_building(cell) and not _object_in_cell(cell) and _is_land_cell(cell) and _tile_meets_requirements(structures[index], cell_to_world(cell)) == "" and _within_build_range(cell_to_world(cell)) and has_visual
 	cursor_sprite.modulate = Color(0.55, 1.0, 0.55, 0.9) if can_build else Color(1.0, 0.4, 0.35, 0.9)
 
 # --- Stockpile feedback: a resource reaching the pile ---
@@ -1620,6 +1753,8 @@ func claim_stack_slot(prop: ResourceProp) -> Variant:
 func _slot_transform(resource_type: String, slot: int, cell: Vector3i) -> Variant:
 	if resource_type == "food":
 		return _food_slot_transform(slot, cell)
+	if resource_type == "hay":
+		return _hay_slot_transform(slot, cell)
 	# Each zone tile holds its own pile, so the layout is sized to ONE tile: as many columns as fit across it
 	var cell_w := world.cell_size.x if world != null else 2.0
 	var columns := clampi(floori(cell_w / stack_spacing.x), 1, maxi(stack_columns, 1))
@@ -1687,6 +1822,28 @@ func _food_slot_transform(slot: int, cell: Vector3i) -> Variant:
 	var centre := cell_to_world(cell)
 	return Transform3D(Basis.IDENTITY, Vector3(centre.x, _zone_floor_y(cell), centre.z) + local)
 
+func _hay_slot_transform(slot: int, cell: Vector3i) -> Variant:
+	var cell_w := world.cell_size.x if world != null else 2.0
+	var hay_spacing := Vector3(0.82, 0.43, 0.52)
+	var cols := maxi(floori(cell_w / hay_spacing.x), 1)
+	var rows := maxi(floori(cell_w / hay_spacing.z), 1)
+	var max_layers := 3
+	var layer_size := cols * rows
+	if slot >= layer_size * max_layers:
+		return null
+	@warning_ignore("integer_division")
+	var layer := slot / layer_size
+	var in_layer := slot % layer_size
+	@warning_ignore("integer_division")
+	var row := in_layer / cols
+	var col := in_layer % cols
+	var local := Vector3(
+		(col - (cols - 1) * 0.5) * hay_spacing.x,
+		0.21 + layer * hay_spacing.y,
+		(row - (rows - 1) * 0.5) * hay_spacing.z)
+	var centre := cell_to_world(cell)
+	return Transform3D(Basis.IDENTITY, Vector3(centre.x, _zone_floor_y(cell), centre.z) + local)
+
 # Forgets slots whose prop is gone, was used up, or stopped being a pile member, so they can be filled again
 func _prune_pile(pile: Array, cell: Vector3i, resource_type: String) -> void:
 	for i in pile.size():
@@ -1705,7 +1862,8 @@ func is_pile_displaced(prop: ResourceProp, cell: Vector3i, slot: int, resource_t
 	var slot_transform: Variant = _slot_transform(resource_type, slot, cell)
 	if slot_transform == null:
 		return true
-	var tolerance := 0.45 * (food_stack_spacing if resource_type == "food" else minf(stack_spacing.y, stack_spacing.z))
+	var step := food_stack_spacing if resource_type == "food" else (0.43 if resource_type == "hay" else minf(stack_spacing.y, stack_spacing.z))
+	var tolerance := 0.45 * step
 	return prop.global_position.distance_to((slot_transform as Transform3D).origin) > tolerance
 
 # Frees a prop's slot on its pile (it was used up, grabbed or knocked off)
@@ -1990,7 +2148,7 @@ func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, worl
 		return
 	var structure := structures[structure_index]
 	# Free-standing objects (trees) are planted at the point on land, up to MAX_PLANTED_OBJECTS
-	if structure.scene != null:
+	if structure.scene != null and structure.gatherable:
 		if not can_plant_more() or not _is_land_cell(world_to_cell(world_position)):
 			return
 		_planted_counter += 1
@@ -2001,7 +2159,7 @@ func perform_build(structure_index: int, cell: Vector3i, rotation_y: float, worl
 		return
 	if not can_place_more() or _cell_ids.has(cell) or _site_cells.has(cell) or zones.blocks_building(cell) or _object_in_cell(cell) or not _is_land_cell(cell) or _tile_meets_requirements(structure, world_position) != "":
 		return
-	if structure_index >= _item_ids.size() or _item_ids[structure_index] == GridMap.INVALID_CELL_ITEM:
+	if structure.scene == null and (structure_index >= _item_ids.size() or _item_ids[structure_index] == GridMap.INVALID_CELL_ITEM):
 		return
 	# Plants (trees) go straight into the ground; everything else is a construction site builders have to finish
 	if structure.gatherable:
@@ -2206,6 +2364,49 @@ func select_structure(target: int) -> void:
 # Update the structure visual in the 'cursor': just the selected item's MeshLibrary mesh,
 # shown on the scene's Preview node (no scene is instantiated).
 
+func get_scene_preview_mesh(scene: PackedScene) -> Mesh:
+	if scene == null:
+		return null
+	if _scene_preview_meshes.has(scene):
+		return _scene_preview_meshes[scene]
+	var inst := scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	var combined := ArrayMesh.new()
+	_append_scene_meshes(inst, Transform3D.IDENTITY, combined)
+	inst.free()
+	_scene_preview_meshes[scene] = combined
+	return combined
+
+func _append_scene_meshes(node: Node, parent_xform: Transform3D, target: ArrayMesh) -> void:
+	var xform := parent_xform
+	if node is Node3D:
+		xform = parent_xform * (node as Node3D).transform
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in mi.mesh.get_surface_count():
+				var st := SurfaceTool.new()
+				st.create_from(mi.mesh, s)
+				var arrays := st.commit_to_arrays()
+				var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+				var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+				var normal_basis := xform.basis.inverse().transposed()
+				for vi in verts.size():
+					verts[vi] = xform * verts[vi]
+				if norms.size() == verts.size():
+					for ni in norms.size():
+						norms[ni] = (normal_basis * norms[ni]).normalized()
+				arrays[Mesh.ARRAY_VERTEX] = verts
+				arrays[Mesh.ARRAY_NORMAL] = norms
+				var mat: Material = mi.get_active_material(s)
+				var idx := target.get_surface_count()
+				target.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+				if mat != null:
+					target.surface_set_material(idx, mat)
+	for child in node.get_children():
+		_append_scene_meshes(child, xform, target)
+
 func update_structure():
 	if structures.is_empty():
 		push_warning("Builder: structures array is empty -- nothing to build/preview.")
@@ -2213,6 +2414,11 @@ func update_structure():
 	index = clampi(index, 0, _hotbar_count - 1)
 
 	if preview == null or world == null or world.mesh_library == null:
+		return
+	var structure := structures[index]
+	if structure.scene != null:
+		preview.mesh = get_scene_preview_mesh(structure.scene)
+		preview.transform = Transform3D.IDENTITY
 		return
 	var item := _item_ids[index] if index < _item_ids.size() else GridMap.INVALID_CELL_ITEM
 	if item == GridMap.INVALID_CELL_ITEM:
@@ -2337,7 +2543,7 @@ func structure_index_for_name(item_name: String) -> int:
 	if item_name == "":
 		return -1
 	for i in structures.size():
-		if structures[i].scene == null and structures[i].item_name == item_name:
+		if not structures[i].gatherable and structures[i].item_name == item_name:
 			return i
 	return -1
 
@@ -2389,6 +2595,8 @@ func try_birth(parent: Node3D) -> bool:
 			baby_pos = candidate
 			break
 	baby.global_position = baby_pos
+	if baby.data != null:
+		baby.data.age = 0 # CitizenData rolls a random adult age by default; a newborn starts at 0
 	citizens.append(baby)
 	return true
 
@@ -2460,6 +2668,34 @@ func is_blocked_by_huts(pos: Vector3, clearance := HUT_CLEARANCE, check_footprin
 		if q:
 			walled += 1
 	return walled >= HUT_ENCLOSE_QUADRANTS
+
+## For somebody standing ON a hut (spawned on its roof, say): a point on the ground just outside the nearest edge of that hut's outline, at
+## the height of `pos`, so they can be walked / dropped off it onto the navmesh. Vector3.INF if `pos` is not over any hut. The outline comes
+## from the hut's own mesh (see structure_footprint), so no shape is written in code.
+func hut_exit_point(pos: Vector3) -> Vector3:
+	var p := Vector2(pos.x, pos.z)
+	for id in shelter_ids():
+		var hut := get_structure_position(id)
+		if hut == Vector3.INF:
+			continue
+		var outline := _hut_world_footprint(id, hut)
+		if outline.size() < 3 or not _point_in_convex(p, outline, -0.3):
+			continue
+		var edge := p
+		var best := INF
+		for i in outline.size():
+			var q := Geometry2D.get_closest_point_to_segment(p, outline[i], outline[(i + 1) % outline.size()])
+			if p.distance_to(q) < best:
+				best = p.distance_to(q)
+				edge = q
+		var outward := edge - p
+		if outward.length() < 0.01:
+			outward = edge - _polygon_centre(outline) # (just outside / on the edge already)
+		if outward.length() < 0.01:
+			outward = Vector2.RIGHT
+		var out := edge + outward.normalized() * (HUT_OBSTACLE_MARGIN + HUT_DETOUR_MARGIN + 0.3) # (the ring citizens already walk round a hut on)
+		return Vector3(out.x, pos.y, out.y)
+	return Vector3.INF
 
 # --- Is a spot on the main navmesh? ---
 # A path query towards a piece of navmesh that is cut off from the rest makes the engine print "Invalid navigation index or connection pointers"
@@ -2533,24 +2769,35 @@ var _footprint_cache: Dictionary = {} # structure_index * 32 + orientation -> Pa
 ## The outline of a structure as it sits in its cell: the convex hull of its MeshLibrary mesh on the ground plane, rotated like the placed
 ## cell. Relative to the cell's centre, x/z, counter-clockwise in x/z maths. Empty if the structure has no mesh.
 func structure_footprint(structure_index: int, rotation_y: float) -> PackedVector2Array:
-	if world == null or world.mesh_library == null or structure_index < 0 or structure_index >= _item_ids.size():
-		return PackedVector2Array()
-	var item := _item_ids[structure_index]
-	if item == GridMap.INVALID_CELL_ITEM:
+	if world == null or world.mesh_library == null or structure_index < 0 or structure_index >= structures.size():
 		return PackedVector2Array()
 	var orientation := _orientation_for(rotation_y)
 	var key := structure_index * 32 + orientation
 	if _footprint_cache.has(key):
 		return _footprint_cache[key]
-	var lib := world.mesh_library
-	var mesh := lib.get_item_mesh(item)
+	var structure := structures[structure_index]
 	var points := PackedVector2Array()
-	if mesh != null:
-		var xf := Transform3D(world.get_basis_with_orthogonal_index(orientation), Vector3.ZERO) * lib.get_item_mesh_transform(item)
-		var shift := Vector2(0.0 if world.cell_center_x else -world.cell_size.x * 0.5, 0.0 if world.cell_center_z else -world.cell_size.z * 0.5)
-		for v in mesh.get_faces():
-			var w := xf * v
-			points.append(Vector2(w.x, w.z) + shift)
+	if structure.scene != null:
+		var mesh := get_scene_preview_mesh(structure.scene)
+		if mesh != null:
+			var xf := Transform3D(Basis(Vector3.UP, rotation_y), Vector3.ZERO)
+			for v in mesh.get_faces():
+				var w := xf * v
+				points.append(Vector2(w.x, w.z))
+	else:
+		if structure_index >= _item_ids.size():
+			return PackedVector2Array()
+		var item := _item_ids[structure_index]
+		if item == GridMap.INVALID_CELL_ITEM:
+			return PackedVector2Array()
+		var lib := world.mesh_library
+		var mesh := lib.get_item_mesh(item)
+		if mesh != null:
+			var xf := Transform3D(world.get_basis_with_orthogonal_index(orientation), Vector3.ZERO) * lib.get_item_mesh_transform(item)
+			var shift := Vector2(0.0 if world.cell_center_x else -world.cell_size.x * 0.5, 0.0 if world.cell_center_z else -world.cell_size.z * 0.5)
+			for v in mesh.get_faces():
+				var w := xf * v
+				points.append(Vector2(w.x, w.z) + shift)
 	var hull := PackedVector2Array()
 	if points.size() >= 3:
 		hull = Geometry2D.convex_hull(points)
@@ -2859,7 +3106,7 @@ func get_nearest_home(pos: Vector3, exclude: Dictionary = {}) -> String:
 
 # Removes a fully-gathered structure (per design: chopping is permanent,
 # player must replant). Its cell turns back into ground.
-func gather_resource_at(id: String) -> void:
+func gather_resource_at(id: String, burnt := false) -> void:
 	if not placed_structures.has(id):
 		return
 	var structure_index: int = placed_structures[id]["structure_index"]
@@ -2869,8 +3116,8 @@ func gather_resource_at(id: String) -> void:
 		return
 
 	clear_chop_progress(id)
-	remove_structure_instance(id)
-	_net("remove", [id])
+	remove_structure_instance(id, burnt)
+	_net("remove", [id, burnt])
 
 # Pulls the mesh (and its transform inside the scene) out of the PackedScene assigned for a resource type
 func _get_prop_visual(resource_type: String) -> Dictionary:
@@ -3098,11 +3345,11 @@ func _process_construction(delta: float) -> void:
 		if site.assigned_builders.is_empty():
 			continue # no labor assigned yet -- nothing progresses on its own
 
-		var builders_in_range := _count_builders_in_range(site)
-		if builders_in_range <= 0:
+		var builders_in_range := _builder_labor_in_range(site)
+		if builders_in_range <= 0.0:
 			continue # assigned, but nobody has physically arrived yet
 
-		var labor := float(builders_in_range) * delta
+		var labor := builders_in_range * delta
 		site.progress = clamp(site.progress + labor / max(structure.build_time, 0.01), 0.0, 1.0)
 
 		if construction_visuals.has(id):
@@ -3119,8 +3366,9 @@ const SITE_DELIVERY_REACH := 3.5 # how close (flat) a carrier or loose prop may 
 const PLAYER_WORK_REACH := 8.0 # how far (flat) from the player a tree / construction site may be to gather or build it
 const PLAYER_BUILDER_ID := "player_builder" # id the player registers under in ConstructionSite.assigned_builders (can't collide with 6-digit citizen ids)
 
-func _count_builders_in_range(site: ConstructionSite) -> int:
-	var count := 0
+## Total labor of the assigned builders standing at the site: 1.0 each, scaled up for a job leader (PolicyEngine.LEADER_WORK_MULTIPLIER).
+func _builder_labor_in_range(site: ConstructionSite) -> float:
+	var count := 0.0
 	for builder_id in site.assigned_builders:
 		var node: Node3D = null
 		if builder_id == PLAYER_BUILDER_ID:
@@ -3138,7 +3386,7 @@ func _count_builders_in_range(site: ConstructionSite) -> int:
 		var reach := PLAYER_WORK_REACH if builder_id.begins_with("player_") else BUILD_LABOR_REACH
 		var offset := Vector2(node.global_position.x - site.position.x, node.global_position.z - site.position.z)
 		if offset.length_squared() <= reach * reach:
-			count += 1
+			count += PolicyEngine.LEADER_WORK_MULTIPLIER if PolicyEngine.is_job_leader(node) else 1.0
 	return count
 
 func get_site_missing_resource(site_id: String) -> String:
@@ -3236,6 +3484,7 @@ func _resources_fully_committed(site: ConstructionSite, structure: Structure) ->
 	return true
 
 func _complete_construction(id: String) -> void:
+	_stop_fire(id)
 	_net("site_complete", [id])
 	var site: ConstructionSite = construction_sites[id]
 	var visual: Dictionary = construction_visuals.get(id, {})
@@ -3250,15 +3499,23 @@ func _complete_construction(id: String) -> void:
 	Audio.play(SFX_PLACE, -20)
 
 # Demolishing a site gives its ground tile back
-func _cancel_construction(id: String) -> void:
+func _cancel_construction(id: String, burnt := false) -> void:
+	_stop_fire(id)
 	clear_demolish(id)
 	if not construction_sites.has(id):
 		return
+	var site: ConstructionSite = construction_sites[id]
+	var ruin_pos := site.position
+	var ruin_yaw := site.rotation_y
 	var visual: Dictionary = construction_visuals.get(id, {})
 	if visual.has("cell"):
 		_site_cells.erase(visual["cell"])
+	_restore_ground(visual)
 	construction_sites.erase(id)
 	_clear_construction_visual(id)
+	if burnt:
+		var ruin_kind := "hay_shelter" if (site.structure_index >= 0 and site.structure_index < structures.size() and structures[site.structure_index].item_name == "hay_shelter") else "hut"
+		_spawn_burnt_ruin(Transform3D(Basis(Vector3.UP, ruin_yaw), ruin_pos), ruin_kind)
 
 # Puts the ground tile back to what it was before the construction tile replaced it
 func _restore_ground(visual: Dictionary) -> void:
@@ -3378,17 +3635,21 @@ func _clear_construction_visual(id: String) -> void:
 
 func update_gather_progress(id: String, progress01: float) -> void:
 	if not gather_visuals.has(id):
-		var bar: ProgressIndicator3D = progress_indicator_scene.instantiate()
-		add_child(bar)
+		var indicator_scene: PackedScene = demolish_ring_scene if demolish_ring_scene != null else progress_indicator_scene
+		if indicator_scene == null:
+			return
+		var indicator := indicator_scene.instantiate() as Node3D
+		add_child(indicator)
 		var pos = get_structure_position(id)
-		# Trees differ in height: float the bar at the tree's own anchor (see Gatherable.progress_anchor)
+		# Trees differ in height: float the indicator at the tree's own anchor (see Gatherable.progress_anchor)
 		var node = placed_structures[id].get("node") if placed_structures.has(id) else null
 		if node is Gatherable and is_instance_valid(node):
-			bar.global_position = node.get_progress_position()
+			indicator.global_position = node.get_progress_position()
 		else:
-			bar.global_position = pos + Vector3(0, GATHER_BAR_HEIGHT, 0)
-		bar.bar_color = Color(1.0, 0.8, 0.3, 1.0)
-		gather_visuals[id] = bar
+			indicator.global_position = pos + Vector3(0, GATHER_BAR_HEIGHT, 0)
+		if indicator is ProgressIndicator3D:
+			indicator.bar_color = Color(1.0, 0.8, 0.3, 1.0)
+		gather_visuals[id] = indicator
 	gather_visuals[id].set_progress(progress01)
 	# Whatever is being worked on reacts to the progress (a bush lets go of one fruit per share, see FruitBush.on_gather_progress)
 	var worked = placed_structures[id].get("node") if placed_structures.has(id) else null
@@ -3401,17 +3662,21 @@ func clear_gather_progress(id: String) -> void:
 	gather_visuals[id].queue_free()
 	gather_visuals.erase(id)
 
-## The progress bar over a stump being cleared (Citizen._update_clearing_stump); keyed by the stump's instance id
+## The progress indicator over a stump being cleared (Citizen._update_clearing_stump); keyed by the stump's instance id
 func update_stump_progress(stump: Node3D, progress01: float) -> void:
 	if not is_instance_valid(stump):
 		return
 	var key := "stump_%d" % stump.get_instance_id()
 	if not gather_visuals.has(key):
-		var bar: ProgressIndicator3D = progress_indicator_scene.instantiate()
-		add_child(bar)
-		bar.global_position = stump.global_position + Vector3(0.0, GATHER_BAR_HEIGHT * 0.5, 0.0)
-		bar.bar_color = Color(1.0, 0.8, 0.3, 1.0)
-		gather_visuals[key] = bar
+		var indicator_scene: PackedScene = demolish_ring_scene if demolish_ring_scene != null else progress_indicator_scene
+		if indicator_scene == null:
+			return
+		var indicator := indicator_scene.instantiate() as Node3D
+		add_child(indicator)
+		indicator.global_position = stump.global_position + Vector3(0.0, GATHER_BAR_HEIGHT * 0.5, 0.0)
+		if indicator is ProgressIndicator3D:
+			indicator.bar_color = Color(1.0, 0.8, 0.3, 1.0)
+		gather_visuals[key] = indicator
 	gather_visuals[key].set_progress(progress01)
 
 func clear_stump_progress(stump: Node3D) -> void:
@@ -3420,7 +3685,7 @@ func clear_stump_progress(stump: Node3D) -> void:
 
 # --- Chop progress (persisted) ---------------------------------------------
 
-func add_chop_progress(id: String, amount: float, picking := false) -> Dictionary:
+func add_chop_progress(id: String, amount: float, picking := false, yield_resources := true) -> Dictionary:
 	if Globals.online_client:
 		# The server does the chopping: send it what we put in; the result (tree gone, hunger bonus) comes back
 		if placed_structures.has(id):
@@ -3459,14 +3724,15 @@ func add_chop_progress(id: String, amount: float, picking := false) -> Dictionar
 
 	var reward_progress: float = maxf(_gather_reward_progress.get(id, previous_progress), previous_progress)
 	var reward_end := maxf(reward_progress, progress)
-	_spawn_incremental_resource_props(id, structure, reward_progress, reward_end)
+	if yield_resources:
+		_spawn_incremental_resource_props(id, structure, reward_progress, reward_end)
 	_gather_reward_progress[id] = reward_end
 
 	if progress >= 1.0:
 		var hunger_bonus := 0.0
-		if randf() < structure.food_chance:
+		if yield_resources and randf() < structure.food_chance:
 			hunger_bonus = structure.food_hunger_bonus
-		gather_resource_at(id)
+		gather_resource_at(id, not yield_resources)
 		return {"completed": true, "hunger_bonus": hunger_bonus}
 	return {"completed": false, "hunger_bonus": 0.0}
 
@@ -3516,6 +3782,8 @@ func _decay_gather_progress(delta: float) -> void:
 	_gather_decay_elapsed = 0.0
 	var now := Time.get_ticks_msec()
 	for id in gather_progress.keys():
+		if is_burning(id):
+			continue
 		var progress: float = gather_progress[id]
 		if progress >= 0.5 or now - int(_gather_touched.get(id, now)) < GATHER_RECOVERY_DELAY_MS:
 			continue
@@ -3546,6 +3814,7 @@ func _update_progress_bar_visibility(delta: float) -> void:
 		var in_range = bar.global_position.distance_squared_to(player_pos) < visible_distance_squared
 		bar.set_visible_in_range(in_range)
 
-	for bar in gather_visuals.values():
-		var in_range = bar.global_position.distance_squared_to(player_pos) < visible_distance_squared
-		bar.set_visible_in_range(in_range)
+	for indicator in gather_visuals.values():
+		var in_range = indicator.global_position.distance_squared_to(player_pos) < visible_distance_squared
+		if indicator.has_method("set_visible_in_range"):
+			indicator.set_visible_in_range(in_range)

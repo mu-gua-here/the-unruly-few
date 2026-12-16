@@ -9,7 +9,7 @@ extends Resource
 ##  * Loose props (logs, fruit) are parallel packed arrays, not one dictionary each: smaller and faster.
 ##  * Bump CURRENT_VERSION when a field changes meaning and migrate in SaveManager._migrate(); new fields just take defaults.
 
-const CURRENT_VERSION := 2
+const CURRENT_VERSION := 3
 ## Saves from this version on carry a checksum (SaveManager._verify_checksum). Version 1 saves were written before it existed.
 const CHECKSUM_MIN_VERSION := 2
 
@@ -47,6 +47,8 @@ const CHECKSUM_MIN_VERSION := 2
 @export var cleared_stump_names := PackedStringArray() # felled hand-placed trees whose stumps were cleared
 @export var fruit_bush_names := PackedStringArray() # bushes with fewer fruits than their full count
 @export var fruit_bush_fruits_left := PackedInt32Array() # parallel to fruit_bush_names
+@export var hay_grass_names := PackedStringArray() # hay grass patches with stage < 2
+@export var hay_grass_stages := PackedInt32Array() # parallel to hay_grass_names
 
 # --- Integrity check ---
 @export var checksum := ""

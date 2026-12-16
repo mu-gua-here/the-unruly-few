@@ -299,6 +299,11 @@ func _is_https_ready() -> bool:
 	return GDSync.is_active() and GDSync.get_client_id() >= 0 and GDSync._https_controller != null and not String(GDSync._https_controller.active_lb).is_empty()
 
 
+func is_starting() -> bool:
+	var cc = GDSync._connection_controller
+	return _starting or (cc != null and cc.status != ENUMS.CONNECTION_STATUS.DISABLED)
+
+
 func _ensure_gdsync_connected() -> bool:
 	if _is_https_ready():
 		return true
@@ -307,7 +312,7 @@ func _ensure_gdsync_connected() -> bool:
 	var state := {"failed": false}
 	var on_failed := func(_error: int = 0) -> void: state["failed"] = true
 	GDSync.connection_failed.connect(on_failed)
-	if not GDSync.is_active() and not _starting:
+	if not GDSync.is_active() and not is_starting():
 		_starting = true
 		GDSync.start_multiplayer()
 	var elapsed := 0.0

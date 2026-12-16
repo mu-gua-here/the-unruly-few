@@ -297,6 +297,14 @@ func _capture_gatherables(b: Builder, data: SaveData) -> void:
 		if fruits_left < bush.get_fruit_count():
 			data.fruit_bush_names.append(String(bush.name))
 			data.fruit_bush_fruits_left.append(fruits_left)
+	for node in get_tree().get_nodes_in_group("hay_grass"):
+		var hay := node as HayGrass
+		if hay == null or hay.is_queued_for_deletion():
+			continue
+		var stage := hay.get_stage()
+		if stage < 2:
+			data.hay_grass_names.append(String(hay.name))
+			data.hay_grass_stages.append(stage)
 
 ## Loose logs / fruit, a chunk per frame. Returns false if the player cancelled.
 func _capture_props(data: SaveData) -> bool:
@@ -407,7 +415,8 @@ func _is_sane(d: SaveData) -> bool:
 	if p > MAX_PROPS or d.prop_positions.size() != p or d.prop_rotations.size() != p or d.prop_amounts.size() != p:
 		return false
 	var f := d.fruit_bush_names.size()
-	if d.felled_object_names.size() > MAX_GATHERABLES or d.cleared_stump_names.size() > MAX_GATHERABLES or f > MAX_GATHERABLES or d.fruit_bush_fruits_left.size() != f:
+	var h := d.hay_grass_names.size()
+	if d.felled_object_names.size() > MAX_GATHERABLES or d.cleared_stump_names.size() > MAX_GATHERABLES or f > MAX_GATHERABLES or d.fruit_bush_fruits_left.size() != f or h > MAX_GATHERABLES or d.hay_grass_stages.size() != h:
 		return false
 	var z := d.zone_cells.size()
 	return z <= MAX_ZONE_CELLS and d.zone_names.size() == z
@@ -462,6 +471,11 @@ static func _compute_checksum(d: SaveData) -> String:
 	for i in d.fruit_bush_names.size():
 		parts.append(_qs(d.fruit_bush_names[i]))
 		parts.append(str(d.fruit_bush_fruits_left[i]))
+	if d.save_version >= 3:
+		parts.append(str(d.hay_grass_names.size()))
+		for i in d.hay_grass_names.size():
+			parts.append(_qs(d.hay_grass_names[i]))
+			parts.append(str(d.hay_grass_stages[i]))
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
 	ctx.update(CHECKSUM_SALT.to_utf8_buffer())
@@ -577,6 +591,14 @@ func _apply_gatherables(b: Builder, data: SaveData) -> void:
 		var bush := node as FruitBush
 		if bush != null and fruits_by_name.has(String(bush.name)):
 			bush.set_fruits_left(clampi(fruits_by_name[String(bush.name)], 0, bush.get_fruit_count()))
+
+	var hay_by_name := {}
+	for i in data.hay_grass_names.size():
+		hay_by_name[data.hay_grass_names[i]] = data.hay_grass_stages[i]
+	for node in get_tree().get_nodes_in_group("hay_grass"):
+		var hay := node as HayGrass
+		if hay != null and hay_by_name.has(String(hay.name)):
+			hay.set_stage(clampi(hay_by_name[String(hay.name)], 0, 2))
 
 func _apply_props(b: Builder, data: SaveData) -> bool:
 	var total := data.prop_types.size()

@@ -6,8 +6,9 @@ class_name NoticeBoard
 ## Stand close and press E to read the notices (opens the PolicyEditor, which finds itself via the
 ## "policy_editor" group). `opened` fires whenever the editor is opened from here.
 ##
-## The board is also where the rules REACH the citizens: a passed rule only binds a citizen once they have stood within
-## `hearing_radius` of the board (see PolicyEngine.announce), which is why the dawn / dusk gathering matters.
+## The board is also where the rules REACH the citizens: a passed rule only binds a citizen once they have stood in the
+## GATHERING ZONE (see PolicyEngine.announce / _is_hearing_spot), which is why the dawn / dusk gathering matters. Distance to the
+## board no longer counts; `hearing_radius` is only a fallback used while no gathering zone has been painted.
 ## It shows what it needs with a beam of light: a steady glow when all is well, a bright call to action before the player's
 ## first law, a warmer pulse while some citizens have not heard the latest rules, and a fierce one while an assembly is on.
 
@@ -15,7 +16,7 @@ signal opened
 
 ## How close the player must stand (flat distance from the board's centre) to read the notices
 @export var reach := 3.5
-## How close a citizen must stand (flat distance) to read the notices and so learn the rules that were passed
+## Fallback only: how close a citizen must stand (flat distance) to hear the rules while NO gathering zone exists
 @export var hearing_radius := 4.5
 ## Within this flat distance of the player the "N citizens haven't heard" line is shown over the board
 @export var status_range := 16.0

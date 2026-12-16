@@ -75,7 +75,8 @@ var _lobby_create_retries := 0
 var _lobby_create_retry_left := -1.0
 var _pending_lobby_target := ""
 var _legacy_lobby := false # the lobby list never arrived: use the single shared lobby (`lobby_name` itself) as before
-var _chosen_lobby := false # the player picked this lobby (or asked for a new one) on the main menu's lobby page
+var _chosen_lobby := false # the player picked an existing lobby on the main menu's lobby page
+var _creating_chosen_lobby := false # the player clicked "Create New World" on the main menu's lobby page
 var _published_players := "" # host only: the player list last written to the lobby's public tags
 var _title_raw := "" # the world title tag as last read, and its cleaned form (see _world_title)
 var _title_clean := ""
@@ -361,7 +362,7 @@ func _load_saved_color() -> Color:
 		var cfg := ConfigFile.new()
 		if cfg.load(PROFILE_PATH) == OK and cfg.has_section_key("player", "color"):
 			return Color.html(str(cfg.get_value("player", "color")))
-	return Color.from_hsv(randf(), randf_range(0.6, 0.9), randf_range(0.8, 1.0))
+	return Color.from_hsv(randf_range(0.5, 0.88), randf_range(0.6, 0.9), randf_range(0.8, 1.0))
 
 
 func _save_name(value: String) -> void:
@@ -468,14 +469,15 @@ func _connect() -> void:
 	_pending_lobby_target = ""
 	_legacy_lobby = false
 	_chosen_lobby = false
+	_creating_chosen_lobby = false
 	_current_lobby = ""
 	_awaiting_snapshot = false
 	_snapshot_received = false
-	if GDSync.is_active():
-		if GDSync.get_client_id() >= 0:
-			print("Network: GD-Sync already connected (client_id=%d), joining lobby..." % GDSync.get_client_id())
-			_on_gdsync_connected.call_deferred()
-			return
+	if GDSync.is_active() and GDSync.get_client_id() >= 0:
+		print("Network: GD-Sync already connected (client_id=%d), joining lobby..." % GDSync.get_client_id())
+		_on_gdsync_connected.call_deferred()
+		return
+	if GDSync.is_active() or CloudAccount.is_starting():
 		print("Network: GD-Sync connection already in progress...")
 	else:
 		print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
@@ -614,7 +616,7 @@ func _on_gdsync_connected() -> void:
 		_join_lobby(Globals.menu_lobby) # picked on the lobby page
 		return
 	if Globals.came_from_menu and Globals.menu_create_lobby:
-		_chosen_lobby = true
+		_creating_chosen_lobby = true
 		_create_lobby() # "Create New World" on the lobby page
 		return
 	_find_lobby()
@@ -742,6 +744,15 @@ func _on_lobby_join_failed(_name: String, _error: int) -> void:
 			msg = "Username already taken in that world."
 		leave_to_menu(msg)
 		return
+	if _creating_chosen_lobby and (full or missing or duplicate_name or closed):
+		if _lobby_create_retries < MAX_LOBBY_CREATE_RETRIES:
+			_lobby_create_retries += 1
+			print("Network: newly created lobby '%s' join failed (error=%d), retrying create..." % [_name, _error])
+			_create_lobby.call_deferred()
+			return
+		push_warning("Network: newly created lobby '%s' join failed after retries (error=%d)" % [_name, _error])
+		_fail.call_deferred()
+		return
 	if _legacy_lobby:
 		# The single shared lobby, as before the lobby list was used
 		if full:
@@ -784,7 +795,7 @@ func _on_lobby_creation_failed(_name: String, _error: int) -> void:
 		_set_status("Waiting to create world ...")
 		_loading_stage("Waiting to create world ...", 0.65)
 		return
-	if _error == ENUMS.LOBBY_CREATION_ERROR.LOBBY_ALREADY_EXISTS and not _chosen_lobby and _lobby_create_retries < MAX_LOBBY_CREATE_RETRIES:
+	if _error == ENUMS.LOBBY_CREATION_ERROR.LOBBY_ALREADY_EXISTS and (_creating_chosen_lobby or not _chosen_lobby) and _lobby_create_retries < MAX_LOBBY_CREATE_RETRIES:
 		_lobby_create_retries += 1
 		_create_lobby.call_deferred()
 		return

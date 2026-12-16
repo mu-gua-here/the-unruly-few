@@ -493,6 +493,7 @@ func _physics_process(delta):
 	steer_horizontal(wanted, delta)
 	_try_unstick_jump(wanted, delta)
 	_update_stranded(delta)
+	_update_roof_drop(delta)
 
 	if wanted.length() > 0.0:
 		# Energy is spent for the effort actually made: a citizen that wants to move but is jammed against a wall, a log or the bank
@@ -548,9 +549,12 @@ func _tick_work_updates(delta: float) -> void:
 	_work_elapsed = 0.0
 	if work_delta <= 0.0:
 		return
+	# The leader's bonus: gathering goes faster here; building labor is scaled in Builder._builder_labor_in_range
+	# (scaling work_delta for building would only speed up delivery timers and energy spend, not site progress)
+	var gather_delta := work_delta
 	if PolicyEngine.is_job_leader(self):
-		work_delta *= 1.25
-	_update_gathering(work_delta)
+		gather_delta *= PolicyEngine.LEADER_WORK_MULTIPLIER
+	_update_gathering(gather_delta)
 	_update_building(work_delta)
 
 # --- Ageing ---------------------------------------------------------------------------------------------------------------
@@ -944,6 +948,7 @@ func _nearest_pushable_prop(only_small: bool, only_logs := false) -> RigidBody3D
 		if float(_ignored_props[prop_id]) <= now:
 			_ignored_props.erase(prop_id)
 	var chain_origin := Vector3.INF if is_hauling else _chain_origin
+	var required_type := String((_carried[0] as ResourceProp).get_meta("resource_type", "")) if not _carried.is_empty() and is_instance_valid(_carried[0]) else ""
 	for prop in builder.prop_snapshot():
 		if not is_instance_valid(prop) or prop.collected or prop.held or prop.in_pile:
 			continue # already carried or piled at the stockpile -- nothing left to carry
@@ -957,6 +962,8 @@ func _nearest_pushable_prop(only_small: bool, only_logs := false) -> RigidBody3D
 		if prop.held:
 			continue # somebody is carrying it
 		var prop_type := String(prop.get_meta("resource_type", ""))
+		if required_type != "" and prop_type != required_type:
+			continue # don't mix different resource types in the same armful
 		if not _handles_resource(prop_type):
 			continue # not what this citizen's job is about
 		if only_small and builder.is_stacked_type(prop_type):
@@ -996,14 +1003,13 @@ func _begin_pushing(prop: RigidBody3D) -> void:
 # Whether this citizen's job covers a resource: woodcutters and haulers deal with logs only, foragers with fruit only;
 # everyone else (no workplace job, builders) as before.
 func _handles_resource(resource_type: String) -> bool:
-	var is_log: bool = builder.is_stacked_type(resource_type)
 	if _manual_foraging:
-		return not is_log
+		return resource_type == "food"
 	match data.job_task:
 		Structure.JobTask.GATHER, Structure.JobTask.HAUL:
-			return is_log
+			return resource_type == "wood" or resource_type == "hay"
 		Structure.JobTask.FORAGE:
-			return not is_log
+			return resource_type == "food"
 	return true
 
 # Starts or resumes a standing fruit-picking task. `target_id` keeps a manually assigned bush preferred.
@@ -1102,7 +1108,8 @@ func _update_fruit_run(delta: float) -> void:
 					push_target = next
 					_fruit_leg_time = 0.0
 					push_repath_timer = 0.0
-			if push_target == null and not _log_run and _pick_from_bush(delta):
+			var carrying_food := _carried.is_empty() or (is_instance_valid(_carried[0]) and String((_carried[0] as ResourceProp).get_meta("resource_type", "")) == "food")
+			if push_target == null and not _log_run and carrying_food and _pick_from_bush(delta):
 				return # busy picking from a bush
 			if push_target == null and not searched_for_props and _carried.is_empty():
 				return
@@ -1616,6 +1623,28 @@ func _update_stranded(delta: float) -> void:
 	out = out.normalized()
 	velocity = Vector3(out.x * STRANDED_HOP_OUT, STRANDED_HOP_UP, out.z * STRANDED_HOP_OUT)
 
+# --- Up on a hut: nothing there is navmesh, so a citizen that spawned on (or climbed onto) a roof used to stay up there ---------
+# _guard_runaway() notices it (a raised, non-navmesh floor over a hut's outline) and points _perch_toward at the nearest edge, so they
+# walk off. If they are still up there after ROOF_WALK_OFF_TIME (a lip, a slope, a jam) they are set down just past that edge at the
+# same height and simply fall onto the navmesh below, without fall damage.
+const ROOF_WALK_OFF_TIME := 2.0
+var _roof_exit := Vector3.INF
+var _roof_time := 0.0
+
+func _update_roof_drop(delta: float) -> void:
+	if _roof_exit == Vector3.INF or not _perched or not is_on_floor() or collapsed or is_resting:
+		_roof_time = 0.0
+		return
+	_roof_time += delta
+	if _roof_time < ROOF_WALK_OFF_TIME:
+		return
+	_roof_time = 0.0
+	_no_fall_damage_until_ms = Time.get_ticks_msec() + 4000
+	global_position = Vector3(_roof_exit.x, global_position.y + 0.1, _roof_exit.z)
+	velocity = Vector3.ZERO
+	_perched = false
+	_roof_exit = Vector3.INF
+
 var _hand_eat_timer := 0.0
 
 ## For a citizen that cannot walk to its food (stranded off the navmesh): eat what is right there, a few times a second at most
@@ -1747,6 +1776,7 @@ func _guard_runaway(delta: float) -> void:
 	var was_perched := _perched
 	_perched = false
 	_perched_on_log = false
+	_roof_exit = Vector3.INF
 	if is_on_floor():
 		for slide_index in get_slide_collision_count():
 			var floor_hit := get_slide_collision(slide_index)
@@ -1765,6 +1795,12 @@ func _guard_runaway(delta: float) -> void:
 					_perch_toward = Vector3(global_position.x - floor_object.global_position.x, 0.0, global_position.z - floor_object.global_position.z)
 				elif _perch_toward.length() < 0.2 and collider is Node3D:
 					_perch_toward = Vector3(global_position.x - (collider as Node3D).global_position.x, 0.0, global_position.z - (collider as Node3D).global_position.z)
+				# Up on a hut (no navmesh there): head for the nearest edge of its outline and off it, onto the ground, see _update_roof_drop
+				if floor_object == null and feet_above_navmesh > PERCH_HEIGHT and builder != null:
+					var exit: Vector3 = builder.hut_exit_point(global_position)
+					if exit != Vector3.INF:
+						_roof_exit = exit
+						_perch_toward = Vector3(exit.x - global_position.x, 0.0, exit.z - global_position.z)
 				break
 	# Fallback when the floor collision is not reported as the stump (e.g. the citizen is wedged against its edge): judge by position
 	if is_on_floor() and not _perched:
@@ -1810,6 +1846,7 @@ func _tick_off_navmesh(delta: float, in_fluid: bool) -> void:
 	steer_horizontal(back, delta)
 	_update_going_to_position(delta)
 	_update_stranded(delta)
+	_update_roof_drop(delta)
 	_hand_eat_tick(delta)
 	is_active = false
 	_tick_vitals(delta)
@@ -2197,7 +2234,7 @@ func _nearest_loose_fruit(radius: float) -> ResourceProp:
 		if not is_instance_valid(node):
 			continue
 		var prop := node as ResourceProp
-		if prop == null or prop.collected or prop.held or prop.in_pile or prop.is_log() or not prop.can_be_grabbed():
+		if prop == null or prop.collected or prop.held or prop.in_pile or String(prop.get_meta("resource_type", "")) != "food" or not prop.can_be_grabbed():
 			continue
 		var d := Builder.flat_distance(global_position, prop.global_position)
 		if d < best:
@@ -2697,6 +2734,9 @@ func _update_reproduction() -> void:
 	var now := Globals.game_days()
 	var days_passed := 0.0 if _last_birth_clock < 0.0 else maxf(now - _last_birth_clock, 0.0)
 	_last_birth_clock = now
+	if data == null or data.age < builder.birth_min_age:
+		_thriving_days = 0.0 # too young to have children
+		return
 	if health <= builder.birth_min_stat or hunger <= builder.birth_min_stat:
 		_thriving_days = 0.0
 		return
@@ -3012,6 +3052,21 @@ const REVOLT_APPROVAL := 30.0
 
 func revolt_happiness() -> float:
 	return data.temper * REVOLT_HAPPINESS_MAX
+
+const FLEE_FIRE_PUSH := 6.0 # sideways speed of the hop away from a flame (m/s)
+const FLEE_FIRE_JUMP := 6.0 # upward speed of that hop
+
+## Scorched by a flame (FireDamage): hops away from it. Only from the ground, so a citizen already in mid-hop is left to land
+## (receive_push also rate-limits shoves). Called every time the flame hurts them, so one that lands inside it hops again.
+func flee_fire(from: Vector3) -> void:
+	if is_puppet or is_dead or is_corpse or collapsed or not is_on_floor():
+		return
+	var away := global_position - from
+	away.y = 0.0
+	if away.length() < 0.01:
+		away = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) # standing right on it: any direction will do
+	away = away.normalized()
+	receive_push(Vector3(away.x * FLEE_FIRE_PUSH, FLEE_FIRE_JUMP, away.z * FLEE_FIRE_PUSH))
 
 const ASSAULT_HAPPINESS_DROP := 60.0 # happiness lost the instant the player strikes them
 const ASSAULT_GRIEF := 20.0 # ...and a lingering shock on top, so the mood does not just bounce back

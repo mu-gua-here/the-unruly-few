@@ -16,3 +16,7 @@ func _ready() -> void:
 
 func set_progress(progress01: float) -> void:
 	_ring.value = clampf(progress01, 0.0, 1.0)
+
+
+func set_visible_in_range(in_range: bool) -> void:
+	visible = in_range

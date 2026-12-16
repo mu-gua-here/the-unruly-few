@@ -70,3 +70,11 @@ func take_hanging_drops(_prev: float, _new: float) -> Array[Vector3]:
 ## on every gatherable that is still standing. Override to grow something back.
 func regrow(_days: float) -> void:
 	pass
+
+## If true, finishing a gather switches this node to a depleted state in place via harvest() instead of removing it.
+func regrows_in_place() -> bool:
+	return false
+
+## Called when a regrows_in_place() gatherable finishes being harvested.
+func harvest() -> void:
+	pass

@@ -1,0 +1,108 @@
+[gd_scene format=3 uid="uid://dn33pqvqebdqt"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hay_dark"]
+albedo_color = Color(0.55, 0.47, 0.23, 1)
+roughness = 0.97
+
+[sub_resource type="BoxMesh" id="BoxMesh_straw_floor"]
+material = SubResource("StandardMaterial3D_hay_dark")
+size = Vector3(2.8, 0.08, 3)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wood"]
+albedo_color = Color(0.44, 0.28, 0.15, 1)
+roughness = 0.9
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_post"]
+material = SubResource("StandardMaterial3D_wood")
+top_radius = 0.09
+bottom_radius = 0.11
+height = 2.45
+radial_segments = 8
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ridge"]
+material = SubResource("StandardMaterial3D_wood")
+top_radius = 0.1
+bottom_radius = 0.1
+height = 3.35
+radial_segments = 8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_hay"]
+albedo_color = Color(0.6868452, 0.5941921, 0.3130617, 1)
+roughness = 0.95
+
+[sub_resource type="BoxMesh" id="BoxMesh_roof_slope"]
+material = SubResource("StandardMaterial3D_hay")
+size = Vector3(2.35, 0.26, 3.45)
+
+[sub_resource type="BoxMesh" id="BoxMesh_roof_ridge"]
+material = SubResource("StandardMaterial3D_hay_dark")
+size = Vector3(0.48, 0.22, 3.5)
+
+[sub_resource type="BoxMesh" id="BoxMesh_back_wall"]
+material = SubResource("StandardMaterial3D_hay")
+size = Vector3(2.75, 1.25, 0.24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_side_bale"]
+material = SubResource("StandardMaterial3D_hay_dark")
+size = Vector3(0.28, 0.55, 2.95)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_shelter"]
+size = Vector3(3.1, 2.1, 3.3)
+
+[node name="HayShelter" type="Node3D" unique_id=1514317577]
+
+[node name="StrawFloor" type="MeshInstance3D" parent="." unique_id=1119448456]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.04, 0)
+mesh = SubResource("BoxMesh_straw_floor")
+
+[node name="FrontPostL" type="MeshInstance3D" parent="." unique_id=117526770]
+transform = Transform3D(0.848048, -0.529919, 0, 0.529919, 0.848048, 0, 0, 0, 1, -0.78, 1.05, 1.42)
+mesh = SubResource("CylinderMesh_post")
+
+[node name="FrontPostR" type="MeshInstance3D" parent="." unique_id=725019769]
+transform = Transform3D(0.848048, 0.529919, 0, -0.529919, 0.848048, 0, 0, 0, 1, 0.78, 1.05, 1.42)
+mesh = SubResource("CylinderMesh_post")
+
+[node name="BackPostL" type="MeshInstance3D" parent="." unique_id=1861012795]
+transform = Transform3D(0.848048, -0.529919, 0, 0.529919, 0.848048, 0, 0, 0, 1, -0.78, 1.05, -1.42)
+mesh = SubResource("CylinderMesh_post")
+
+[node name="BackPostR" type="MeshInstance3D" parent="." unique_id=1407299317]
+transform = Transform3D(0.848048, 0.529919, 0, -0.529919, 0.848048, 0, 0, 0, 1, 0.78, 1.05, -1.42)
+mesh = SubResource("CylinderMesh_post")
+
+[node name="RidgeBeam" type="MeshInstance3D" parent="." unique_id=157728777]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 2.08, 0)
+mesh = SubResource("CylinderMesh_ridge")
+
+[node name="RoofSlopeL" type="MeshInstance3D" parent="." unique_id=1773103482]
+transform = Transform3D(0.642788, -0.766044, 0, 0.766044, 0.642788, 0, 0, 0, 1, -0.82, 1.18, 0)
+mesh = SubResource("BoxMesh_roof_slope")
+
+[node name="RoofSlopeR" type="MeshInstance3D" parent="." unique_id=637198538]
+transform = Transform3D(0.642788, 0.766044, 0, -0.766044, 0.642788, 0, 0, 0, 1, 0.82, 1.18, 0)
+mesh = SubResource("BoxMesh_roof_slope")
+
+[node name="RoofRidgeCap" type="MeshInstance3D" parent="." unique_id=1804997475]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.15, 0)
+mesh = SubResource("BoxMesh_roof_ridge")
+
+[node name="BackWall" type="MeshInstance3D" parent="." unique_id=1392095038]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, -1.36)
+mesh = SubResource("BoxMesh_back_wall")
+
+[node name="SideBaleL" type="MeshInstance3D" parent="." unique_id=364563873]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.36, 0.28, 0)
+mesh = SubResource("BoxMesh_side_bale")
+
+[node name="SideBaleR" type="MeshInstance3D" parent="." unique_id=1588851849]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.36, 0.28, 0)
+mesh = SubResource("BoxMesh_side_bale")
+
+[node name="Body" type="StaticBody3D" parent="." unique_id=1366180902]
+collision_layer = 2
+collision_mask = 7
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Body" unique_id=1594553926]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+shape = SubResource("BoxShape3D_shelter")
