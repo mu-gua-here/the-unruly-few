@@ -1,0 +1,78 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_charred_wood"]
+albedo_color = Color(0.085, 0.07, 0.06, 1)
+roughness = 0.98
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_charred_hay"]
+albedo_color = Color(0.12, 0.105, 0.085, 1)
+roughness = 0.99
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ash_mound"]
+albedo_color = Color(0.16, 0.15, 0.145, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ash_base"]
+material = SubResource("StandardMaterial3D_ash_mound")
+top_radius = 1.55
+bottom_radius = 1.95
+height = 0.2
+radial_segments = 12
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_charred_pole"]
+material = SubResource("StandardMaterial3D_charred_wood")
+top_radius = 0.08
+bottom_radius = 0.1
+height = 2.1
+radial_segments = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh_burnt_straw"]
+material = SubResource("StandardMaterial3D_charred_hay")
+size = Vector3(1.4, 0.22, 1.1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ruin"]
+size = Vector3(3.0, 1.1, 3.1)
+
+[node name="BurntHayShelter" type="Node3D"]
+
+[node name="AshBase" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0)
+mesh = SubResource("CylinderMesh_ash_base")
+
+[node name="CollapsedPole1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.95, 0.28, 0.12, -0.3, 0.94, 0.15, -0.08, -0.18, 0.98, -0.7, 0.72, 0.9)
+mesh = SubResource("CylinderMesh_charred_pole")
+
+[node name="CollapsedPole2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.32, -0.82, 0.47, 0.88, 0.42, 0.21, -0.36, 0.35, 0.86, 0.1, 0.42, -0.4)
+mesh = SubResource("CylinderMesh_charred_pole")
+
+[node name="CollapsedPole3" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.92, -0.35, -0.16, 0.37, 0.92, 0.1, 0.11, -0.15, 0.98, 0.8, 0.65, -1.1)
+mesh = SubResource("CylinderMesh_charred_pole")
+
+[node name="BurntStraw1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.94, 0.08, 0.33, -0.1, 0.99, 0.05, -0.32, -0.08, 0.94, -0.55, 0.22, -0.45)
+mesh = SubResource("BoxMesh_burnt_straw")
+
+[node name="BurntStraw2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.82, -0.06, -0.57, 0.12, 0.99, 0.07, 0.56, -0.12, 0.82, 0.62, 0.2, 0.48)
+mesh = SubResource("BoxMesh_burnt_straw")
+
+[node name="Body" type="StaticBody3D" parent="."]
+collision_layer = 2
+collision_mask = 7
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+shape = SubResource("BoxShape3D_ruin")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+radius = 1.85
+affect_navigation_mesh = true
+carve_navigation_mesh = true
+avoidance_enabled = false
+avoidance_layers = 2
+use_3d_avoidance = true

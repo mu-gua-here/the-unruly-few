@@ -2,8 +2,8 @@
 
 [ext_resource type="Script" uid="uid://ctbm12j05lk6h" path="res://addons/GD-Sync/UI/ConfigMenu/ConfigMenu.gd" id="1"]
 [ext_resource type="Theme" uid="uid://5whm1igkt23h" path="res://addons/GD-Sync/UI/ConfigMenu/GD-Theme.tres" id="2_wd24h"]
-[ext_resource type="Texture2D" uid="uid://d2pl6xyfyub5k" path="res://addons/GD-Sync/UI/ConfigMenu/GDSLogo.png" id="3_eccmp"]
-[ext_resource type="Texture2D" uid="uid://o7408i2pu2eb" path="res://addons/GD-Sync/UI/Icons/LoadIcon.png" id="3_k7k3v"]
+[ext_resource type="Texture2D" uid="uid://cognmjnryqo1j" path="res://addons/GD-Sync/UI/ConfigMenu/GDSLogo.png" id="3_eccmp"]
+[ext_resource type="Texture2D" uid="uid://u1afs0lrcqr0" path="res://addons/GD-Sync/UI/Icons/LoadIcon.png" id="3_k7k3v"]
 
 [sub_resource type="Animation" id="Animation_p5x7e"]
 resource_name = "Downloading"

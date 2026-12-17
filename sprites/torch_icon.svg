@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Flame outer -->
+  <path d="M78 14 C84 26 98 34 94 50 C91 60 80 65 70 62 C60 59 56 49 60 39 C63 32 72 26 78 14 Z" fill="#ff7a1a"/>
+  <!-- Flame inner -->
+  <path d="M76 26 C80 34 88 39 85 49 C83 56 76 59 70 57 C64 55 62 48 65 42 C67 37 72 33 76 26 Z" fill="#ffd94a"/>
+  <!-- Torch head -->
+  <rect x="57" y="54" width="18" height="16" rx="4" transform="rotate(35 66 62)" fill="#2b1d14"/>
+  <!-- Handle -->
+  <path d="M56 66 L67 74 L39 114 C37 117 33 117 30 115 C27 113 27 109 29 106 Z" fill="#7a4b2a"/>
+  <path d="M62 70 L67 74 L39 114 C37 116 35 117 33 116 Z" fill="#5e381e"/>
+</svg>

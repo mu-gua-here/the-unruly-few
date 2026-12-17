@@ -1,0 +1,70 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ash_clump"]
+albedo_color = Color(0.13, 0.12, 0.12, 1)
+roughness = 0.99
+
+[sub_resource type="SphereMesh" id="SphereMesh_charred_blob"]
+material = SubResource("StandardMaterial3D_ash_clump")
+radius = 1.0
+height = 2.0
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_charred_twig"]
+albedo_color = Color(0.06, 0.055, 0.05, 1)
+roughness = 0.98
+
+[sub_resource type="BoxMesh" id="BoxMesh_charred_twig"]
+material = SubResource("StandardMaterial3D_charred_twig")
+size = Vector3(0.85, 0.055, 0.07)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ash_ring"]
+material = SubResource("StandardMaterial3D_ash_clump")
+top_radius = 1.05
+bottom_radius = 1.25
+height = 0.05
+radial_segments = 10
+rings = 1
+
+[node name="BurntBush" type="Node3D"]
+
+[node name="AshBase" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0)
+mesh = SubResource("CylinderMesh_ash_ring")
+
+[node name="CharredLeaves" type="Node3D" parent="."]
+
+[node name="Clump1" type="MeshInstance3D" parent="CharredLeaves"]
+transform = Transform3D(0.75, 0, 0, 0, 0.18, 0, 0, 0, 0.7, 0, 0.12, 0)
+mesh = SubResource("SphereMesh_charred_blob")
+
+[node name="Clump2" type="MeshInstance3D" parent="CharredLeaves"]
+transform = Transform3D(0.5, 0, 0.15, 0, 0.16, 0, -0.15, 0, 0.45, 0.55, 0.09, 0.35)
+mesh = SubResource("SphereMesh_charred_blob")
+
+[node name="Clump3" type="MeshInstance3D" parent="CharredLeaves"]
+transform = Transform3D(0.55, 0, -0.1, 0, 0.15, 0, 0.1, 0, 0.5, -0.55, 0.08, 0.25)
+mesh = SubResource("SphereMesh_charred_blob")
+
+[node name="Clump4" type="MeshInstance3D" parent="CharredLeaves"]
+transform = Transform3D(0.5, 0, 0.1, 0, 0.14, 0, -0.1, 0, 0.45, -0.25, 0.08, -0.55)
+mesh = SubResource("SphereMesh_charred_blob")
+
+[node name="CharredTwigs" type="Node3D" parent="."]
+
+[node name="Twig1" type="MeshInstance3D" parent="CharredTwigs"]
+transform = Transform3D(0.72, -0.45, 0.52, 0.52, 0.85, 0, -0.45, 0.27, 0.85, 0.22, 0.35, 0.15)
+mesh = SubResource("BoxMesh_charred_twig")
+
+[node name="Twig2" type="MeshInstance3D" parent="CharredTwigs"]
+transform = Transform3D(0.45, 0.58, -0.68, -0.55, 0.78, 0.3, 0.7, 0.24, 0.67, -0.28, 0.32, -0.12)
+mesh = SubResource("BoxMesh_charred_twig")
+
+[node name="Twig3" type="MeshInstance3D" parent="CharredTwigs"]
+transform = Transform3D(-0.7, 0.45, 0.55, 0.5, 0.86, 0.08, -0.5, 0.22, -0.83, 0.12, 0.28, -0.34)
+mesh = SubResource("BoxMesh_charred_twig")
+
+[node name="Twig4" type="MeshInstance3D" parent="CharredTwigs"]
+transform = Transform3D(0.85, 0.3, -0.43, -0.35, 0.93, -0.05, 0.38, 0.19, 0.9, -0.1, 0.42, 0.28)
+mesh = SubResource("BoxMesh_charred_twig")

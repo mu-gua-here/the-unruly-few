@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://cupa81y0w0n4l" path="res://scripts/citizen.gd" id="1_fhwll"]
 [ext_resource type="PackedScene" uid="uid://bkgvgs6dkcy8o" path="res://scenes/nameplate.tscn" id="2_nameplate"]
-[ext_resource type="Script" path="res://addons/GD-Sync/Scripts/Types/PropertySynchronizer.gd" id="3_propsync"]
+[ext_resource type="Script" uid="uid://fcoih1ax5dcs" path="res://addons/GD-Sync/Scripts/Types/PropertySynchronizer.gd" id="3_propsync"]
 
 [sub_resource type="ORMMaterial3D" id="ORMMaterial3D_3aquc"]
 albedo_color = Color(0.09803922, 1, 0.5254902, 1)
@@ -13,8 +13,6 @@ backlight = Color(1, 1, 1, 1)
 material = SubResource("ORMMaterial3D_3aquc")
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_fhwll"]
-
-
 
 [node name="Citizen" type="CharacterBody3D" unique_id=408327407]
 collision_layer = 4
@@ -31,11 +29,10 @@ shape = SubResource("CapsuleShape3D_fhwll")
 
 [node name="NavigationAgent3D" type="NavigationAgent3D" parent="." unique_id=1087809605]
 avoidance_enabled = true
-avoidance_layers = 2
-avoidance_mask = 2
 neighbor_distance = 6.0
 max_neighbors = 6
-use_3d_avoidance = false
+avoidance_layers = 2
+avoidance_mask = 2
 
 [node name="Nameplate" parent="." unique_id=462553943 instance=ExtResource("2_nameplate")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
@@ -45,3 +42,8 @@ script = ExtResource("3_propsync")
 refresh_rate = 10
 node_path = NodePath("..")
 properties = PackedStringArray("net_position", "net_name", "net_id", "net_age", "net_job", "net_happiness", "net_energy", "net_health", "net_hostile", "net_hunger", "net_approval", "net_uninformed")
+interpolated = false
+interpolation_speed = 1.0
+extrapolation = null
+extrapolated = false
+max_extrapolation_time = 0.2

@@ -6,6 +6,7 @@ class_name StockpileSign
 ## Builder positions it (Builder.stockpile_sign) and feeds it the text.
 
 @export var front_count: Label3D
+## Optional: a sign with only a front face leaves this empty
 @export var back_count: Label3D
 
 var _bounce_tween: Tween
@@ -17,7 +18,8 @@ func set_counts(text: String) -> void:
 		return
 	_counts_text = text
 	front_count.text = text
-	back_count.text = text
+	if back_count != null:
+		back_count.text = text
 
 
 func bounce() -> void:

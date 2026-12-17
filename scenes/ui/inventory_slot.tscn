@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bag5rrmysa1dn"]
 
-[ext_resource type="Script" path="res://scripts/inventory_slot.gd" id="1_slot"]
+[ext_resource type="Script" uid="uid://cd6a45oy65dix" path="res://scripts/inventory_slot.gd" id="1_slot"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_normal"]
@@ -35,7 +35,7 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 
-[node name="InventorySlot" type="Button"]
+[node name="InventorySlot" type="Button" unique_id=741839461]
 custom_minimum_size = Vector2(48, 48)
 focus_mode = 0
 theme = ExtResource("2_theme")
@@ -43,15 +43,15 @@ theme_override_colors/font_color = Color(1, 1, 1, 0.95)
 theme_override_colors/font_disabled_color = Color(1, 1, 1, 0.95)
 theme_override_font_sizes/font_size = 11
 theme_override_styles/normal = SubResource("StyleBoxFlat_normal")
-theme_override_styles/hover = SubResource("StyleBoxFlat_selected")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_selected")
-clip_text = true
+theme_override_styles/hover = SubResource("StyleBoxFlat_selected")
 autowrap_mode = 3
+clip_text = true
 script = ExtResource("1_slot")
 normal_style = SubResource("StyleBoxFlat_normal")
 selected_style = SubResource("StyleBoxFlat_selected")
 
-[node name="Icon" type="TextureRect" parent="."]
+[node name="Icon" type="TextureRect" parent="." unique_id=1907460975]
 visible = false
 layout_mode = 1
 anchors_preset = 15
@@ -67,17 +67,16 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 5
 
-[node name="Num" type="Label" parent="."]
+[node name="Num" type="Label" parent="." unique_id=791834336]
 layout_mode = 0
 offset_left = 5.0
 offset_top = 1.0
 offset_right = 21.0
 offset_bottom = 17.0
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 0.55)
 theme_override_font_sizes/font_size = 10
 
-[node name="Count" type="Label" parent="."]
+[node name="Count" type="Label" parent="." unique_id=826320542]
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
@@ -90,7 +89,6 @@ offset_right = -4.0
 offset_bottom = -1.0
 grow_horizontal = 0
 grow_vertical = 0
-mouse_filter = 2
 theme_override_colors/font_outline_color = Color(0, 0, 0, 0.9)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 14

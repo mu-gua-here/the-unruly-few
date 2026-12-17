@@ -9,7 +9,7 @@ const DEFAULT_INFO := {
 	Type.LOG_STOCKPILE: {"item": "log_stockpile", "label": "Log stockpile", "color": Color(0.92, 0.55, 0.2), "blocks_building": true, "enforced": true},
 	Type.FOOD_STOCKPILE: {"item": "food_stockpile", "label": "Food stockpile", "color": Color(0.45, 0.85, 0.35), "blocks_building": true, "enforced": true},
 	Type.HAY_STOCKPILE: {"item": "hay_stockpile", "label": "Hay stockpile", "color": Color(0.98, 0.9, 0.55), "blocks_building": true, "enforced": true},
-	Type.GATHERING: {"item": "gathering", "label": "Gathering area", "color": Color(0.3, 0.6, 0.95), "blocks_building": false, "enforced": true},
+	Type.GATHERING: {"item": "gathering", "label": "Gathering area", "color": Color(0.3, 0.6, 0.95), "blocks_building": true, "enforced": true},
 	Type.BUILD_AREA: {"item": "build_area", "label": "Build area", "color": Color(0.95, 0.88, 0.4), "blocks_building": false, "enforced": true},
 	Type.RESTRICTED: {"item": "restricted", "label": "Restricted area", "color": Color(0.85, 0.25, 0.25), "blocks_building": false, "enforced": true},
 	Type.NONE: {"item": "", "label": "Clear zone", "color": Color(0.85, 0.85, 0.85), "blocks_building": false, "enforced": true},

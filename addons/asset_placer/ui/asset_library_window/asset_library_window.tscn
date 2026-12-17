@@ -3,7 +3,7 @@
 [ext_resource type="Script" uid="uid://d3hm5bn8vmd2" path="res://addons/asset_placer/ui/asset_library_window/asset_library_window.gd" id="1_l06eo"]
 [ext_resource type="PackedScene" uid="uid://dua2vx4bi1gmf" path="res://addons/asset_placer/ui/asset_placer_options/asset_placer_options.tscn" id="2_qx6qk"]
 [ext_resource type="Script" uid="uid://dmicn3kmr620j" path="res://addons/asset_placer/utils/system_icon.gd" id="3_gvdec"]
-[ext_resource type="Script" path="res://addons/asset_placer/ui/asset_library_window/asset_library_recycler_view.gd" id="4_recycler"]
+[ext_resource type="Script" uid="uid://du62s5ee7rshb" path="res://addons/asset_placer/ui/asset_library_window/asset_library_recycler_view.gd" id="4_recycler"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_qx6qk"]
 
@@ -64,6 +64,8 @@ resource_name = ""
 script = ExtResource("3_gvdec")
 icon_name = &"Reload"
 metadata/_custom_type_script = "uid://dmicn3kmr620j"
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_gvdec"]
 
 [sub_resource type="Texture2D" id="Texture2D_mdpb8"]
 resource_local_to_scene = false
@@ -281,8 +283,12 @@ theme_override_constants/margin_left = 6
 
 [node name="ScrollContainer" type="ScrollContainer" parent="MainContent/PanelContainer2/VBoxContainer/MarginContainer" unique_id=1511808776]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(158, 0)
 layout_mode = 2
 size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxEmpty_gvdec")
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 2
 script = ExtResource("4_recycler")
 
 [node name="EmptyCollectionContent" type="CenterContainer" parent="MainContent/PanelContainer2/VBoxContainer" unique_id=2105840377]

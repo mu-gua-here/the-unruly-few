@@ -1,0 +1,205 @@
+[gd_scene format=3 uid="uid://8la8hjcojhey"]
+
+[ext_resource type="Script" uid="uid://bt3tqyybxhbtg" path="res://scripts/day_tally_sign.gd" id="1_cj54j"]
+
+[sub_resource type="StandardMaterial3D" id="D_stone_mat"]
+albedo_color = Color(0.52, 0.5, 0.47, 1)
+
+[sub_resource type="BoxMesh" id="Tally_stone"]
+material = SubResource("D_stone_mat")
+size = Vector3(0.42, 0.16, 0.42)
+
+[sub_resource type="StandardMaterial3D" id="Mat_post"]
+albedo_color = Color(0.3, 0.14, 0.1, 1)
+
+[sub_resource type="BoxMesh" id="Tally_post"]
+material = SubResource("Mat_post")
+size = Vector3(0.16, 2, 0.16)
+
+[sub_resource type="BoxShape3D" id="Tally_post_shape"]
+size = Vector3(0.16, 2, 0.16)
+
+[sub_resource type="StandardMaterial3D" id="D_frame_mat"]
+albedo_color = Color(0.26, 0.12, 0.08, 1)
+
+[sub_resource type="BoxMesh" id="Tally_frame"]
+material = SubResource("D_frame_mat")
+size = Vector3(1.12, 1.04, 0.08)
+
+[sub_resource type="StandardMaterial3D" id="Mat_board"]
+albedo_color = Color(0.45, 0.23, 0.16, 1)
+
+[sub_resource type="BoxMesh" id="Tally_board"]
+material = SubResource("Mat_board")
+size = Vector3(0.98, 0.9, 0.1)
+
+[sub_resource type="BoxShape3D" id="Tally_board_shape"]
+size = Vector3(0.98, 0.9, 0.1)
+
+[sub_resource type="StandardMaterial3D" id="Tally_groove_mat"]
+albedo_color = Color(0.27, 0.13, 0.09, 1)
+
+[sub_resource type="BoxMesh" id="Tally_groove"]
+material = SubResource("Tally_groove_mat")
+size = Vector3(0.98, 0.014, 0.004)
+
+[sub_resource type="StandardMaterial3D" id="D_iron_mat"]
+albedo_color = Color(0.2, 0.2, 0.22, 1)
+
+[sub_resource type="SphereMesh" id="D_nail"]
+material = SubResource("D_iron_mat")
+radius = 0.04
+height = 0.08
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="Tally_sun_mat"]
+albedo_color = Color(0.95, 0.74, 0.25, 1)
+roughness = 0.7
+
+[sub_resource type="CylinderMesh" id="Tally_sun_disc"]
+material = SubResource("Tally_sun_mat")
+top_radius = 0.075
+bottom_radius = 0.075
+height = 0.02
+radial_segments = 16
+rings = 1
+
+[sub_resource type="BoxMesh" id="Tally_sun_ray"]
+material = SubResource("Tally_sun_mat")
+size = Vector3(0.17, 0.02, 0.012)
+
+[node name="DayTallySign" type="Node3D" unique_id=1741930469]
+script = ExtResource("1_cj54j")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=595950631]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+radius = 0.75
+
+[node name="StoneBase" type="MeshInstance3D" parent="." unique_id=611084368]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+mesh = SubResource("Tally_stone")
+
+[node name="Post" type="MeshInstance3D" parent="." unique_id=1896613219]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.5366449, 0, 1, 0)
+mesh = SubResource("Tally_post")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Post" unique_id=1908557769]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Post/StaticBody3D" unique_id=74579284]
+shape = SubResource("Tally_post_shape")
+
+[node name="Frame" type="MeshInstance3D" parent="." unique_id=1346373125]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
+mesh = SubResource("Tally_frame")
+
+[node name="Board" type="MeshInstance3D" parent="." unique_id=29131410]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
+mesh = SubResource("Tally_board")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Board" unique_id=1386259781]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Board/StaticBody3D" unique_id=121759336]
+shape = SubResource("Tally_board_shape")
+
+[node name="FrontMarks" type="Node3D" parent="." unique_id=1493799451]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
+
+[node name="BackMarks" type="Node3D" parent="." unique_id=1238358919]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.48, 0)
+
+[node name="GrooveFrontUpper" type="MeshInstance3D" parent="." unique_id=1078515450]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.63, 0.0515)
+cast_shadow = 0
+mesh = SubResource("Tally_groove")
+
+[node name="GrooveFrontLower" type="MeshInstance3D" parent="." unique_id=887628333]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.33, 0.0515)
+cast_shadow = 0
+mesh = SubResource("Tally_groove")
+
+[node name="GrooveBackUpper" type="MeshInstance3D" parent="." unique_id=1784265955]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.63, -0.0515)
+cast_shadow = 0
+mesh = SubResource("Tally_groove")
+
+[node name="GrooveBackLower" type="MeshInstance3D" parent="." unique_id=2000206507]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.33, -0.0515)
+cast_shadow = 0
+mesh = SubResource("Tally_groove")
+
+[node name="NailFrontTopLeft" type="MeshInstance3D" parent="." unique_id=557168869]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.525, 1.96, 0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailFrontTopRight" type="MeshInstance3D" parent="." unique_id=873234584]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.525, 1.96, 0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailFrontBottomLeft" type="MeshInstance3D" parent="." unique_id=1665780088]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.525, 1, 0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailFrontBottomRight" type="MeshInstance3D" parent="." unique_id=1400554670]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.525, 1, 0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailBackTopLeft" type="MeshInstance3D" parent="." unique_id=297825946]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.525, 1.96, -0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailBackTopRight" type="MeshInstance3D" parent="." unique_id=411797984]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.525, 1.96, -0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailBackBottomLeft" type="MeshInstance3D" parent="." unique_id=1958224733]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.525, 1, -0.04)
+mesh = SubResource("D_nail")
+
+[node name="NailBackBottomRight" type="MeshInstance3D" parent="." unique_id=269530579]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.525, 1, -0.04)
+mesh = SubResource("D_nail")
+
+[node name="SunFront" type="Node3D" parent="." unique_id=1314510935]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.965, 0.05)
+
+[node name="Disc" type="MeshInstance3D" parent="SunFront" unique_id=9915446]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0)
+mesh = SubResource("Tally_sun_disc")
+
+[node name="RayA" type="MeshInstance3D" parent="SunFront" unique_id=381451617]
+mesh = SubResource("Tally_sun_ray")
+
+[node name="RayB" type="MeshInstance3D" parent="SunFront" unique_id=1755418526]
+transform = Transform3D(0.7071, 0.7071, 0, -0.7071, 0.7071, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Tally_sun_ray")
+
+[node name="RayC" type="MeshInstance3D" parent="SunFront" unique_id=529230716]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Tally_sun_ray")
+
+[node name="RayD" type="MeshInstance3D" parent="SunFront" unique_id=285226560]
+transform = Transform3D(-0.7071, 0.7071, 0, -0.7071, -0.7071, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Tally_sun_ray")
+
+[node name="SunBack" type="Node3D" parent="." unique_id=287588913]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 1.965, -0.05)
+
+[node name="Disc" type="MeshInstance3D" parent="SunBack" unique_id=947474444]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0)
+mesh = SubResource("Tally_sun_disc")
+
+[node name="RayA" type="MeshInstance3D" parent="SunBack" unique_id=1684505294]
+mesh = SubResource("Tally_sun_ray")
+
+[node name="RayB" type="MeshInstance3D" parent="SunBack" unique_id=1977641961]
+transform = Transform3D(0.7071, 0.7071, 0, -0.7071, 0.7071, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Tally_sun_ray")
+
+[node name="RayC" type="MeshInstance3D" parent="SunBack" unique_id=104373637]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Tally_sun_ray")
+
+[node name="RayD" type="MeshInstance3D" parent="SunBack" unique_id=51751057]
+transform = Transform3D(-0.7071, 0.7071, 0, -0.7071, -0.7071, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("Tally_sun_ray")

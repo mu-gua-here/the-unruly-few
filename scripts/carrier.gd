@@ -259,7 +259,10 @@ func _check_out_of_world() -> void:
 
 # Call right AFTER move_and_slide() with the downward speed captured right BEFORE it (the slide zeroes
 # velocity.y on landing) and whether we were in the water. Landing in water hurts half as much.
+var _no_fall_damage_until_ms := 0 # set by a citizen that was just put over a roof edge: the drop onto the ground does not hurt
 func _apply_fall_damage(fall_speed: float, was_in_fluid: bool) -> void:
+	if Time.get_ticks_msec() < _no_fall_damage_until_ms:
+		return
 	# A heavy load makes the same fall hurt more: the threshold drops and the damage grows with the weight carried
 	var load_factor := 1.0 if was_in_fluid else _weight_factor()
 	var threshold := fall_dmg_threshold / load_factor
@@ -365,19 +368,31 @@ func _apply_gravity(delta: float) -> void:
 func water_probe_position() -> Vector3:
 	return _water_probe.global_position if _water_probe is CollisionShape3D else global_position
 
+# The water test is asked up to ~3 times per physics frame per body (gravity, swim, behaviour) and each ask samples the wave height,
+# so it is answered once per physics frame (and re-asked when the body enters or leaves a fluid area).
+var _fluid_cache_frame := -1
+var _fluid_cache := false
+
 func is_in_fluid() -> bool:
 	if fluid_area == null:
 		return false
+	var frame := Engine.get_physics_frames()
+	if frame == _fluid_cache_frame:
+		return _fluid_cache
 	var p := water_probe_position()
-	return p.y <= fluid_area.get_surface_height(p) - wade_depth
+	_fluid_cache = p.y <= fluid_area.get_surface_height(p) - wade_depth
+	_fluid_cache_frame = frame
+	return _fluid_cache
 
 # Called by FluidArea3D.body_enter/body_exit via duck typing.
 func fluid_area_enter(area: FluidArea3D) -> void:
 	fluid_area = area
+	_fluid_cache_frame = -1
 
 func fluid_area_exit(area: FluidArea3D) -> void:
 	if fluid_area == area:
 		fluid_area = null
+	_fluid_cache_frame = -1
 
 # Pushes rigid bodies and other carriers we walked into. Reads this frame's actual collisions, so
 # call it AFTER move_and_slide(). Each push is relative to the other body's velocity, so once we

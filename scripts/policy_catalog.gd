@@ -14,6 +14,20 @@ enum ValueType { NUMBER, BOOL, CHOICE, TEXT }
 const TIER_PHYSICAL := "physical"
 const TIER_SITUATION := "situation"
 const TIER_SOCIAL := "social"
+const TIER_JOBS := "jobs"
+
+const JOB_ROLES := [
+	{"id": "Forager", "label": "Forager", "leader": "Foraging Leader", "task": Structure.JobTask.FORAGE},
+	{"id": "Woodcutter", "label": "Woodcutter", "leader": "Woodcutting Leader", "task": Structure.JobTask.GATHER},
+	{"id": "Builder", "label": "Builder", "leader": "Builder Leader", "task": Structure.JobTask.BUILD},
+	{"id": "Hauler", "label": "Hauler", "leader": "Hauling Leader", "task": Structure.JobTask.HAUL},
+]
+
+static func job_task_for(job_id: String) -> int:
+	for role in JOB_ROLES:
+		if role["id"] == job_id:
+			return int(role["task"])
+	return Structure.JobTask.NONE
 
 ## What Citizen.task_name() can return
 const TASKS := ["idle", "gathering", "building", "pushing", "hauling", "eating", "resting", "walking", "wandering"]
@@ -80,9 +94,11 @@ const ACTIONS := [
 	{"kind": Action.Kind.ASSIGN_GATHER_LOGS, "label": "Gather logs", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_GATHER_FRUIT, "label": "Gather fruits", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_GATHER_HAY, "label": "Gather hay", "cat": "Work"},
-	{"kind": Action.Kind.ASSIGN_BUILD_TASK, "label": "Help build", "cat": "Work"},
+	{"kind": Action.Kind.ASSIGN_BUILD_TASK, "label": "Build homes and other sites", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HAUL, "label": "Haul logs to the stockpile", "cat": "Work"},
 	{"kind": Action.Kind.CLEAR_STUMPS, "label": "Clear stumps", "cat": "Work"},
+	{"kind": Action.Kind.CLEAR_BUSHES, "label": "Clear bushes", "cat": "Work"},
+	{"kind": Action.Kind.DEMOLISH_HOMES, "label": "Demolish homes", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_JOB, "label": "Take a job", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HOUSING, "label": "Move into a house", "cat": "Home & leisure"},
 	# Zone actions: Allow / Forbid are permissions (they never run, see PolicyEngine.is_permitted), Go to walks to a zone

@@ -1,0 +1,336 @@
+[gd_scene format=3 uid="uid://baxr1yd43er8g"]
+
+[ext_resource type="Script" uid="uid://bn7up4s51cg1r" path="res://scripts/feedback_board.gd" id="1_board"]
+[ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="2_font"]
+[ext_resource type="Texture2D" uid="uid://da16wswfhevcw" path="res://sprites/loudspeaker_icon.svg" id="3_icon"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_stone"]
+albedo_color = Color(0.52, 0.5, 0.47, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_stone"]
+material = SubResource("Mat_stone")
+size = Vector3(0.55, 0.18, 0.55)
+
+[sub_resource type="BoxMesh" id="Mesh_stone_small"]
+material = SubResource("Mat_stone")
+size = Vector3(0.3, 0.12, 0.3)
+
+[sub_resource type="StandardMaterial3D" id="Mat_post"]
+albedo_color = Color(0.28, 0.17, 0.09, 1)
+
+[sub_resource type="CylinderMesh" id="Mesh_post"]
+material = SubResource("Mat_post")
+top_radius = 0.1
+bottom_radius = 0.13
+height = 2.8
+radial_segments = 8
+
+[sub_resource type="CylinderShape3D" id="Shape_post"]
+height = 2.8
+radius = 0.13
+
+[sub_resource type="StandardMaterial3D" id="Mat_cap"]
+albedo_color = Color(0.78, 0.3, 0.2, 1)
+
+[sub_resource type="SphereMesh" id="Mesh_cap"]
+material = SubResource("Mat_cap")
+radius = 0.15
+height = 0.3
+radial_segments = 12
+rings = 6
+
+[sub_resource type="BoxMesh" id="Mesh_frame"]
+material = SubResource("Mat_post")
+size = Vector3(2.42, 1.52, 0.12)
+
+[sub_resource type="StandardMaterial3D" id="Mat_board"]
+albedo_color = Color(0.74, 0.62, 0.45, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_board"]
+material = SubResource("Mat_board")
+size = Vector3(2.2, 1.3, 0.14)
+
+[sub_resource type="BoxShape3D" id="Shape_board"]
+size = Vector3(2.4, 1.5, 0.14)
+
+[sub_resource type="StandardMaterial3D" id="Mat_seam"]
+albedo_color = Color(0.45, 0.33, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_seam"]
+material = SubResource("Mat_seam")
+size = Vector3(2.2, 0.03, 0.15)
+
+[sub_resource type="StandardMaterial3D" id="Mat_banner"]
+albedo_color = Color(0.78, 0.3, 0.2, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_banner"]
+material = SubResource("Mat_banner")
+size = Vector3(2.4, 0.5, 0.18)
+
+[sub_resource type="BoxShape3D" id="Shape_banner"]
+size = Vector3(2.4, 0.5, 0.18)
+
+[sub_resource type="BoxMesh" id="Mesh_trim"]
+material = SubResource("Mat_post")
+size = Vector3(2.65, 0.12, 0.26)
+
+[sub_resource type="BoxShape3D" id="Shape_trim"]
+size = Vector3(2.65, 0.12, 0.26)
+
+[sub_resource type="StandardMaterial3D" id="Mat_good"]
+albedo_color = Color(0.78, 0.92, 0.7, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_good"]
+material = SubResource("Mat_good")
+size = Vector3(0.85, 0.9, 0.02)
+
+[sub_resource type="StandardMaterial3D" id="Mat_pin_good"]
+albedo_color = Color(0.2, 0.5, 0.9, 1)
+
+[sub_resource type="SphereMesh" id="Mesh_pin_good"]
+material = SubResource("Mat_pin_good")
+radius = 0.045
+height = 0.09
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="Mat_ink"]
+albedo_color = Color(0.2, 0.14, 0.1, 0.75)
+
+[sub_resource type="BoxMesh" id="Mesh_line_a"]
+material = SubResource("Mat_ink")
+size = Vector3(0.6, 0.035, 0.004)
+
+[sub_resource type="BoxMesh" id="Mesh_line_b"]
+material = SubResource("Mat_ink")
+size = Vector3(0.48, 0.035, 0.004)
+
+[sub_resource type="BoxMesh" id="Mesh_line_c"]
+material = SubResource("Mat_ink")
+size = Vector3(0.55, 0.035, 0.004)
+
+[sub_resource type="StandardMaterial3D" id="Mat_bad"]
+albedo_color = Color(0.95, 0.65, 0.58, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_bad"]
+material = SubResource("Mat_bad")
+size = Vector3(0.85, 0.9, 0.02)
+
+[sub_resource type="StandardMaterial3D" id="Mat_pin_bad"]
+albedo_color = Color(0.85, 0.15, 0.12, 1)
+
+[sub_resource type="SphereMesh" id="Mesh_pin_bad"]
+material = SubResource("Mat_pin_bad")
+radius = 0.045
+height = 0.09
+radial_segments = 8
+rings = 4
+
+[node name="FeedbackBoard" type="Node3D" unique_id=1019428669]
+script = ExtResource("1_board")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1332650971]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+radius = 1.5
+affect_navigation_mesh = true
+carve_navigation_mesh = true
+avoidance_layers = 2
+
+[node name="StoneLeft" type="MeshInstance3D" parent="." unique_id=1013978132]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 0.09, 0)
+mesh = SubResource("Mesh_stone")
+
+[node name="StoneRight" type="MeshInstance3D" parent="." unique_id=1177152965]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.09, 0)
+mesh = SubResource("Mesh_stone")
+
+[node name="StoneSmallLeft" type="MeshInstance3D" parent="." unique_id=423512028]
+transform = Transform3D(0.94, 0, 0.34, 0, 1, 0, -0.34, 0, 0.94, -1.45, 0.06, 0.2)
+mesh = SubResource("Mesh_stone_small")
+
+[node name="StoneSmallRight" type="MeshInstance3D" parent="." unique_id=801115284]
+transform = Transform3D(0.94, 0, -0.34, 0, 1, 0, 0.34, 0, 0.94, 1.45, 0.06, 0.2)
+mesh = SubResource("Mesh_stone_small")
+
+[node name="PostLeft" type="MeshInstance3D" parent="." unique_id=26905472]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 1.4, 0)
+mesh = SubResource("Mesh_post")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="PostLeft" unique_id=1170898705]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PostLeft/StaticBody3D" unique_id=752048806]
+shape = SubResource("Shape_post")
+
+[node name="CapLeft" type="MeshInstance3D" parent="." unique_id=623475080]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 2.86, 0)
+mesh = SubResource("Mesh_cap")
+
+[node name="PostRight" type="MeshInstance3D" parent="." unique_id=1550172496]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 1.4, 0)
+mesh = SubResource("Mesh_post")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="PostRight" unique_id=1831862351]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PostRight/StaticBody3D" unique_id=199638575]
+shape = SubResource("Shape_post")
+
+[node name="CapRight" type="MeshInstance3D" parent="." unique_id=605101632]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 2.86, 0)
+mesh = SubResource("Mesh_cap")
+
+[node name="Frame" type="MeshInstance3D" parent="." unique_id=245611855]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+mesh = SubResource("Mesh_frame")
+
+[node name="Board" type="MeshInstance3D" parent="." unique_id=1084572250]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+mesh = SubResource("Mesh_board")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Board" unique_id=1994900774]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Board/StaticBody3D" unique_id=1570900435]
+shape = SubResource("Shape_board")
+
+[node name="SeamUpper" type="MeshInstance3D" parent="." unique_id=387659529]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.765, 0)
+mesh = SubResource("Mesh_seam")
+
+[node name="SeamLower" type="MeshInstance3D" parent="." unique_id=154163706]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.335, 0)
+mesh = SubResource("Mesh_seam")
+
+[node name="Banner" type="MeshInstance3D" parent="." unique_id=1913643931]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.45, 0)
+mesh = SubResource("Mesh_banner")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="Banner" unique_id=1894404823]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Banner/StaticBody3D" unique_id=1696140065]
+shape = SubResource("Shape_banner")
+
+[node name="TopTrim" type="MeshInstance3D" parent="." unique_id=1742694594]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.76, 0)
+mesh = SubResource("Mesh_trim")
+
+[node name="StaticBody3D" type="StaticBody3D" parent="TopTrim" unique_id=1611917822]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TopTrim/StaticBody3D" unique_id=1911696388]
+shape = SubResource("Shape_trim")
+
+[node name="FrontTitle" type="Label3D" parent="." unique_id=994935410]
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, -0.25101584, 2.45, 0.1)
+pixel_size = 0.009
+modulate = Color(0.97, 0.95, 0.85, 1)
+outline_modulate = Color(0.3, 0.09, 0.05, 1)
+text = "VOICES"
+font = ExtResource("2_font")
+font_size = 72
+outline_size = 14
+
+[node name="FrontIconRight" type="Sprite3D" parent="." unique_id=1698104713]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5989842, 2.45, 0.095)
+pixel_size = 0.0016
+texture = ExtResource("3_icon")
+
+[node name="GoodNote" type="MeshInstance3D" parent="." unique_id=524431849]
+transform = Transform3D(0.9994, 0.035, 0, -0.035, 0.9994, 0, 0, 0, 1, -0.55, 1.55, 0.08)
+mesh = SubResource("Mesh_good")
+
+[node name="Pin" type="MeshInstance3D" parent="GoodNote" unique_id=1871563783]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, 0.03)
+mesh = SubResource("Mesh_pin_good")
+
+[node name="Header" type="Label3D" parent="GoodNote" unique_id=678484705]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0.013)
+pixel_size = 0.0055
+modulate = Color(0.16, 0.36, 0.16, 1)
+outline_modulate = Color(0.78, 0.92, 0.7, 1)
+text = "PRAISE"
+font = ExtResource("2_font")
+font_size = 28
+outline_size = 6
+
+[node name="LineA" type="MeshInstance3D" parent="GoodNote" unique_id=158905769]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0.012)
+mesh = SubResource("Mesh_line_a")
+
+[node name="LineB" type="MeshInstance3D" parent="GoodNote" unique_id=1588884887]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.06, -0.08, 0.012)
+mesh = SubResource("Mesh_line_b")
+
+[node name="LineC" type="MeshInstance3D" parent="GoodNote" unique_id=1911557223]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.02, -0.21, 0.012)
+mesh = SubResource("Mesh_line_c")
+
+[node name="BadNote" type="MeshInstance3D" parent="." unique_id=1307574542]
+transform = Transform3D(0.9994, -0.035, 0, 0.035, 0.9994, 0, 0, 0, 1, 0.55, 1.5, 0.08)
+mesh = SubResource("Mesh_bad")
+
+[node name="Pin" type="MeshInstance3D" parent="BadNote" unique_id=533814855]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.38, 0.03)
+mesh = SubResource("Mesh_pin_bad")
+
+[node name="Header" type="Label3D" parent="BadNote" unique_id=1211032074]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0.013)
+pixel_size = 0.0055
+modulate = Color(0.5, 0.12, 0.1, 1)
+outline_modulate = Color(0.95, 0.65, 0.58, 1)
+text = "GRUMBLES"
+font = ExtResource("2_font")
+font_size = 28
+outline_size = 6
+
+[node name="LineA" type="MeshInstance3D" parent="BadNote" unique_id=90619052]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0.012)
+mesh = SubResource("Mesh_line_a")
+
+[node name="LineB" type="MeshInstance3D" parent="BadNote" unique_id=673842449]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.05, -0.08, 0.012)
+mesh = SubResource("Mesh_line_b")
+
+[node name="LineC" type="MeshInstance3D" parent="BadNote" unique_id=1643856591]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.03, -0.21, 0.012)
+mesh = SubResource("Mesh_line_c")
+
+[node name="BackTitle" type="Label3D" parent="." unique_id=1346671594]
+transform = Transform3D(-0.5, 0, -4.371139e-08, 0, 0.5, 0, 4.371139e-08, 0, -0.5, 0.28701693, 2.45, -0.1)
+pixel_size = 0.009
+modulate = Color(0.97, 0.95, 0.85, 1)
+outline_modulate = Color(0.3, 0.09, 0.05, 1)
+text = "VOICES"
+font = ExtResource("2_font")
+font_size = 72
+outline_size = 14
+
+[node name="BackIconRight" type="Sprite3D" parent="." unique_id=1284583340]
+transform = Transform3D(-1, 0, -8.74228e-08, 0, 1, 0, 8.74228e-08, 0, -1, -0.5629831, 2.45, -0.095)
+pixel_size = 0.0016
+texture = ExtResource("3_icon")
+
+[node name="Hint" type="Label3D" parent="." unique_id=2029385868]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.3, 0)
+visible = false
+billboard = 1
+no_depth_test = true
+render_priority = 3
+outline_render_priority = 2
+modulate = Color(0.92, 0.96, 1, 1)
+outline_modulate = Color(0.1, 0.12, 0.15, 1)
+text = "[E] Hear the citizens"
+font = ExtResource("2_font")
+font_size = 56
+outline_size = 10
+
+[node name="Status" type="Label3D" parent="." unique_id=2073092690]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
+visible = false
+pixel_size = 0.006
+billboard = 1
+no_depth_test = true
+render_priority = 3
+outline_render_priority = 2
+modulate = Color(0.95, 0.55, 0.45, 1)
+outline_modulate = Color(0.1, 0.12, 0.15, 1)
+font = ExtResource("2_font")
+font_size = 44
+outline_size = 10

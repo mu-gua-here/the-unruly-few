@@ -3,8 +3,8 @@
 [ext_resource type="Script" uid="uid://5pdx38vu821u" path="res://scripts/main_menu.gd" id="1_menu"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="3_loading"]
-[ext_resource type="Script" path="res://scripts/menu_backdrop.gd" id="4_backdrop"]
-[ext_resource type="Shader" path="res://shaders/menu_blur.gdshader" id="11_blur_shader"]
+[ext_resource type="Script" uid="uid://dtg346khwjkaf" path="res://scripts/menu_backdrop.gd" id="4_backdrop"]
+[ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="11_blur_shader"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_menu_blur"]
 shader = ExtResource("11_blur_shader")
@@ -23,7 +23,7 @@ grow_vertical = 2
 theme = ExtResource("2_theme")
 script = ExtResource("1_menu")
 
-[node name="BackdropContainer" type="SubViewportContainer" parent="."]
+[node name="BackdropContainer" type="SubViewportContainer" parent="." unique_id=1329310786]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -33,23 +33,22 @@ grow_vertical = 2
 mouse_filter = 2
 stretch = true
 
-[node name="BackdropViewport" type="SubViewport" parent="BackdropContainer"]
-handle_input_locally = false
+[node name="BackdropViewport" type="SubViewport" parent="BackdropContainer" unique_id=913184214]
 own_world_3d = true
+handle_input_locally = false
 msaa_3d = 2
 size = Vector2i(1152, 648)
 render_target_update_mode = 4
 
-[node name="Backdrop" type="Node3D" parent="BackdropContainer/BackdropViewport"]
+[node name="Backdrop" type="Node3D" parent="BackdropContainer/BackdropViewport" unique_id=308860080]
 script = ExtResource("4_backdrop")
-pivot_point = Vector3(-4, 5, -14)
 
-[node name="MenuCamera" type="Camera3D" parent="BackdropContainer/BackdropViewport/Backdrop"]
+[node name="MenuCamera" type="Camera3D" parent="BackdropContainer/BackdropViewport/Backdrop" unique_id=1808482372]
 unique_name_in_owner = true
 current = true
 fov = 60.0
 
-[node name="BlurOverlay" type="ColorRect" parent="."]
+[node name="BlurOverlay" type="ColorRect" parent="." unique_id=610049611]
 material = SubResource("ShaderMaterial_menu_blur")
 layout_mode = 1
 anchors_preset = 15
@@ -121,7 +120,7 @@ unique_name_in_owner = true
 layout_mode = 2
 text = "Play Offline"
 
-[node name="AccountStatusLabel" type="Label" parent="Center/VBox"]
+[node name="AccountStatusLabel" type="Label" parent="Center/VBox" unique_id=1148376543]
 unique_name_in_owner = true
 modulate = Color(1, 1, 1, 0.78)
 layout_mode = 2
@@ -130,7 +129,7 @@ text = "Playing as Guest — progress won't be saved if you leave."
 horizontal_alignment = 1
 autowrap_mode = 2
 
-[node name="AccountButton" type="Button" parent="Center/VBox"]
+[node name="AccountButton" type="Button" parent="Center/VBox" unique_id=318259157]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Sign In / Sign Up"
@@ -154,7 +153,7 @@ offset_bottom = -12.0
 grow_vertical = 0
 theme_override_font_sizes/font_size = 12
 
-[node name="AccountModal" type="Control" parent="."]
+[node name="AccountModal" type="Control" parent="." unique_id=1954407502]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
@@ -164,7 +163,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Dim" type="ColorRect" parent="AccountModal"]
+[node name="Dim" type="ColorRect" parent="AccountModal" unique_id=738848833]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -173,7 +172,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 0.65)
 
-[node name="Center" type="CenterContainer" parent="AccountModal"]
+[node name="Center" type="CenterContainer" parent="AccountModal" unique_id=1626426950]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -181,29 +180,29 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Panel" type="PanelContainer" parent="AccountModal/Center"]
+[node name="Panel" type="PanelContainer" parent="AccountModal/Center" unique_id=1099554750]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 
-[node name="Margin" type="MarginContainer" parent="AccountModal/Center/Panel"]
+[node name="Margin" type="MarginContainer" parent="AccountModal/Center/Panel" unique_id=1877656973]
 layout_mode = 2
 theme_override_constants/margin_left = 20
 theme_override_constants/margin_top = 20
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 20
 
-[node name="VBox" type="VBoxContainer" parent="AccountModal/Center/Panel/Margin"]
+[node name="VBox" type="VBoxContainer" parent="AccountModal/Center/Panel/Margin" unique_id=656368939]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="AccountModalTitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountModalTitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=1488363990]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "Sign In"
 horizontal_alignment = 1
 
-[node name="AccountModalSubtitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountModalSubtitle" type="Label" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=604344109]
 unique_name_in_owner = true
 modulate = Color(1, 1, 1, 0.75)
 layout_mode = 2
@@ -212,13 +211,13 @@ text = "Sign in to save your player stats, inventory, and colour across sessions
 horizontal_alignment = 1
 autowrap_mode = 2
 
-[node name="EmailEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="EmailEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=1670542536]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
 placeholder_text = "Email"
 
-[node name="AccountUsernameEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountUsernameEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=694216922]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -226,7 +225,7 @@ theme_override_font_sizes/font_size = 14
 placeholder_text = "Account username (3-20 chars)"
 max_length = 20
 
-[node name="PasswordEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="PasswordEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=1983952257]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
@@ -234,14 +233,14 @@ placeholder_text = "Password (3-20 chars)"
 max_length = 20
 secret = true
 
-[node name="VerifyCodeEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="VerifyCodeEdit" type="LineEdit" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=1847809853]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
 placeholder_text = "Email verification code"
 
-[node name="AccountErrorLabel" type="Label" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountErrorLabel" type="Label" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=611645365]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 18)
 layout_mode = 2
@@ -250,23 +249,23 @@ theme_override_font_sizes/font_size = 12
 horizontal_alignment = 1
 autowrap_mode = 2
 
-[node name="AccountSubmitButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountSubmitButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=1685572295]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Sign In"
 
-[node name="AccountSwitchButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountSwitchButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=160303767]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Need an account? Sign Up"
 
-[node name="AccountLogoutButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountLogoutButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=111035065]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 text = "Sign Out"
 
-[node name="AccountCloseButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox"]
+[node name="AccountCloseButton" type="Button" parent="AccountModal/Center/Panel/Margin/VBox" unique_id=843230556]
 unique_name_in_owner = true
 layout_mode = 2
 text = "Close"

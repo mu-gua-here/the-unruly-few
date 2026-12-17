@@ -107,7 +107,9 @@ func _set_paused(_on: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION):
+	var key := event as InputEventKey
+	var is_e := key.keycode == KEY_E and not key.alt_pressed and not key.ctrl_pressed and not key.meta_pressed
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION) or is_e:
 		close()
 		get_viewport().set_input_as_handled()
 

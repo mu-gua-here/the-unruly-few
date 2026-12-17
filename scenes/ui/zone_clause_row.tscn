@@ -1,13 +1,13 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://qt354fp17lp6"]
 
-[ext_resource type="Script" path="res://scripts/zone_clause_row.gd" id="1_row"]
-[ext_resource type="Texture2D" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
+[ext_resource type="Script" uid="uid://d4htqfkrr0vxo" path="res://scripts/zone_clause_row.gd" id="1_row"]
+[ext_resource type="Texture2D" uid="uid://8f5gkueg30fr" path="res://sprites/zone_cancel_icon.svg" id="2_cancel_icon"]
 
-[node name="ZoneClauseRow" type="HBoxContainer"]
+[node name="ZoneClauseRow" type="HBoxContainer" unique_id=815445681]
 theme_override_constants/separation = 8
 script = ExtResource("1_row")
 
-[node name="NotToggle" type="Button" parent="."]
+[node name="NotToggle" type="Button" parent="." unique_id=69177922]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
@@ -16,19 +16,19 @@ theme_override_font_sizes/font_size = 18
 toggle_mode = true
 text = "YES"
 
-[node name="FieldOption" type="OptionButton" parent="."]
+[node name="FieldOption" type="OptionButton" parent="." unique_id=747272634]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(180, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="OpOption" type="OptionButton" parent="."]
+[node name="OpOption" type="OptionButton" parent="." unique_id=1061345516]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(140, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="ValueSpin" type="SpinBox" parent="."]
+[node name="ValueSpin" type="SpinBox" parent="." unique_id=990809280]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(110, 0)
@@ -36,13 +36,13 @@ layout_mode = 2
 max_value = 1.0
 step = 0.05
 
-[node name="ValueChoice" type="OptionButton" parent="."]
+[node name="ValueChoice" type="OptionButton" parent="." unique_id=10654967]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(130, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 
-[node name="RemoveButton" type="Button" parent="."]
+[node name="RemoveButton" type="Button" parent="." unique_id=1019644894]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(36, 0)
 layout_mode = 2

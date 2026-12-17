@@ -146,6 +146,7 @@ shape = SubResource("CylinderShape3D_pick")
 [node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1404694514]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 radius = 1.2
+avoidance_enabled = false
 avoidance_layers = 2
 
 [node name="ProgressAnchor" type="Marker3D" parent="." unique_id=1425041951]

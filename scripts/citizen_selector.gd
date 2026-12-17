@@ -11,6 +11,7 @@ class_name CitizenSelector
 @export var click_assist_pixels: float = 40.0 # if the raycast misses, select the nearest citizen/player within this many screen pixels of the click instead -- citizens are small, constantly-moving targets
 
 var selected_citizen: Node3D = null
+var tracked_citizen: Node3D = null
 var builder: Node = null
 
 ## UI + ring are real nodes in main.tscn (CitizenSelector/UI/Panel/..., CitizenSelector/Ring):
@@ -150,10 +151,25 @@ func _execute_click_order(screen_pos: Vector2, world_pos: Vector3) -> bool:
 		var stump: Node3D = builder.pick_stump_node_at(screen_pos)
 		if stump != null and selected_citizen.has_method("start_clearing_stump"):
 			return selected_citizen.start_clearing_stump(stump)
+		# A construction site under the click: the citizen goes and builds it (homes included; no unlock needed)
+		var site_id: String = builder.pick_site_in_screen(screen_pos, selected_citizen.global_position, INF)
+		if site_id != Builder.NO_ID:
+			return PolicyEngine.execute(Action.new_assign_build_task(), selected_citizen, site_id)
+		# Alt + click on a home takes it apart with strikes (a plain click on one just walks there)
+		if Input.is_key_pressed(KEY_ALT):
+			var home_id: String = builder.get_structure_at_point(world_pos, 0.0)
+			var home_index: int = builder.get_structure_index(home_id)
+			if home_index >= 0 and home_index < builder.structures.size() and builder.can_demolish(home_id) \
+					and not builder.structures[home_index].gatherable and builder.structures[home_index].type == Structure.Type.HOUSE:
+				return PolicyEngine.execute(Action.new_demolish_homes(), selected_citizen, home_id)
 		var id: String = builder.pick_object_at(screen_pos)
 		if id != Builder.NO_ID:
 			var index: int = builder.get_structure_index(id)
 			if index >= 0 and index < builder.structures.size() and builder.structures[index].gatherable:
+				# Alt + click on a bush chops it down instead of picking its fruit
+				var clicked_node = builder.placed_structures[id].get("node")
+				if Input.is_key_pressed(KEY_ALT) and clicked_node is Gatherable and clicked_node.is_pick_only():
+					return PolicyEngine.execute(Action.new_clear_bushes(), selected_citizen, id)
 				return PolicyEngine.execute(Action.new_assign_gather(), selected_citizen, id)
 	return _execute_go_to(world_pos)
 
@@ -223,6 +239,8 @@ func _deselect() -> void:
 
 ## A citizen died and became a body: let go of it if it was selected, tracked or hovered
 func on_citizen_gone(citizen: Node3D) -> void:
+	if tracked_citizen == citizen:
+		_set_tracked_citizen(null)
 	if selected_citizen == citizen:
 		_deselect()
 	if _hovered == citizen:
@@ -230,9 +248,14 @@ func on_citizen_gone(citizen: Node3D) -> void:
 	if _plate_hover == citizen:
 		_plate_hover = null
 
-## From the Data Hub: selects the citizen and tracks them (outlined through walls), as if "Track position" was pressed
+## From the Data Hub: selects the citizen and tracks them (outlined through walls), or toggles tracking off if already tracked
 func track_citizen(citizen: Node3D) -> void:
 	if citizen == null or not is_instance_valid(citizen):
+		return
+	if tracked_citizen == citizen:
+		_set_tracked_citizen(null)
+		track_button.set_pressed_no_signal(false)
+		track_button.text = "Track position"
 		return
 	_select(citizen) # (clears any earlier tracking)
 	track_button.set_pressed_no_signal(true)
@@ -251,6 +274,7 @@ func _set_tracked_citizen(citizen: Node3D) -> void:
 		if is_instance_valid(mesh):
 			mesh.material_overlay = null
 	_tracked_meshes.clear()
+	tracked_citizen = citizen
 	if citizen == null:
 		return
 	var overlay: Material = tracking_material if tracking_material != null else outline_material

@@ -32,7 +32,7 @@ const MAX_ANGULAR_SPEED := 12.0 # rad/s
 const CARRY_HEIGHT := 1.0 # the first carried item is held at arm level: this far above its carrier's origin (player.gd, citizen.gd, world_sync.gd)
 const CARRY_FORWARD := 0.65 # ...and this far in front of the carrier
 const CARRY_SPACING := 0.22 # each further carried item sits this much higher, forming a small stack in front of them
-const MAX_CARRY := 10 # most small items one player can carry at a time
+const MAX_CARRY := 9 # most small items one player can carry at a time (10th inventory slot is the torch)
 const MAX_CARRY_LOGS := 1 # a log is heavy: only one at a time (it slows its carrier), but fruit can be carried alongside it
 const LOG_CARRY_SPEED_MULT := 0.5 # a carrier holding a log walks at this share of its normal speed (see Carrier._carry_speed_mult)
 const GRAB_ANIM_TIME := 0.25 # seconds a grabbed item takes to hop from where it lay into the carrier's hands
@@ -52,14 +52,8 @@ func is_log() -> bool:
 	return owning_builder != null and owning_builder.is_stacked_type(String(get_meta("resource_type", "")))
 
 ## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. Everything shares MAX_CARRY slots
-## (one item per slot, any mix of types); a log also needs a free log slot, since it is heavy.
-static func has_room_for(carried: Array, prop: ResourceProp) -> bool:
-	var logs := 0
-	for held_prop in carried:
-		if is_instance_valid(held_prop) and (held_prop as ResourceProp).is_log():
-			logs += 1
-	if prop.is_log() and logs >= MAX_CARRY_LOGS:
-		return false
+## (one item per slot, any mix of types).
+static func has_room_for(carried: Array, _prop: ResourceProp) -> bool:
 	return carried.size() < MAX_CARRY
 
 ## How much slower a carrier walks for what is in its arms: 1.0 empty-handed or with fruit, LOG_CARRY_SPEED_MULT with a log

@@ -1,0 +1,86 @@
+[gd_scene format=3 uid="uid://ccpxy6yghlkqk"]
+
+[ext_resource type="Script" uid="uid://bq2x3xacfu8dm" path="res://scripts/torch.gd" id="1_torch"]
+[ext_resource type="Script" uid="uid://dg0h8mb0h8gq6" path="res://scripts/fire_damage.gd" id="2_firedamage"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_stick"]
+albedo_color = Color(0.36, 0.22, 0.1, 1)
+
+[sub_resource type="CylinderMesh" id="Mesh_stick"]
+material = SubResource("Mat_stick")
+top_radius = 0.05
+bottom_radius = 0.07
+height = 0.8
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="Mat_head"]
+albedo_color = Color(0.12, 0.08, 0.05, 1)
+
+[sub_resource type="SphereMesh" id="Mesh_head"]
+material = SubResource("Mat_head")
+radius = 0.09
+height = 0.18
+radial_segments = 8
+rings = 4
+
+[sub_resource type="Gradient" id="Gradient_flame"]
+offsets = PackedFloat32Array(0, 0.4, 1)
+colors = PackedColorArray(1, 0.9, 0.4, 1, 1, 0.45, 0.1, 0.8, 0.6, 0.1, 0, 0)
+
+[sub_resource type="GradientTexture1D" id="GradTex_flame"]
+gradient = SubResource("Gradient_flame")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_flame"]
+emission_shape = 1
+emission_sphere_radius = 0.05
+direction = Vector3(0, 1, 0)
+spread = 12.0
+initial_velocity_min = 0.3
+initial_velocity_max = 0.6
+gravity = Vector3(0, 0, 0)
+scale_min = 0.6
+color_ramp = SubResource("GradTex_flame")
+
+[sub_resource type="StandardMaterial3D" id="Mat_flame"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_color = Color(1, 0.3137255, 0, 1)
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Quad_flame"]
+material = SubResource("Mat_flame")
+size = Vector2(0.25, 0.25)
+
+[node name="Torch" type="Node3D" unique_id=700001001 node_paths=PackedStringArray("flame", "light")]
+script = ExtResource("1_torch")
+flame = NodePath("Flame")
+light = NodePath("Light")
+
+[node name="Stick" type="MeshInstance3D" parent="." unique_id=700001002]
+mesh = SubResource("Mesh_stick")
+
+[node name="Head" type="MeshInstance3D" parent="." unique_id=700001003]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.42, 0)
+mesh = SubResource("Mesh_head")
+
+[node name="Flame" type="GPUParticles3D" parent="." unique_id=700001004]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+amount = 24
+lifetime = 0.5
+process_material = SubResource("PPM_flame")
+draw_pass_1 = SubResource("Quad_flame")
+
+[node name="Light" type="OmniLight3D" parent="." unique_id=700001005]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+light_color = Color(1, 0.62, 0.28, 1)
+light_energy = 3.0
+omni_range = 12.0
+
+[node name="FireDamage" type="Node" parent="." unique_id=700001030]
+script = ExtResource("2_firedamage")
+entity_dps = 4.0
+ignite_seconds = 1.5
+ignite_from_clients = true

@@ -2,6 +2,58 @@
 
 [ext_resource type="Script" uid="uid://bsrrqb1wxh16c" path="res://scripts/stockpile_sign.gd" id="1_sign"]
 [ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="2_font"]
+[ext_resource type="Texture2D" uid="uid://cq3ph17sfdegf" path="res://sprites/log-icon.png" id="3_logicon"]
+
+[sub_resource type="StandardMaterial3D" id="D_stone_mat"]
+albedo_color = Color(0.52, 0.5, 0.47, 1)
+
+[sub_resource type="BoxMesh" id="D_stone"]
+material = SubResource("D_stone_mat")
+size = Vector3(0.55, 0.18, 0.55)
+
+[sub_resource type="StandardMaterial3D" id="D_cap_mat"]
+albedo_color = Color(0.62, 0.45, 0.2, 1)
+
+[sub_resource type="SphereMesh" id="D_cap"]
+material = SubResource("D_cap_mat")
+radius = 0.14
+height = 0.28
+radial_segments = 12
+rings = 6
+
+[sub_resource type="StandardMaterial3D" id="D_seam_mat"]
+albedo_color = Color(0.36, 0.22, 0.11, 1)
+
+[sub_resource type="BoxMesh" id="D_seam"]
+material = SubResource("D_seam_mat")
+size = Vector3(2.4, 0.03, 0.145)
+
+[sub_resource type="StandardMaterial3D" id="D_iron_mat"]
+albedo_color = Color(0.2, 0.2, 0.22, 1)
+
+[sub_resource type="SphereMesh" id="D_nail"]
+material = SubResource("D_iron_mat")
+radius = 0.04
+height = 0.08
+radial_segments = 8
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="D_plate_mat"]
+albedo_color = Color(0.2, 0.12, 0.07, 1)
+
+[sub_resource type="BoxMesh" id="D_plate"]
+material = SubResource("D_plate_mat")
+size = Vector3(1.5, 0.6, 0.01)
+
+[sub_resource type="StandardMaterial3D" id="D_log_mat"]
+albedo_color = Color(0.45, 0.28, 0.14, 1)
+
+[sub_resource type="CylinderMesh" id="D_log"]
+material = SubResource("D_log_mat")
+top_radius = 0.13
+bottom_radius = 0.13
+height = 0.7
+radial_segments = 8
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wv2r8"]
 albedo_color = Color(0.28, 0.17, 0.09, 1)
@@ -36,10 +88,65 @@ size = Vector3(2.7, 0.14, 0.24)
 [sub_resource type="ConcavePolygonShape3D" id="ConcavePolygonShape3D_ancpl"]
 data = PackedVector3Array(-1.35, 0.07, 0.12, 1.35, 0.07, 0.12, -1.35, -0.07, 0.12, 1.35, 0.07, 0.12, 1.35, -0.07, 0.12, -1.35, -0.07, 0.12, 1.35, 0.07, -0.12, -1.35, 0.07, -0.12, 1.35, -0.07, -0.12, -1.35, 0.07, -0.12, -1.35, -0.07, -0.12, 1.35, -0.07, -0.12, 1.35, 0.07, 0.12, 1.35, 0.07, -0.12, 1.35, -0.07, 0.12, 1.35, 0.07, -0.12, 1.35, -0.07, -0.12, 1.35, -0.07, 0.12, -1.35, 0.07, -0.12, -1.35, 0.07, 0.12, -1.35, -0.07, -0.12, -1.35, 0.07, 0.12, -1.35, -0.07, 0.12, -1.35, -0.07, -0.12, 1.35, 0.07, 0.12, -1.35, 0.07, 0.12, 1.35, 0.07, -0.12, -1.35, 0.07, 0.12, -1.35, 0.07, -0.12, 1.35, 0.07, -0.12, -1.35, -0.07, 0.12, 1.35, -0.07, 0.12, -1.35, -0.07, -0.12, 1.35, -0.07, 0.12, 1.35, -0.07, -0.12, -1.35, -0.07, -0.12)
 
-[node name="StockpileSign" type="Node3D" unique_id=544132110 node_paths=PackedStringArray("front_count", "back_count")]
+[node name="StockpileSign" type="Node3D" unique_id=544132110 node_paths=PackedStringArray("front_count")]
 script = ExtResource("1_sign")
 front_count = NodePath("FrontCount")
-back_count = NodePath("BackCount")
+
+[node name="StoneLeft" type="MeshInstance3D" parent="." unique_id=618737234]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 0.09, 0)
+mesh = SubResource("D_stone")
+
+[node name="StoneRight" type="MeshInstance3D" parent="." unique_id=1723868376]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 0.09, 0)
+mesh = SubResource("D_stone")
+
+[node name="CapLeft" type="MeshInstance3D" parent="." unique_id=1640649728]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 2.95, 0)
+mesh = SubResource("D_cap")
+
+[node name="CapRight" type="MeshInstance3D" parent="." unique_id=1781986144]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 2.95, 0)
+mesh = SubResource("D_cap")
+
+[node name="SeamUpper" type="MeshInstance3D" parent="." unique_id=2000683966]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.21, 0)
+mesh = SubResource("D_seam")
+
+[node name="SeamLower" type="MeshInstance3D" parent="." unique_id=1752944746]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.79, 0)
+mesh = SubResource("D_seam")
+
+[node name="NailTopLeft" type="MeshInstance3D" parent="." unique_id=1228665870]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.1, 2.57, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="NailTopRight" type="MeshInstance3D" parent="." unique_id=350717882]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.1, 2.57, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="NailBottomLeft" type="MeshInstance3D" parent="." unique_id=2084827293]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.1, 1.43, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="NailBottomRight" type="MeshInstance3D" parent="." unique_id=230201303]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.1, 1.43, 0.07)
+mesh = SubResource("D_nail")
+
+[node name="CountPlate" type="MeshInstance3D" parent="." unique_id=60581162]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0.0725)
+mesh = SubResource("D_plate")
+
+[node name="LogPileBottomA" type="MeshInstance3D" parent="." unique_id=219867994]
+transform = Transform3D(-3.6199901e-06, -1, 0, 1, -3.6199901e-06, 0, 0, 0, 1, 1.75, 0.13, 0.35)
+mesh = SubResource("D_log")
+
+[node name="LogPileBottomB" type="MeshInstance3D" parent="." unique_id=1156468900]
+transform = Transform3D(-3.5939574e-06, -0.99280864, 0.119712204, 1, -3.6199901e-06, 0, 4.33357e-07, 0.119712204, 0.99280864, 1.75, 0.13, 0.62)
+mesh = SubResource("D_log")
+
+[node name="LogPileTop" type="MeshInstance3D" parent="." unique_id=1208800389]
+transform = Transform3D(-3.6019053e-06, -0.9950042, -0.09983342, 1, -3.6199901e-06, 0, -3.61396e-07, -0.09983342, 0.9950042, 1.72, 0.36, 0.485)
+mesh = SubResource("D_log")
 
 [node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1897599863]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
@@ -47,7 +154,6 @@ radius = 1.5
 affect_navigation_mesh = true
 carve_navigation_mesh = true
 avoidance_layers = 2
-use_3d_avoidance = false
 
 [node name="PostLeft" type="MeshInstance3D" parent="." unique_id=1356196271]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.05, 1.45, 0)
@@ -96,29 +202,16 @@ font_size = 72
 outline_size = 14
 
 [node name="FrontCount" type="Label3D" parent="." unique_id=565081314]
-transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 1.7, 0.08)
+transform = Transform3D(0.7, 0, 0, 0, 0.7, 0, 0, 0, 0.7, 0.16204968, 1.7, 0.08)
 pixel_size = 0.007
 modulate = Color(1, 0.85, 0.4, 1)
 outline_modulate = Color(0.18, 0.1, 0.05, 1)
-text = "Wood: 0"
+text = "0"
 font = ExtResource("2_font")
 font_size = 64
+horizontal_alignment = 0
 
-[node name="BackTitle" type="Label3D" parent="." unique_id=1082577721]
-transform = Transform3D(-0.5, 0, 7.54979e-08, 0, 0.5, 0, -7.54979e-08, 0, -0.5, 0, 2.28, -0.08)
-pixel_size = 0.009
-modulate = Color(0.97, 0.9, 0.7, 1)
-outline_modulate = Color(0.18, 0.1, 0.05, 1)
-text = "WOOD"
-font = ExtResource("2_font")
-font_size = 72
-outline_size = 14
-
-[node name="BackCount" type="Label3D" parent="." unique_id=153885117]
-transform = Transform3D(-0.5, 0, 7.54979e-08, 0, 0.5, 0, -7.54979e-08, 0, -0.5, 0, 1.7, -0.08)
-pixel_size = 0.007
-modulate = Color(1, 0.85, 0.4, 1)
-outline_modulate = Color(0.18, 0.1, 0.05, 1)
-text = "Wood: 0"
-font = ExtResource("2_font")
-font_size = 64
+[node name="FrontIcon" type="Sprite3D" parent="." unique_id=901975542]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.15795031, 1.7, 0.082)
+pixel_size = 0.0034
+texture = ExtResource("3_logicon")

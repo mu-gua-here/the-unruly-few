@@ -1,0 +1,91 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_charred_wood"]
+albedo_color = Color(0.085, 0.07, 0.06, 1)
+roughness = 0.98
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ash_mound"]
+albedo_color = Color(0.16, 0.15, 0.145, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ash_base"]
+material = SubResource("StandardMaterial3D_ash_mound")
+top_radius = 1.65
+bottom_radius = 2.05
+height = 0.22
+radial_segments = 12
+rings = 1
+
+[sub_resource type="BoxMesh" id="BoxMesh_post_tall"]
+material = SubResource("StandardMaterial3D_charred_wood")
+size = Vector3(0.28, 1.9, 0.28)
+
+[sub_resource type="BoxMesh" id="BoxMesh_post_short"]
+material = SubResource("StandardMaterial3D_charred_wood")
+size = Vector3(0.26, 1.25, 0.26)
+
+[sub_resource type="BoxMesh" id="BoxMesh_beam_long"]
+material = SubResource("StandardMaterial3D_charred_wood")
+size = Vector3(3.4, 0.22, 0.24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_plank"]
+material = SubResource("StandardMaterial3D_charred_wood")
+size = Vector3(1.8, 0.12, 0.38)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ruin"]
+size = Vector3(3.2, 1.4, 3.2)
+
+[node name="BurntHut" type="Node3D"]
+
+[node name="AshBase" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.11, 0)
+mesh = SubResource("CylinderMesh_ash_base")
+
+[node name="PostNW" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.99, 0.12, 0, -0.12, 0.99, 0, 0, 0, 1, -1.45, 0.9, -1.45)
+mesh = SubResource("BoxMesh_post_tall")
+
+[node name="PostNE" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.98, -0.15, 0.08, 0.15, 0.99, -0.04, -0.07, 0.05, 0.99, 1.45, 0.6, -1.45)
+mesh = SubResource("BoxMesh_post_short")
+
+[node name="PostSW" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.98, 0.18, 0, -0.18, 0.98, -1.45, 0.62, 1.45)
+mesh = SubResource("BoxMesh_post_short")
+
+[node name="PostSE" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.99, -0.08, -0.1, 0.08, 0.99, 0.05, 0.1, -0.06, 0.99, 1.45, 0.95, 1.45)
+mesh = SubResource("BoxMesh_post_tall")
+
+[node name="CollapsedBeam1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.92, 0.36, 0.14, -0.38, 0.92, 0.08, -0.1, -0.12, 0.99, -0.1, 0.85, -0.5)
+mesh = SubResource("BoxMesh_beam_long")
+
+[node name="CollapsedBeam2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.25, -0.32, 0.91, 0.3, 0.92, 0.24, -0.92, 0.21, 0.32, 0.35, 0.72, 0.3)
+mesh = SubResource("BoxMesh_beam_long")
+
+[node name="CollapsedPlank1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.96, 0.18, -0.22, -0.15, 0.98, 0.14, 0.24, -0.1, 0.96, -0.7, 0.3, 0.9)
+mesh = SubResource("BoxMesh_plank")
+
+[node name="CollapsedPlank2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.75, -0.2, 0.63, 0.24, 0.97, 0.02, -0.61, 0.14, 0.78, 0.85, 0.28, -0.8)
+mesh = SubResource("BoxMesh_plank")
+
+[node name="Body" type="StaticBody3D" parent="."]
+collision_layer = 2
+collision_mask = 7
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 0)
+shape = SubResource("BoxShape3D_ruin")
+
+[node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+radius = 1.85
+affect_navigation_mesh = true
+carve_navigation_mesh = true
+avoidance_enabled = false
+avoidance_layers = 2
+use_3d_avoidance = true

@@ -11,11 +11,16 @@ Major things that have yet to be added to the game
 
 ### HIGH PRIORITY
 
-1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
+1. Add up hay mesh + icon
 
 ### MID PRIORITY
 
-1.
+1. More structures (straw shelter, gov buildings, storage facilities, research centres etc.)
+	1a. Design hay shelter mesh
+	1b. Design proper stockpile area meshes
+		1bi. Log stockpile
+		1bii. Food buckets
+		1biii. Hay stockpile
 
 ### LOW PRIORITY
 
@@ -79,7 +84,7 @@ Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### MID PRIORITY
 
-1. Tune the assembly: EMERGENCY only costs lost work for now (consider a happiness/approval cost), plus `NoticeBoard.hearing_radius` and the 90 s assembly length
+1.
 
 ### LOW PRIORITY
 

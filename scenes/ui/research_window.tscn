@@ -1,18 +1,18 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://c7r3bitpg28y"]
 
-[ext_resource type="Script" path="res://scripts/research_window.gd" id="1_window"]
+[ext_resource type="Script" uid="uid://dpsamg18lrivx" path="res://scripts/research_window.gd" id="1_window"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 
-[node name="ResearchWindow" type="Node"]
+[node name="ResearchWindow" type="Node" unique_id=1647241761]
 process_mode = 3
 script = ExtResource("1_window")
 
-[node name="Layer" type="CanvasLayer" parent="."]
+[node name="Layer" type="CanvasLayer" parent="." unique_id=224080664]
 unique_name_in_owner = true
 process_mode = 3
 layer = 9
 
-[node name="Dim" type="ColorRect" parent="Layer"]
+[node name="Dim" type="ColorRect" parent="Layer" unique_id=888622112]
 unique_name_in_owner = true
 anchors_preset = 15
 anchor_right = 1.0
@@ -21,7 +21,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 0.55)
 
-[node name="Center" type="CenterContainer" parent="Layer"]
+[node name="Center" type="CenterContainer" parent="Layer" unique_id=920383478]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -29,48 +29,48 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Panel" type="PanelContainer" parent="Layer/Center"]
+[node name="Panel" type="PanelContainer" parent="Layer/Center" unique_id=128730338]
 layout_mode = 2
 theme = ExtResource("2_theme")
 
-[node name="Margin" type="MarginContainer" parent="Layer/Center/Panel"]
+[node name="Margin" type="MarginContainer" parent="Layer/Center/Panel" unique_id=22973022]
 layout_mode = 2
 theme_override_constants/margin_left = 20
 theme_override_constants/margin_top = 18
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 18
 
-[node name="Root" type="VBoxContainer" parent="Layer/Center/Panel/Margin"]
+[node name="Root" type="VBoxContainer" parent="Layer/Center/Panel/Margin" unique_id=439511322]
 custom_minimum_size = Vector2(1080, 580)
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="Header" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root"]
+[node name="Header" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root" unique_id=2105253007]
 layout_mode = 2
 
-[node name="Title" type="Label" parent="Layer/Center/Panel/Margin/Root/Header"]
+[node name="Title" type="Label" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1996633285]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 34
 text = "Tribal Wisdom"
 
-[node name="Spacer" type="Control" parent="Layer/Center/Panel/Margin/Root/Header"]
+[node name="Spacer" type="Control" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1972539796]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="CloseButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Header"]
+[node name="CloseButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Header" unique_id=1454967990]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Close"
 
-[node name="Subtitle" type="Label" parent="Layer/Center/Panel/Margin/Root"]
+[node name="Subtitle" type="Label" parent="Layer/Center/Panel/Margin/Root" unique_id=752132253]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "What the tribe is working out. Citizens with free time, full bellies and good rest come up with ideas; gathering builds know-how, and know-how that goes unused fades."
 autowrap_mode = 3
 
-[node name="OnlineNote" type="Label" parent="Layer/Center/Panel/Margin/Root"]
+[node name="OnlineNote" type="Label" parent="Layer/Center/Panel/Margin/Root" unique_id=269843140]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
@@ -78,45 +78,45 @@ theme_override_font_sizes/font_size = 22
 text = "The tribe's wisdom is kept by the host's world. It can't be viewed from here online yet."
 autowrap_mode = 3
 
-[node name="Body" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root"]
+[node name="Body" type="HBoxContainer" parent="Layer/Center/Panel/Margin/Root" unique_id=1694715374]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 14
 
-[node name="Left" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body"]
+[node name="Left" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body" unique_id=1652044329]
 custom_minimum_size = Vector2(300, 0)
 layout_mode = 2
 
-[node name="DiscoveryList" type="ItemList" parent="Layer/Center/Panel/Margin/Root/Body/Left"]
+[node name="DiscoveryList" type="ItemList" parent="Layer/Center/Panel/Margin/Root/Body/Left" unique_id=1010367674]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_font_sizes/font_size = 20
 
-[node name="RightScroll" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Body"]
+[node name="RightScroll" type="ScrollContainer" parent="Layer/Center/Panel/Margin/Root/Body" unique_id=1432308156]
 layout_mode = 2
 size_flags_horizontal = 3
 horizontal_scroll_mode = 0
 
-[node name="RightBox" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll"]
+[node name="RightBox" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll" unique_id=458663302]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="NameLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="NameLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=1771998372]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "Discovery"
 
-[node name="DescLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="DescLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=427917989]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 autowrap_mode = 3
 
-[node name="InfoLabel" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="InfoLabel" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=171813329]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
@@ -125,29 +125,29 @@ bbcode_enabled = true
 fit_content = true
 scroll_active = false
 
-[node name="ResearchButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="ResearchButton" type="Button" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=822361637]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
 theme_override_font_sizes/font_size = 22
 text = "Research this"
 
-[node name="HSeparator" type="HSeparator" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="HSeparator" type="HSeparator" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=513438001]
 layout_mode = 2
 
-[node name="NowLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="NowLabel" type="Label" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=195451196]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
 text = "RESEARCHING"
 
-[node name="Progress" type="ProgressBar" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="Progress" type="ProgressBar" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=1233890121]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 22)
 layout_mode = 2
 show_percentage = false
 
-[node name="SummaryLabel" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="SummaryLabel" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=1668570464]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2
@@ -156,7 +156,7 @@ bbcode_enabled = true
 fit_content = true
 scroll_active = false
 
-[node name="FactorsLabel" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox"]
+[node name="FactorsLabel" type="RichTextLabel" parent="Layer/Center/Panel/Margin/Root/Body/RightScroll/RightBox" unique_id=6694227]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(420, 0)
 layout_mode = 2

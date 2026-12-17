@@ -1,0 +1,116 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/structure_fire.gd" id="1_fire"]
+
+[sub_resource type="Gradient" id="Gradient_flame"]
+offsets = PackedFloat32Array(0, 0.35, 0.75, 1)
+colors = PackedColorArray(1, 0.95, 0.55, 1, 1, 0.5, 0.1, 0.9, 0.85, 0.18, 0.02, 0.5, 0.4, 0.05, 0, 0)
+
+[sub_resource type="GradientTexture1D" id="GradTex_flame"]
+gradient = SubResource("Gradient_flame")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_flame"]
+emission_shape = 1
+emission_sphere_radius = 0.95
+direction = Vector3(0, 1, 0)
+spread = 18.0
+initial_velocity_min = 1.2
+initial_velocity_max = 2.4
+gravity = Vector3(0, 0, 0)
+scale_min = 0.9
+scale_max = 1.5
+color_ramp = SubResource("GradTex_flame")
+
+[sub_resource type="StandardMaterial3D" id="Mat_flame"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Quad_flame"]
+material = SubResource("Mat_flame")
+size = Vector2(1.0, 1.0)
+
+[sub_resource type="Gradient" id="Gradient_smoke"]
+offsets = PackedFloat32Array(0, 0.3, 1)
+colors = PackedColorArray(0.18, 0.16, 0.15, 0.0, 0.14, 0.13, 0.12, 0.55, 0.08, 0.08, 0.08, 0.0)
+
+[sub_resource type="GradientTexture1D" id="GradTex_smoke"]
+gradient = SubResource("Gradient_smoke")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_smoke"]
+emission_shape = 1
+emission_sphere_radius = 0.9
+direction = Vector3(0, 1, 0)
+spread = 22.0
+initial_velocity_min = 1.4
+initial_velocity_max = 2.6
+gravity = Vector3(0, 0.2, 0)
+scale_min = 1.2
+scale_max = 2.4
+color_ramp = SubResource("GradTex_smoke")
+
+[sub_resource type="StandardMaterial3D" id="Mat_smoke"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Quad_smoke"]
+material = SubResource("Mat_smoke")
+size = Vector2(1.3, 1.3)
+
+[sub_resource type="Gradient" id="Gradient_ember"]
+colors = PackedColorArray(1, 0.85, 0.35, 1, 1, 0.3, 0.05, 0)
+
+[sub_resource type="GradientTexture1D" id="GradTex_ember"]
+gradient = SubResource("Gradient_ember")
+
+[sub_resource type="ParticleProcessMaterial" id="PPM_ember"]
+emission_shape = 1
+emission_sphere_radius = 1.0
+direction = Vector3(0, 1, 0)
+spread = 28.0
+initial_velocity_min = 1.8
+initial_velocity_max = 3.2
+gravity = Vector3(0, 0.5, 0)
+color_ramp = SubResource("GradTex_ember")
+
+[sub_resource type="QuadMesh" id="Quad_ember"]
+material = SubResource("Mat_flame")
+size = Vector2(0.09, 0.09)
+
+[node name="StructureFire" type="Node3D" node_paths=PackedStringArray("light", "flame", "smoke", "embers")]
+script = ExtResource("1_fire")
+light = NodePath("Light")
+flame = NodePath("Flame")
+smoke = NodePath("Smoke")
+embers = NodePath("Embers")
+
+[node name="Flame" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+amount = 56
+lifetime = 0.95
+process_material = SubResource("PPM_flame")
+draw_pass_1 = SubResource("Quad_flame")
+
+[node name="Smoke" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.0, 0)
+amount = 24
+lifetime = 1.8
+process_material = SubResource("PPM_smoke")
+draw_pass_1 = SubResource("Quad_smoke")
+
+[node name="Embers" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0)
+amount = 20
+lifetime = 2.0
+process_material = SubResource("PPM_ember")
+draw_pass_1 = SubResource("Quad_ember")
+
+[node name="Light" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+light_color = Color(1, 0.55, 0.2, 1)
+light_energy = 4.5
+omni_range = 14.0

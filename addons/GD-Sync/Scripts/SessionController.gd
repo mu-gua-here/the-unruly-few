@@ -362,8 +362,13 @@ func get_resource_by_reference(id : String) -> RefCounted:
 	return reference_resource_cache[id]
 
 func set_player_data(key : String, value) -> void:
-	player_data[GDSync.get_client_id()][key] = value
-	player_data_changed(GDSync.get_client_id(), key)
+	# The saved-session login can answer before the connection has given us a client id (-1). Make the entry on demand:
+	# client_id_changed() moves whatever is stored under the old id to the real one once the connection is up.
+	var own_id : int = GDSync.get_client_id()
+	if !player_data.has(own_id):
+		player_data[own_id] = {"ID" : own_id, "Username" : ""}
+	player_data[own_id][key] = value
+	player_data_changed(own_id, key)
 
 func player_data_changed(client_id : int, key : String) -> void:
 	if !player_data.has(client_id): return
@@ -376,7 +381,7 @@ func player_data_changed(client_id : int, key : String) -> void:
 	logger.register_profiler_data("player_data", player_data)
 
 func erase_player_data(key : String) -> void:
-	if player_data[GDSync.get_client_id()].has(key):
+	if player_data.has(GDSync.get_client_id()) and player_data[GDSync.get_client_id()].has(key):
 		player_data[GDSync.get_client_id()].erase(key)
 		player_data_changed(GDSync.get_client_id(), key)
 

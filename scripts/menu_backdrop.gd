@@ -46,7 +46,7 @@ const EXCLUDED_NODES: PackedStringArray = [
 @export var bob_amount := 0.8 ## gentle vertical drift
 @export var bob_speed := 0.2
 
-@onready var _camera := %MenuCamera as Camera3D
+@onready var _camera: Camera3D = %MenuCamera
 
 var _angle := 0.0
 var _time := 0.0

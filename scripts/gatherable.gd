@@ -39,7 +39,8 @@ func can_interact() -> bool:
 
 # --- Hooks for subclasses --------------------------------------------------------------------------------------------
 
-## Nothing left to gather right now (a bare bush). Depleted objects are skipped by citizens and show no hint.
+## Nothing left to gather right now (a bare bush, or a regrows_in_place() gatherable waiting to regrow). Depleted objects are
+## skipped by citizens and show no hint.
 func is_depleted() -> bool:
 	return false
 
@@ -69,4 +70,12 @@ func take_hanging_drops(_prev: float, _new: float) -> Array[Vector3]:
 ## Called by the Builder about once a second (server / offline) with the in-game days that passed since last time,
 ## on every gatherable that is still standing. Override to grow something back.
 func regrow(_days: float) -> void:
+	pass
+
+## If true, finishing a gather switches this node to a depleted state in place via harvest() instead of removing it.
+func regrows_in_place() -> bool:
+	return false
+
+## Called when a regrows_in_place() gatherable finishes being harvested.
+func harvest() -> void:
 	pass

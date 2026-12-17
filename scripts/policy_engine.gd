@@ -244,7 +244,7 @@ func execute(action: Action, subject, resolved_target = null) -> bool:
 		return false
 	# A hand-given order overrides what the citizen was doing on its own account (foraging, burying, clearing a stump)
 	if resolved_target != null and _is_citizen(subject) and subject.has_method("cancel_innate_tasks") and action != null \
-			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION]):
+			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION, Action.Kind.CLEAR_BUSHES, Action.Kind.DEMOLISH_HOMES]):
 		subject.cancel_innate_tasks()
 	var ok := _dispatch(action, subject, resolved_target)
 	# A task the player handed a citizen by hand: ordinary policies leave that citizen alone until it is done.
@@ -254,7 +254,7 @@ func execute(action: Action, subject, resolved_target = null) -> bool:
 	if persistent_forage:
 		subject.manual_task = false
 	elif ok and resolved_target != null and _is_citizen(subject) and action != null \
-			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION]):
+			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION, Action.Kind.CLEAR_BUSHES, Action.Kind.DEMOLISH_HOMES]):
 		subject.manual_task = true
 	return ok
 
@@ -294,6 +294,22 @@ func _dispatch(action: Action, subject, resolved_target = null) -> bool:
 
 		Action.Kind.CLEAR_STUMPS:
 			return _is_citizen(subject) and subject.has_method("start_clearing_nearest_stump") and subject.start_clearing_nearest_stump()
+
+		# Strike-based destruction. A clicked target (resolved_target = its id) is a one-off order; with none it is the standing
+		# "nearest one" task. No unlock needed: these are always available.
+		Action.Kind.CLEAR_BUSHES:
+			if not _is_citizen(subject) or not subject.has_method("start_clearing_nearest_bush"):
+				return false
+			if resolved_target is String and resolved_target != b.NO_ID:
+				return subject.start_destroying(resolved_target, subject.DESTROY_BUSH, false)
+			return subject.start_clearing_nearest_bush()
+
+		Action.Kind.DEMOLISH_HOMES:
+			if not _is_citizen(subject) or not subject.has_method("start_demolishing_nearest_home"):
+				return false
+			if resolved_target is String and resolved_target != b.NO_ID:
+				return subject.start_destroying(resolved_target, subject.DESTROY_HOME, false)
+			return subject.start_demolishing_nearest_home()
 
 		Action.Kind.ALLOW, Action.Kind.FORBID:
 			return false # permissions are read by is_permitted(); they are never "run"
@@ -430,6 +446,7 @@ signal policies_changed
 ## Which tiers of fields the player may use in new conditions (see PolicyCatalog). Research / administration buildings
 ## call unlock_tier() as the society advances; rules that already use a locked field keep running.
 var unlocked_tiers: Array[String] = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+var job_leaders: Dictionary = {} # job_id: String -> citizen_id: String
 
 func _ready() -> void:
 	_install_default_traditions()
@@ -534,13 +551,26 @@ func awareness() -> Dictionary:
 				informed += 1
 	return {"informed": informed, "total": total}
 
-## A citizen standing at the notice board visibly reads it before learning the latest rules
+## Is there a gathering zone painted? Word of new rules spreads inside it; with none, the area around the notice board stands in.
+func _has_gathering_zone() -> bool:
+	var b = _builder()
+	return b != null and b.zones.has_any(ZoneMap.Type.GATHERING)
+
+## Is this spot where citizens hear the rules? The gathering zone, or (only while no gathering zone exists, so rules can still
+## reach people) within hearing range of the notice board.
+func _is_hearing_spot(pos: Vector3, board: NoticeBoard) -> bool:
+	if _has_gathering_zone():
+		var b = _builder()
+		return b.zone_at(pos) == ZoneMap.Type.GATHERING
+	return board != null and board.is_within_hearing(pos)
+
+## A citizen standing in the gathering zone learns the latest rules (they visibly turn to read the board first, if there is one)
 func _hear_the_notices(citizen) -> void:
 	if citizen.data == null or citizen.data.known_policy_version >= board_version:
 		return
 	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
-	if board != null and board.is_within_hearing(citizen.global_position):
-		if citizen.has_method("start_reading_board"):
+	if _is_hearing_spot(citizen.global_position, board):
+		if board != null and citizen.has_method("start_reading_board"):
 			citizen.start_reading_board(board.global_position)
 		else:
 			_learn(citizen)
@@ -568,12 +598,13 @@ func _answer_assembly(citizen) -> bool:
 	if citizen.data.known_policy_version >= board_version:
 		return false
 	var board := get_tree().get_first_node_in_group("policy_board") as NoticeBoard
-	if board == null:
+	var use_zone := _has_gathering_zone()
+	if board == null and not use_zone:
 		return false
 	var id: int = citizen.get_instance_id()
 	var now := Time.get_ticks_msec() / 1000.0
 	if _summoned.has(id):
-		if citizen.is_going_to_position:
+		if citizen.is_going_to_position or citizen.is_going_to_zone:
 			return true
 		if now - float(_summoned[id]) < SUMMON_RETRY:
 			return false
@@ -589,7 +620,8 @@ func _answer_assembly(citizen) -> bool:
 		citizen.manual_task = false
 		citizen.cancel_innate_tasks()
 		citizen._drop_tasks_for_food()
-	var on_their_way: bool = citizen.start_go_to_position(board.reading_spot())
+	# Called to the gathering zone (where the rules are heard); only with no zone painted do they go to the board itself
+	var on_their_way: bool = citizen.start_go_to_zone(ZoneMap.Type.GATHERING) if use_zone else citizen.start_go_to_position(board.reading_spot())
 	last_failure = saved_failure
 	return on_their_way
 
@@ -608,6 +640,67 @@ func unlock_tier(tier: String) -> void:
 
 func is_field_unlocked(field: String) -> bool:
 	return PolicyCatalog.field_tier(field) in unlocked_tiers
+
+func is_jobs_unlocked() -> bool:
+	return PolicyCatalog.TIER_JOBS in unlocked_tiers
+
+func leader_of(job_id: String) -> String:
+	return String(job_leaders.get(job_id, ""))
+
+## Work-speed multiplier a job leader gets: gathering speed (Citizen._tick_work_updates) and construction labor (Builder._builder_labor_in_range).
+const LEADER_WORK_MULTIPLIER := 1.25
+
+func is_job_leader(citizen) -> bool:
+	return citizen != null and citizen.get("data") != null and citizen.data.job != "" and leader_of(citizen.data.job) == citizen.data.id
+
+func assign_job_role(citizen, job_id: String) -> bool:
+	if not is_jobs_unlocked() or not _is_citizen(citizen) or citizen.data == null:
+		return false
+	if job_id == "":
+		clear_citizen_job(citizen)
+		return true
+	var task := PolicyCatalog.job_task_for(job_id)
+	if task == Structure.JobTask.NONE:
+		return false
+	var old_job: String = citizen.data.job
+	if old_job != "" and old_job != job_id and leader_of(old_job) == citizen.data.id:
+		job_leaders.erase(old_job)
+	var b = _builder()
+	if b != null:
+		b.release_job(citizen.data.id)
+	citizen.set_job(job_id, task, "")
+	policies_changed.emit()
+	return true
+
+func clear_citizen_job(citizen) -> void:
+	if citizen == null or citizen.get("data") == null:
+		return
+	var old_job: String = citizen.data.job
+	if old_job != "" and leader_of(old_job) == citizen.data.id:
+		job_leaders.erase(old_job)
+	var b = _builder()
+	if b != null:
+		b.release_job(citizen.data.id)
+	if citizen.has_method("clear_job"):
+		citizen.clear_job()
+	policies_changed.emit()
+
+func set_job_leader(job_id: String, citizen_id: String) -> bool:
+	if job_id == "":
+		return false
+	if citizen_id == "":
+		if job_leaders.erase(job_id):
+			policies_changed.emit()
+		return true
+	var b = _builder()
+	if b == null:
+		return false
+	for c in b.citizens:
+		if is_instance_valid(c) and c.data != null and c.data.id == citizen_id and c.data.job == job_id:
+			job_leaders[job_id] = citizen_id
+			policies_changed.emit()
+			return true
+	return false
 
 ## Public read of a subject's field (the editor's Data Hub and live preview use this)
 func get_field(subject, field: String):
@@ -648,6 +741,7 @@ func reset_for_new_game() -> void:
 	assembly_left = 0.0
 	_summoned.clear()
 	unlocked_tiers = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+	job_leaders.clear()
 	last_failure = ""
 	_install_default_traditions()
 	policies_changed.emit()
@@ -665,6 +759,34 @@ func apply_serialized_policies(data: Array) -> void:
 		if item is Dictionary:
 			loaded.append(_deserialize_policy(item))
 	policies = loaded
+	policies_changed.emit()
+
+func serialize_policy_meta() -> Dictionary:
+	return {
+		"unlocked_tiers": unlocked_tiers.duplicate(),
+		"job_leaders": job_leaders.duplicate(),
+	}
+
+func apply_policy_meta(meta: Dictionary) -> void:
+	var raw_tiers: Array = meta.get("unlocked_tiers", [])
+	var next_tiers: Array[String] = []
+	for t in raw_tiers:
+		var s := String(t)
+		if s != "" and not s in next_tiers:
+			next_tiers.append(s)
+	if next_tiers.is_empty():
+		next_tiers = [PolicyCatalog.TIER_PHYSICAL, PolicyCatalog.TIER_SITUATION]
+	unlocked_tiers = next_tiers
+
+	var next_leaders: Dictionary = {}
+	var raw_leaders = meta.get("job_leaders", {})
+	if raw_leaders is Dictionary:
+		for k in raw_leaders:
+			var job_id := String(k)
+			var citizen_id := String(raw_leaders[k])
+			if job_id != "" and citizen_id != "":
+				next_leaders[job_id] = citizen_id
+	job_leaders = next_leaders
 	policies_changed.emit()
 
 func _serialize_policy(p: Policy) -> Dictionary:
@@ -874,6 +996,11 @@ func _execute_assign_build_task(b, citizen, resolved_target = null) -> bool:
 	var site_id: String
 	if resolved_target is String and resolved_target != b.NO_ID:
 		site_id = resolved_target
+		# A site picked by hand skips the permission filter get_nearest_construction_site applies, so check it here
+		if not b.construction_sites.has(site_id):
+			return false
+		if not is_permitted(citizen, Action.Activity.BUILD, b.construction_sites[site_id].position):
+			return false
 	else:
 		site_id = b.get_nearest_construction_site(citizen.global_position, citizen)
 		if site_id == b.NO_ID:

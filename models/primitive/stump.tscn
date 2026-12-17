@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://cdvrfjkviubs1"]
 
-[ext_resource type="Script" path="res://scripts/interactable.gd" id="1_e7d83"]
+[ext_resource type="Script" uid="uid://bp3ql42a610a4" path="res://scripts/interactable.gd" id="1_e7d83"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bark"]
 albedo_color = Color(0.36, 0.24, 0.14, 1)
@@ -62,9 +62,9 @@ shape = SubResource("CylinderShape3D_stump")
 [node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1378966612]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, 0)
 radius = 0.7
-avoidance_enabled = false
 affect_navigation_mesh = true
 carve_navigation_mesh = true
+avoidance_enabled = false
 avoidance_layers = 2
 use_3d_avoidance = true
 

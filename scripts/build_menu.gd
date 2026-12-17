@@ -10,7 +10,7 @@ const EDITOR_SCALE := 0.75
 const REFRESH_EVERY := 0.5
 const PREVIEW_SPIN_SPEED := 0.8
 
-const BUILDINGS_SUBTITLE := "Pick a structure to enter quick placement (or press N in-world to toggle quick placement)."
+const BUILDINGS_SUBTITLE := "Pick a structure to enter quick placement (or press B in-world to toggle quick placement)."
 const ZONES_SUBTITLE := "Zones are named areas of the settlement. Pick one and select tiles in the world, or press Y anytime in-world."
 
 const BAR_ARABILITY := Color(0.37, 0.83, 0.37, 1.0)
@@ -22,6 +22,7 @@ const CHIP_GOOD := Color(0.37, 0.83, 0.37, 1.0)
 
 const ICON_WOOD := "res://sprites/log-icon.png"
 const ICON_FOOD := "res://sprites/fruit.png"
+const ICON_HAY := "res://sprites/hay-icon.svg"
 const ICON_ENERGY := "res://sprites/hud_energy.svg"
 const ICON_POP := "res://sprites/hud_population.svg"
 const ICON_HAPPINESS := "res://sprites/hud_happiness.svg"
@@ -183,7 +184,9 @@ func _input(event: InputEvent) -> void:
 			_on_place_pressed()
 			get_viewport().set_input_as_handled()
 			return
-	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION))):
+	var key := event as InputEventKey
+	var is_e := key.keycode == KEY_E and not key.alt_pressed and not key.ctrl_pressed and not key.meta_pressed
+	if event.is_action_pressed("ui_cancel") or (not typing and (event.is_action_pressed(PAUSE_ACTION) or event.is_action_pressed(TOGGLE_ACTION) or is_e)):
 		close()
 		get_viewport().set_input_as_handled()
 
@@ -243,11 +246,11 @@ func _rebuild_buildings() -> void:
 		_clear_container(_stats_grid)
 		_place_button.disabled = true
 		return
-	var lib: MeshLibrary = builder.world.mesh_library if builder.world != null else null
 	for i in builder._hotbar_count:
 		var structure: Structure = builder.structures[i]
 		var unlocked := builder.is_unlocked(i)
-		var btn := _make_building_card(structure, unlocked, lib, builder._item_ids[i] if i < builder._item_ids.size() else GridMap.INVALID_CELL_ITEM)
+		var preview_mesh := _preview_mesh_for(builder, i)
+		var btn := _make_building_card(structure, unlocked, preview_mesh)
 		btn.pressed.connect(_on_card_pressed.bind(i))
 		_building_grid.add_child(btn)
 		_card_buttons.append(btn)
@@ -258,7 +261,20 @@ func _rebuild_buildings() -> void:
 
 
 ## Builds a 118x118 card with a crisp 512x512 4x-MSAA 3D SubViewport thumbnail displayed in a TextureRect
-func _make_building_card(structure: Structure, unlocked: bool, lib: MeshLibrary, item_id: int) -> Button:
+func _preview_mesh_for(builder: Builder, structure_index: int) -> Mesh:
+	if builder == null or structure_index < 0 or structure_index >= builder.structures.size():
+		return null
+	var structure := builder.structures[structure_index]
+	if structure.scene != null:
+		return builder.get_scene_preview_mesh(structure.scene)
+	var lib: MeshLibrary = builder.world.mesh_library if builder.world != null else null
+	var item_id := builder._item_ids[structure_index] if structure_index < builder._item_ids.size() else GridMap.INVALID_CELL_ITEM
+	if lib == null or item_id == GridMap.INVALID_CELL_ITEM:
+		return null
+	return lib.get_item_mesh(item_id)
+
+
+func _make_building_card(structure: Structure, unlocked: bool, preview_mesh: Mesh) -> Button:
 	var btn := Button.new()
 	btn.custom_minimum_size = Vector2(118, 118)
 	btn.toggle_mode = true
@@ -274,16 +290,19 @@ func _make_building_card(structure: Structure, unlocked: bool, lib: MeshLibrary,
 	vbox.add_theme_constant_override("separation", 2)
 	btn.add_child(vbox)
 
-	if unlocked and lib != null and item_id != GridMap.INVALID_CELL_ITEM and lib.get_item_mesh(item_id) != null:
+	if unlocked and (structure.icon != null or preview_mesh != null):
 		var tex_rect := TextureRect.new()
 		tex_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var vp := make_mesh_viewport(lib.get_item_mesh(item_id))
-		tex_rect.add_child(vp)
-		tex_rect.texture = vp.get_texture()
+		if structure.icon != null:
+			tex_rect.texture = structure.icon
+		else:
+			var vp := make_mesh_viewport(preview_mesh)
+			tex_rect.add_child(vp)
+			tex_rect.texture = vp.get_texture()
 		vbox.add_child(tex_rect)
 	else:
 		var q := Label.new()
@@ -372,13 +391,11 @@ func _update_preview() -> void:
 		_locked_preview_label.visible = true
 		return
 	_locked_preview_label.visible = false
-	var lib: MeshLibrary = builder.world.mesh_library if builder.world != null else null
-	var item_id := builder._item_ids[_selected_index] if _selected_index < builder._item_ids.size() else GridMap.INVALID_CELL_ITEM
-	if lib == null or item_id == GridMap.INVALID_CELL_ITEM:
+	var mesh := _preview_mesh_for(builder, _selected_index)
+	if mesh == null:
 		_preview_mesh.mesh = null
 		_preview_mesh.visible = false
 		return
-	var mesh := lib.get_item_mesh(item_id)
 	_preview_mesh.mesh = mesh
 	_preview_mesh.visible = mesh != null
 	_preview_pivot.rotation = Vector3.ZERO
@@ -416,7 +433,7 @@ func _update_building_details() -> void:
 
 	# --- Placement section: graphic + 3 round 0.0-1.0 bars ---
 	_placement_diagram.queue_redraw()
-	_placement_caption.text = "Land  •  ≤%d tiles" % Builder.BUILD_RANGE_CELLS
+	_placement_caption.text = "Land  •  <= %d tiles" % Builder.BUILD_RANGE_CELLS
 	_clear_container(_placement_bars)
 	_placement_bars.add_child(_make_round_bar("Arability", structure.min_arability, BAR_ARABILITY, "Minimum tile arability required (0.0 - 1.0)"))
 	_placement_bars.add_child(_make_round_bar("Solidity", structure.min_solidity, BAR_SOLIDITY, "Minimum tile solidity required (0.0 - 1.0)"))
@@ -447,6 +464,8 @@ func _icon_for_resource(resource_type: String) -> String:
 			return ICON_WOOD
 		"food":
 			return ICON_FOOD
+		"hay":
+			return ICON_HAY
 	return ICON_WOOD
 
 

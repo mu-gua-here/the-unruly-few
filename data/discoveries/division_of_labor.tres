@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="Discovery" format=3 uid="uid://hwkgn1kluj8d"]
+
+[ext_resource type="Script" uid="uid://d3aeqwcndn0nj" path="res://scripts/discovery.gd" id="1_discovery"]
+
+[resource]
+script = ExtResource("1_discovery")
+id = "division_of_labor"
+display_name = "Division of Labor"
+description = "Unlocks long-term citizen jobs (Forager, Woodcutter, Builder, Hauler) and job leaders."
+unlocks_policy_tier = "jobs"
