@@ -39,7 +39,8 @@ func can_interact() -> bool:
 
 # --- Hooks for subclasses --------------------------------------------------------------------------------------------
 
-## Nothing left to gather right now (a bare bush). Depleted objects are skipped by citizens and show no hint.
+## Nothing left to gather right now (a bare bush, or a regrows_in_place() gatherable waiting to regrow). Depleted objects are
+## skipped by citizens and show no hint.
 func is_depleted() -> bool:
 	return false
 
@@ -78,7 +79,3 @@ func regrows_in_place() -> bool:
 ## Called when a regrows_in_place() gatherable finishes being harvested.
 func harvest() -> void:
 	pass
-
-## Whether a regrows_in_place() gatherable is currently depleted and waiting to regrow.
-func is_depleted() -> bool:
-	return false

@@ -1822,7 +1822,6 @@ build_hint_label = NodePath("../BuilderHUD/BuildHintLabel")
 popup_scene = ExtResource("49_pickup_popup")
 cursor_sprite = NodePath("Selector/Sprite")
 demolish_ring_scene = ExtResource("47_demolish_ring")
-stack_rows = 3
 resource_prop_scenes = Dictionary[String, PackedScene]({
 "food": ExtResource("98_fruit_prop"),
 "hay": ExtResource("112_hay_prop")

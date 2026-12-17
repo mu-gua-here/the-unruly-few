@@ -50,17 +50,29 @@ func _place_in_gathering_zone() -> void:
 		_set_active(false)
 		return
 	var grid: GridMap = _builder.zone_overlay if _builder.zone_overlay != null else _builder.world
+	# Tile centres, using the same convention as ZoneOutlines (map_to_local is the tile centre only when cell_center is on)
+	var cs := grid.cell_size
+	var to_centre := Vector3(0.0 if grid.cell_center_x else cs.x * 0.5, 0.0, 0.0 if grid.cell_center_z else cs.z * 0.5)
 	var positions: Array[Vector3] = []
 	var sum := Vector3.ZERO
+	var seen := {}
 	for cell in cells:
-		var p := grid.to_global(grid.map_to_local(cell))
+		var column := Vector2i(cell.x, cell.z)
+		if seen.has(column):
+			continue # (one tile per column, so stacked cells don't pull the middle)
+		seen[column] = true
+		var p := grid.to_global(grid.map_to_local(cell) + to_centre)
 		positions.append(p)
 		sum += p
-	var middle := sum / positions.size()
-	var best := positions[0]
-	for p in positions:
-		if Builder.flat_distance(p, middle) < Builder.flat_distance(best, middle):
-			best = p
+	# The exact middle of the zone (an even-sized zone's middle sits on a tile edge: no snapping to a tile)
+	var best := sum / positions.size()
+	# Only a zone with a hole or odd shape can have its middle outside itself: then use the nearest tile instead
+	if _builder.zone_at(best) != ZoneMap.Type.GATHERING:
+		var nearest := positions[0]
+		for p in positions:
+			if Builder.flat_distance(p, best) < Builder.flat_distance(nearest, best):
+				nearest = p
+		best = nearest
 	var ground_y := _builder.ground_height_at(best)
 	if is_nan(ground_y):
 		_dirty = true # ground collision may not be registered yet on frame 1
