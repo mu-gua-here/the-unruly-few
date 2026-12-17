@@ -30,7 +30,7 @@ enum Shape {
 const BUILTIN := {
 	"wood": {"shape": Shape.TRIANGLE, "spacing": Vector3(1.5, 0.6, 0.7), "lift": 0.25, "rotation_degrees": Vector3(0, 90, 0), "rows": 3},
 	"food": {"shape": Shape.PYRAMID, "spacing": Vector3(0.34, 0.34 * 0.82, 0.34), "lift": 0.2, "columns": 4},
-	"hay": {"shape": Shape.GRID, "spacing": Vector3(0.82, 0.43, 0.52), "lift": 0.21, "max_layers": 3},
+	"hay": {"shape": Shape.GRID, "spacing": Vector3(0.82, 0.52, 0.82), "lift": 0.25, "rotation_degrees": Vector3(0, 90, 0), "max_layers": 3},
 }
 
 static var _builtin_cache: Dictionary = {}
