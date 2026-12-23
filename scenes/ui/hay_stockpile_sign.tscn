@@ -129,7 +129,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.718, 0.0725)
 mesh = SubResource("D_plate")
 
 [node name="FrontIcon" type="Sprite3D" parent="." unique_id=1375999096]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.2216728, 1.718, 0.082)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4283858, 1.718, 0.082)
 pixel_size = 0.0025
 texture = ExtResource("2_t344n")
 
@@ -197,4 +197,13 @@ font_size = 64
 horizontal_alignment = 0
 
 [node name="hay_prop" parent="." unique_id=541147064 instance=ExtResource("4_ukaco")]
-transform = Transform3D(0.49999997, 0, 0.86602545, 0, 1, 0, -0.86602545, 0, 0.49999997, 1.8, 0, 0.5)
+transform = Transform3D(0.24999999, 0, 0.43301272, 0, 0.5, 0, -0.43301272, 0, 0.24999999, 1.6389129, 0, 0.4475038)
+
+[node name="hay_prop2" parent="." unique_id=1631363569 instance=ExtResource("4_ukaco")]
+transform = Transform3D(-0.11929919, 0, 0.48555917, 0, 0.5, 0, -0.48555917, 0, -0.11929919, 1.9237813, 0, 0.1697815)
+
+[node name="hay_prop3" parent="." unique_id=849057550 instance=ExtResource("4_ukaco")]
+transform = Transform3D(-0.11929919, 0, 0.48555917, 0, 0.5, 0, -0.48555917, 0, -0.11929919, 2.0949428, 0, 0.44718802)
+
+[node name="hay_prop4" parent="." unique_id=638746618 instance=ExtResource("4_ukaco")]
+transform = Transform3D(-0.11929919, 0, 0.48555917, 0, 0.5, 0, -0.48555917, 0, -0.11929919, 1.8788708, 0.24835593, 0.3871222)
