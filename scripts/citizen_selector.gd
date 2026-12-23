@@ -33,8 +33,6 @@ var builder: Node = null
 @export var ring: MeshInstance3D
 @export var outline_material: Material ## yellow overlay drawn on a citizen under the mouse (within the player's reach) as a "you can select me" hint
 @export var tracking_material: Material ## the tracked citizen's overlay: drawn through walls and above everything else (depth test off)
-var _hovered: Node3D = null # citizen under the mouse and within the player's reach: gets the outline as a "you can select me" hint
-var _hover_meshes: Array[MeshInstance3D] = []
 var _tracked_meshes: Array[MeshInstance3D] = []
 
 var _plate_hover: Node3D = null # citizen under the mouse at any distance: the only one (besides the selected) with a nameplate
@@ -92,7 +90,7 @@ func _try_select_at(screen_pos: Vector2) -> void:
 	
 	# A citizen under the click: the nearest thing the ray hits wins, so a tree or log standing in front of a citizen
 	# blocks the click, and a citizen beyond the player's work reach can't be picked at all.
-	var picked := _citizen_under_mouse()
+	var picked := citizen_under_mouse()
 	if picked != null:
 		if selected_citizen == picked:
 			_deselect()
@@ -210,7 +208,6 @@ func _flash_assign_hint(success: bool, reason: String = PolicyEngine.last_failur
 		assign_hint_label.modulate = Color(1.0, 0.25, 0.25)
 
 func _select(citizen: Node3D) -> void:
-	_set_hover(null) # the outline goes away on click; from here on it marks assignable targets instead
 	_set_tracked_citizen(null)
 	track_button.set_pressed_no_signal(false)
 	track_button.text = "Track position"
@@ -243,8 +240,6 @@ func on_citizen_gone(citizen: Node3D) -> void:
 		_set_tracked_citizen(null)
 	if selected_citizen == citizen:
 		_deselect()
-	if _hovered == citizen:
-		_set_hover(null)
 	if _plate_hover == citizen:
 		_plate_hover = null
 
@@ -289,7 +284,7 @@ func _set_tracked_citizen(citizen: Node3D) -> void:
 ## log or building it blocks the click. The on-screen click assist (a moving citizen is easy to miss by a few pixels)
 ## only applies when the ray hit nothing, or hit something farther away than that citizen. Citizens outside the
 ## player's work reach (the same range as chopping a tree) can't be picked.
-func _citizen_under_mouse(limit_reach := true) -> Node3D:
+func citizen_under_mouse(limit_reach := true) -> Node3D:
 	if view_camera == null:
 		return null
 	var screen_pos := Globals.aim_position()
@@ -330,20 +325,6 @@ func _set_plate(citizen: Node3D, shown: bool) -> void:
 	if plate != null and citizen != Globals.player:
 		plate.set_shown(shown)
 
-## Yellow outline on the hovered citizen, only while they are within the player's work reach
-func _update_hover(hovered_any: Node3D) -> void:
-	var target: Node3D = null
-	var player := Globals.player
-	if player != null and (builder == null or not builder.build_mode) and hovered_any != null and hovered_any != selected_citizen:
-		if _in_work_reach(hovered_any):
-			target = hovered_any
-	_set_hover(target)
-
-# --- Assignment target hint: while a citizen is selected, the tree / bush under the cursor is outlined, so the player can see
-# that a click would send the citizen to gather it (the same ray the click uses, Builder.pick_gatherable_node_at).
-var _assign_hovered: Node3D = null
-var _assign_meshes: Array[MeshInstance3D] = []
-
 ## The loose log / fruit under a screen position (see Player.prop_under_cursor), or null
 func _prop_at(screen_pos: Vector2) -> ResourceProp:
 	var player := Globals.player
@@ -351,48 +332,8 @@ func _prop_at(screen_pos: Vector2) -> ResourceProp:
 		return null
 	return player.prop_under_cursor(screen_pos)
 
-func _update_assign_hover() -> void:
-	var target: Node3D = null
-	if selected_citizen != null and is_instance_valid(selected_citizen) and builder != null \
-			and not builder.build_mode and not Globals.online_client and not Globals.is_gameplay_input_blocked():
-		target = _prop_at(Globals.aim_position()) # a loose log / fruit first: that is what a click would fetch
-		if target == null:
-			target = builder.pick_stump_node_at(Globals.aim_position()) # a stump can be cleared too (before trees, like the click)
-		if target == null:
-			target = builder.pick_gatherable_node_at(Globals.aim_position())
-	if target == _assign_hovered:
-		return
-	for mesh in _assign_meshes:
-		if is_instance_valid(mesh):
-			mesh.material_overlay = null
-	_assign_meshes.clear()
-	_assign_hovered = target
-	if target == null or outline_material == null:
-		return
-	for node in target.find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		mesh.material_overlay = outline_material
-		_assign_meshes.append(mesh)
-
-func _set_hover(target: Node3D) -> void:
-	if target == _hovered:
-		return
-	for mesh in _hover_meshes:
-		if is_instance_valid(mesh):
-			mesh.material_overlay = null
-	_hover_meshes.clear()
-	_hovered = target
-	if target == null or outline_material == null:
-		return
-	for node in target.find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		mesh.material_overlay = outline_material
-		_hover_meshes.append(mesh)
-
 func _process(_delta: float) -> void:
-	var hovered_any := _citizen_under_mouse(false)
-	_update_hover(hovered_any)
-	_update_assign_hover()
+	var hovered_any := citizen_under_mouse(false)
 	_update_nameplates(hovered_any)
 	if selected_citizen and is_instance_valid(selected_citizen):
 		_refresh_panel()

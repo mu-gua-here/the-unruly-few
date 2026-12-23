@@ -42,7 +42,6 @@ const EXCLUDED_NODES: PackedStringArray = [
 @export var radius := 30.0
 @export var height := 14.0
 @export var orbit_speed_deg := 2.5 ## degrees per second
-@export var start_angle_deg := 20.0
 @export var bob_amount := 0.8 ## gentle vertical drift
 @export var bob_speed := 0.2
 

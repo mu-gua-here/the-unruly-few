@@ -107,10 +107,11 @@ func handle_events(delta : float) -> void:
 	synced_time += delta
 	remote_time += delta
 	
-	for event in events:
+	for i in range(events.size() - 1, -1, -1):
+		var event : Dictionary = events[i]
 		if synced_time >= event["Time"]:
+			events.remove_at(i)
 			GDSync.synced_event_triggered.emit(event["Name"], event["Parameters"])
-			events.erase(event)
 	
 	if !GDSync.is_active() || !GDSync.is_host(): return
 	
@@ -265,6 +266,8 @@ func is_caller_permitted(permission : int, caller_id : int = -1) -> bool:
 		return true
 	if caller_id < 0:
 		caller_id = _incoming_caller_id
+	if caller_id < 0 and !connection_controller.is_local():
+		caller_id = sender_id
 	if caller_id < 0:
 		return false
 	var host_id : int = connection_controller.host

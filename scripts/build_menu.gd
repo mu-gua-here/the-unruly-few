@@ -1,4 +1,4 @@
-extends Node
+extends ModalWindow
 class_name BuildMenu
 
 ## Build menu (B): two tabs — Buildings (crisp 3D icon grid, rotating preview, icon-based Materials/Placement/Stats) and Zones.
@@ -28,9 +28,7 @@ const ICON_POP := "res://sprites/hud_population.svg"
 const ICON_HAPPINESS := "res://sprites/hud_happiness.svg"
 const ICON_RESEARCH := "res://scenes/ui/research_icon.svg"
 
-@onready var _layer: CanvasLayer = %Layer
 @onready var _dim: ColorRect = %Dim
-@onready var _center: Control = $Layer/Center
 @onready var _title: Label = %Title
 @onready var _subtitle: Label = %Subtitle
 @onready var _close_button: Button = %CloseButton
@@ -89,18 +87,6 @@ func _ready() -> void:
 	_placement_diagram.draw.connect(_draw_placement_diagram)
 
 
-func _update_center_pivot() -> void:
-	_center.pivot_offset = _center.size * 0.5
-
-
-func _view() -> Node:
-	return get_tree().get_first_node_in_group("view")
-
-
-func is_open() -> bool:
-	return _layer.visible
-
-
 func open() -> void:
 	if is_open():
 		return
@@ -118,7 +104,6 @@ func open() -> void:
 	_zone_tab.set_read_only(Globals.online_client)
 	_rebuild_buildings()
 	_layer.visible = true
-	_set_paused(true)
 	_on_tab_changed(_tabs.current_tab)
 	_refresh_timer = REFRESH_EVERY
 
@@ -128,7 +113,6 @@ func close() -> void:
 		return
 	_zone_tab.set_active(false)
 	_layer.visible = false
-	_set_paused(false)
 	var view := _view()
 	if _was_shift_locked and view != null and view.has_method("set_shift_lock"):
 		view.call("set_shift_lock", true)
@@ -141,10 +125,6 @@ func toggle() -> void:
 		close()
 	elif not get_tree().paused and not Globals.is_gameplay_input_blocked():
 		open()
-
-
-func _set_paused(_on: bool) -> void:
-	pass # menus disable gameplay input without pausing player/world physics
 
 
 func _on_tab_changed(_index: int) -> void:
@@ -162,11 +142,6 @@ func _on_zone_pick_requested(zone: int) -> void:
 	var builder := Globals.builder as Builder
 	if builder != null:
 		builder.begin_zone_edit(zone)
-
-
-func _on_dim_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close()
 
 
 func _input(event: InputEvent) -> void:
@@ -445,8 +420,11 @@ func _update_building_details() -> void:
 		_stats_grid.add_child(_make_stat_chip(_icon_for_resource(structure.resource_type), structure.resource_type.capitalize(), BAR_CALMNESS))
 		_stats_grid.add_child(_make_stat_chip(ICON_ENERGY, "%.1fs • %.1f/s" % [structure.gather_time, structure.energy_required], CHIP_ENERGY))
 	else:
-		if (structure.type == Structure.Type.HOUSE or structure.type == Structure.Type.SHOP) and structure.residential_floors > 0:
-			_stats_grid.add_child(_make_stat_chip(ICON_POP, "%d floor%s (2-6)" % [structure.residential_floors, "" if structure.residential_floors == 1 else "s"], BAR_CALMNESS))
+		if (structure.type == Structure.Type.HOUSE or structure.type == Structure.Type.SHOP) and (structure.capacity > 0 or structure.residential_floors > 0):
+			if structure.capacity > 0:
+				_stats_grid.add_child(_make_stat_chip(ICON_POP, "Max %d" % structure.capacity, BAR_CALMNESS))
+			else:
+				_stats_grid.add_child(_make_stat_chip(ICON_POP, "%d floor%s (2-6)" % [structure.residential_floors, "" if structure.residential_floors == 1 else "s"], BAR_CALMNESS))
 		elif structure.type == Structure.Type.WORKPLACE:
 			_stats_grid.add_child(_make_stat_chip(ICON_POP, "%s (%d)" % [structure.get_job_title(), structure.capacity], BAR_CALMNESS))
 		if structure.happiness_bonus > 0.0:

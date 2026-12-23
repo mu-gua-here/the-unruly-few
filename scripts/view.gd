@@ -26,14 +26,13 @@ enum DragState { NONE, PENDING, ROTATING, BLOCKED }
 @export var view_angle_restricted := true
 @export_range(-89.9, 89.9) var max_tilt_limit := 89.9
 @export_range(-179.9, 0.1) var min_tilt_limit := -89.9
-@export_range(0.1, 5.0) var mouse_sensitivity := 0.5
 @export var key_rotate_speed := 90.0
 @export var drag_sensitivity := 0.25
 @export var web_wheel_handling := true
 @export var wheel_zoom_speed := 0.5
 @export var wheel_rotate_sensitivity := 0.7
 @export var pinch_zoom_speed := 0.5
-## Two-finger trackpad pan (outside pointer lock) camera orbit speed, kept separate from mouse_sensitivity. Godot 4.8 changed how
+## Two-finger trackpad pan (outside pointer lock) camera orbit speed. Godot 4.8 changed how
 ## macOS/Linux report pan gestures, so the old shared value felt far too fast; lower this if it still does
 @export_range(0.01, 2.0) var pan_sensitivity := 0.1
 ## Largest pan delta (per axis) accepted from a single event, so one big trackpad/momentum event can't whip the camera round
@@ -482,6 +481,11 @@ func _update_spring_length(delta: float) -> void:
 				_held_length = INF
 	_last_zoom = zoom
 	spring_arm.spring_length = minf(zoom, _held_length)
+
+
+## 0 in third person, 1 in first person, eased through the transition (what carried items use to get out of the eyes' way)
+func first_person_amount() -> float:
+	return smoothstep(0.0, 1.0, _fp_blend)
 
 
 func _update_first_person() -> void:

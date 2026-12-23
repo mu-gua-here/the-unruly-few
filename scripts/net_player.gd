@@ -155,11 +155,13 @@ func apply_push(dv: Vector3) -> void:
 
 # --- Damage (host -> victim) ---
 
-# A citizen hit this player. The host decides that (it runs the citizens), the victim's own client applies it
+# A citizen or player hit this player. The host decides that, the victim's own client applies it
 # to their real Player, which is where health lives.
-func apply_damage(amount: float, source_position: Vector3, knockback_force: float) -> void:
+func apply_damage(amount: float, source_position: Vector3, knockback_force: float, from_player := false) -> void:
 	if not is_finite(amount) or not source_position.is_finite() or not is_finite(knockback_force):
 		return
+	if from_player and Globals.game_mode == "peaceful":
+		return # players can't hurt each other in peaceful mode
 	var player := Globals.player
 	if _is_mine() and player != null and player.has_method("take_damage"):
 		player.take_damage(amount, source_position, knockback_force)
@@ -177,19 +179,21 @@ func _physics_process(delta: float) -> void:
 		_send_timer = send_interval
 		var player := Globals.player as Carrier
 		if player != null:
+			var reported_pos: Vector3 = Vector3.ZERO if player.get("is_in_hut") == true else player.global_position
 			if GDSync.is_host():
-				global_position = player.global_position
-				net_position = player.global_position
+				if reported_pos != Vector3.ZERO:
+					global_position = reported_pos
+				net_position = reported_pos
 				net_health = clampi(roundi(player.health), 0, 100)
 				net_hunger = clampi(roundi(player.hunger), 0, 100)
 				net_energy = clampi(roundi(player.energy), 0, 100)
-				net_torch = _local_torch_lit(player)
+				net_torch = false if reported_pos == Vector3.ZERO else _local_torch_lit(player)
 				if Globals.network != null:
 					player_name = Globals.network.player_name
 					player_color = Globals.network.player_color
 			else:
 				# Only report when something changed, plus a slow heartbeat so the host never thinks we vanished
-				var report := [player.global_position, roundi(player.health), roundi(player.hunger), roundi(player.energy), _local_torch_lit(player)]
+				var report := [reported_pos, roundi(player.health), roundi(player.hunger), roundi(player.energy), false if reported_pos == Vector3.ZERO else _local_torch_lit(player)]
 				_idle_report_left -= send_interval
 				if report != _last_report or _idle_report_left <= 0.0:
 					_last_report = report
@@ -199,6 +203,10 @@ func _physics_process(delta: float) -> void:
 
 	# Somebody else's avatar (on the host too): follow their reported position
 	if net_position == Vector3.ZERO:
+		if _snapped:
+			_snapped = false
+			collision_layer = 0
+			velocity = Vector3.ZERO
 		return
 	if not _snapped:
 		_snapped = true

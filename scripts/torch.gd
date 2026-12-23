@@ -1,8 +1,10 @@
-extends Node3D
+extends ResourceProp
 class_name PlayerTorch
 
-## The torch the player carries (a child of Player in player.tscn). Equipped from the inventory bar.
-## It burns brighter the darker it gets, goes out in water, and is lowered while asleep, collapsed or dead.
+## Single torch scene used both as a world pickup prop (ResourceProp) and as the player's equipped hand torch
+## (a child of Player in player.tscn). When on the ground (unheld world prop) it stays lit and burns with flame,
+## light, and fire damage. When carried in a player's inventory it stops burning until equipped in hand (or dropped).
+## When equipped it burns brighter the darker it gets, goes out in water, and is lowered while asleep, collapsed or dead.
 
 ## Where the torch is held: x = right of the camera, y = up, z = the way the camera looks
 @export var hand_offset := Vector3(0.75, 0.2, 0.55)
@@ -18,6 +20,7 @@ var equipped := false
 var lit := false
 
 var _player: Carrier
+var _fire_damage: Node
 var _view: Node3D
 var _time := randf() * 10.0
 var _swing_t := 0.0
@@ -25,7 +28,42 @@ var _swing_t := 0.0
 
 func _ready() -> void:
 	_player = get_parent() as Carrier
+	_fire_damage = get_node_or_null("FireDamage")
+	if _player != null:
+		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		freeze = true
+		collision_layer = 0
+		collision_mask = 0
+		sleeping = true
+		set_physics_process(false)
+	else:
+		super._ready()
+		lit = not held
 	_apply_lit()
+
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if _player == null:
+		super._integrate_forces(state)
+
+
+func _physics_process(delta: float) -> void:
+	if _player == null:
+		super._physics_process(delta)
+
+
+func grab() -> void:
+	super.grab()
+	if _player == null:
+		lit = false
+		_apply_lit()
+
+
+func release(throw_velocity: Vector3 = Vector3.ZERO) -> void:
+	super.release(throw_velocity)
+	if _player == null:
+		lit = true
+		_apply_lit()
 
 
 func set_equipped(on: bool) -> void:
@@ -53,11 +91,15 @@ func swing() -> void:
 
 
 func _apply_lit() -> void:
-	visible = lit
+	visible = lit if _player != null else true
 	if flame != null:
 		flame.emitting = lit
+		flame.visible = lit
 	if light != null:
 		light.visible = lit
+	if _fire_damage != null:
+		_fire_damage.set_process(lit)
+		_fire_damage.process_mode = Node.PROCESS_MODE_INHERIT if lit else Node.PROCESS_MODE_DISABLED
 
 
 func _can_hold() -> bool:
@@ -73,6 +115,12 @@ func _flag(property: String) -> bool:
 
 
 func _process(delta: float) -> void:
+	if _player == null:
+		if lit and light != null:
+			_time += delta
+			var shake := 0.5 * sin(_time * 13.0) + 0.5 * sin(_time * 7.3 + 1.7)
+			light.light_energy = lerpf(day_energy, night_energy, _darkness()) * (1.0 + flicker * shake * 0.5)
+		return
 	if equipped and not lit and _can_hold():
 		set_lit(true)
 	if not lit:

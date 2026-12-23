@@ -151,8 +151,7 @@ static func _topic_shelter(builder: Builder, citizens: Array) -> Array[Dictionar
 	var out: Array[Dictionary] = []
 	var beds := 0
 	for id in builder.shelter_ids():
-		var instance: BuildingInstance = builder.buildings[id]
-		beds += maxi(builder.structures[instance.structure_index].residential_floors, 1)
+		beds += maxi(builder.structure_capacity(id), 1)
 	var homeless_speaker := _pick_speaker(citizens, func(c): return c.get("_has_housing") != true)
 	if beds == 0:
 		out.append(_line("shelter", Tone.BAD, "We have no roof over our heads. Nobody can sleep properly out in the open.", homeless_speaker))

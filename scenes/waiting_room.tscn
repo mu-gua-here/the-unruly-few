@@ -1,0 +1,107 @@
+[gd_scene format=3 uid="uid://bguu41dqom0j8"]
+
+[ext_resource type="Script" uid="uid://cmyc1ryanjobt" path="res://scripts/waiting_room.gd" id="1_wait"]
+[ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_r4be7"]
+[ext_resource type="PackedScene" path="res://scenes/waiting_room_diorama.tscn" id="3_diorama"]
+[ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="4_blur"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_blur"]
+shader = ExtResource("4_blur")
+shader_parameter/blur_lod = 2.5
+shader_parameter/tint = Color(0.05, 0.06, 0.09, 1)
+shader_parameter/tint_strength = 0.35
+shader_parameter/vignette_strength = 0.5
+
+[node name="WaitingRoom" type="Control" unique_id=812101833]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_wait")
+
+[node name="Dim" type="ColorRect" parent="." unique_id=2051296721]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.05, 0.08, 0.1, 1)
+
+[node name="DioramaContainer" type="SubViewportContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="DioramaViewport" type="SubViewport" parent="DioramaContainer"]
+own_world_3d = true
+handle_input_locally = false
+msaa_3d = 2
+render_target_update_mode = 4
+
+[node name="Diorama" parent="DioramaContainer/DioramaViewport" instance=ExtResource("3_diorama")]
+
+[node name="BlurOverlay" type="ColorRect" parent="."]
+material = SubResource("ShaderMaterial_blur")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Center" type="CenterContainer" parent="." unique_id=703728398]
+layout_mode = 1
+anchor_right = 0.5
+anchor_bottom = 1.0
+
+[node name="VBox" type="VBoxContainer" parent="Center" unique_id=421800058]
+custom_minimum_size = Vector2(460, 0)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Title" type="Label" parent="Center/VBox" unique_id=313270328]
+layout_mode = 2
+theme = ExtResource("2_r4be7")
+theme_override_font_sizes/font_size = 40
+text = "Waiting Room"
+horizontal_alignment = 1
+
+[node name="CountLabel" type="Label" parent="Center/VBox" unique_id=897387440]
+unique_name_in_owner = true
+layout_mode = 2
+theme = ExtResource("2_r4be7")
+theme_override_font_sizes/font_size = 28
+text = "Finding a match ..."
+horizontal_alignment = 1
+
+[node name="HintLabel" type="Label" parent="Center/VBox" unique_id=41865987]
+unique_name_in_owner = true
+layout_mode = 2
+theme = ExtResource("2_r4be7")
+horizontal_alignment = 1
+
+[node name="PlayerList" type="VBoxContainer" parent="Center/VBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme = ExtResource("2_r4be7")
+theme_override_constants/separation = 10
+
+[node name="StartButton" type="Button" parent="Center/VBox" unique_id=1109932953]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme = ExtResource("2_r4be7")
+theme_override_font_sizes/font_size = 22
+text = "Start Game"
+
+[node name="LeaveButton" type="Button" parent="Center/VBox" unique_id=1945176352]
+unique_name_in_owner = true
+layout_mode = 2
+theme = ExtResource("2_r4be7")
+text = "Leave"

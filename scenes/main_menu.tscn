@@ -113,12 +113,7 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
-text = "Join Server"
-
-[node name="OfflineButton" type="Button" parent="Center/VBox" unique_id=1127372714]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Play Offline"
+text = "Play"
 
 [node name="AccountStatusLabel" type="Label" parent="Center/VBox" unique_id=1148376543]
 unique_name_in_owner = true
@@ -138,6 +133,47 @@ text = "Sign In / Sign Up"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Quit"
+
+[node name="ModeBox" type="VBoxContainer" parent="Center"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ModeTitle" type="Label" parent="Center/ModeBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 36
+text = "Choose a Mode"
+horizontal_alignment = 1
+
+[node name="CompetitiveButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Competitive"
+
+[node name="CoopButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Co-op"
+
+[node name="PeacefulButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Peaceful (Online)"
+
+[node name="OfflineButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Peaceful (Offline)"
+
+[node name="ModeBackButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Back"
 
 [node name="VersionLabel" type="Label" parent="." unique_id=1828547767]
 unique_name_in_owner = true

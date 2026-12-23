@@ -82,6 +82,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	open_policy_editor()
 
+## How far the player may stand from the board to use it (HoverOutline outlines it within this distance)
+func get_reach() -> float:
+	return reach
+
 ## Opens the policy editor
 func open_policy_editor() -> void:
 	var editor = get_tree().get_first_node_in_group("policy_editor")

@@ -32,31 +32,37 @@ const MAX_ANGULAR_SPEED := 12.0 # rad/s
 const CARRY_HEIGHT := 1.0 # the first carried item is held at arm level: this far above its carrier's origin (player.gd, citizen.gd, world_sync.gd)
 const CARRY_FORWARD := 0.65 # ...and this far in front of the carrier
 const CARRY_SPACING := 0.22 # each further carried item sits this much higher, forming a small stack in front of them
-const MAX_CARRY := 9 # most small items one player can carry at a time (10th inventory slot is the torch)
-const MAX_CARRY_LOGS := 1 # a log is heavy: only one at a time (it slows its carrier), but fruit can be carried alongside it
-const LOG_CARRY_SPEED_MULT := 0.5 # a carrier holding a log walks at this share of its normal speed (see Carrier._carry_speed_mult)
+# First person: the eyes sit ~0.6 above the carrier's origin, so the load is held well below that and off to the right
+const FP_CARRY_HEIGHT := -0.6
+const FP_CARRY_FORWARD := 0.9
+const FP_CARRY_SIDE := 0.6
+const FP_CARRY_SPACING := 0.1
+const MAX_CARRY := 9 # armful a CITIZEN gathers before delivering
+const MAX_PLAYER_CARRY := 10 # inventory slots a PLAYER can carry (10 slots in InventoryBar)
+const MAX_CARRY_LOGS := 1 # logs a citizen hauls per trip
 const GRAB_ANIM_TIME := 0.25 # seconds a grabbed item takes to hop from where it lay into the carrier's hands
 const GRAB_ANIM_ARC := 0.25 # how high (m) it arcs on the way
 const GRAB_ANIM_POP := 0.3 # extra scale at the peak of the hop (0.3 = 30% bigger)
 
 ## Where the index-th carried item (0 = first grabbed) is held, relative to its carrier's position: at arm level, in front of
 ## them (`forward` = the way they face; flattened, so only its direction on the ground matters)
-static func carry_offset(index: int, forward: Vector3 = Vector3.FORWARD) -> Vector3:
+## `first_person` (0..1, View.first_person_amount()) moves the load down and to the right, below the eye line, so a big armful
+## (hay) does not fill the player's own view.
+static func carry_offset(index: int, forward: Vector3 = Vector3.FORWARD, first_person := 0.0) -> Vector3:
 	var flat := Vector3(forward.x, 0.0, forward.z)
 	flat = flat.normalized() if flat.length() > 0.001 else Vector3.FORWARD
-	return flat * CARRY_FORWARD + Vector3.UP * (CARRY_HEIGHT + index * CARRY_SPACING)
+	var offset := flat * CARRY_FORWARD + Vector3.UP * (CARRY_HEIGHT + index * CARRY_SPACING)
+	if first_person > 0.0:
+		var right := flat.cross(Vector3.UP)
+		var low := flat * FP_CARRY_FORWARD + right * FP_CARRY_SIDE + Vector3.UP * (FP_CARRY_HEIGHT + index * FP_CARRY_SPACING)
+		offset = offset.lerp(low, first_person)
+	return offset
 
-## True for a log (a stacked resource type): heavy, so it is carried MAX_CARRY_LOGS at a time and slows its carrier down
+## True for a log (a stacked resource type): heavy, see LOG_MASS
 func is_log() -> bool:
 	var owning_builder = get_meta("builder", null)
 	return owning_builder != null and owning_builder.is_stacked_type(String(get_meta("resource_type", "")))
 
-## Whether a carrier already holding `carried` (an Array of ResourceProps) has room for `prop`. Everything shares MAX_CARRY slots
-## (one item per slot, any mix of types).
-static func has_room_for(carried: Array, _prop: ResourceProp) -> bool:
-	return carried.size() < MAX_CARRY
-
-## How much slower a carrier walks for what is in its arms: 1.0 empty-handed or with fruit, LOG_CARRY_SPEED_MULT with a log
 const LOG_MASS := 50.0 # kg a carried log adds to its carrier (a 50 kg carrier holding one moves at half speed, falls harder: Carrier._weight_factor)
 const FRUIT_MASS := 0.3 # kg per carried fruit: next to nothing
 
@@ -67,13 +73,6 @@ static func carry_mass(carried: Array) -> float:
 		if is_instance_valid(held_prop):
 			total += LOG_MASS if (held_prop as ResourceProp).is_log() else FRUIT_MASS
 	return total
-
-## Superseded by carry_mass (kept so nothing else breaks): the old fixed speed multiplier for a log
-static func carry_speed_mult(carried: Array) -> float:
-	for held_prop in carried:
-		if is_instance_valid(held_prop) and (held_prop as ResourceProp).is_log():
-			return LOG_CARRY_SPEED_MULT
-	return 1.0
 
 var collected: bool = false # set once the prop was used up (consume()): it no longer counts or moves
 ## True while this prop holds a slot on its stockpile's pile: first flying to it, then (once _arrived) lying on it frozen in
@@ -171,7 +170,7 @@ func _physics_process(delta: float) -> void:
 	var owning_builder = get_meta("builder", null)
 	var resource_type := String(get_meta("resource_type", ""))
 	var in_stockpile: Variant = owning_builder != null and resource_type != "" and owning_builder.is_in_pile_block(resource_type, global_position)
-	if in_stockpile:
+	if in_stockpile or resource_type == "torch":
 		_reset_loose_despawn()
 	else:
 		_tick_loose_despawn(delta)
@@ -264,8 +263,7 @@ func unpile() -> void:
 	sleeping = false
 
 ## Anything can be picked up with E: the carrier holds it in front of them and drops it again with Q (or just leaves it
-## lying in its stockpile, which counts it as usual). Small items (fruit) stack up to MAX_CARRY; a log is heavy, so only
-## MAX_CARRY_LOGS at a time and it slows the carrier (see has_room_for / carry_speed_mult). A log lying on the pile can be
+## lying in its stockpile, which counts it as usual). Carrying has no cap; weight is the cost (carry_mass). A log lying on the pile can be
 ## taken off it too (stealing from the pile).
 ## Only the simulating copy (offline / host) can be grabbed; a client asks the server (WorldSync.req_prop_grab).
 func can_be_grabbed(allow_puppet: bool = false) -> bool:

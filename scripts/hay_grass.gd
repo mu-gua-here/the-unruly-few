@@ -46,6 +46,9 @@ func is_depleted() -> bool:
 func regrows_in_place() -> bool:
 	return true
 
+func harvests_on_click() -> bool:
+	return true
+
 func on_gather_progress(progress: float) -> void:
 	if _depleted:
 		return

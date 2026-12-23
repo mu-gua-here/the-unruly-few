@@ -257,6 +257,25 @@ func _ready():
 	_initial_navigation_pending = true
 	call_deferred("_request_initial_wander")
 
+## Host migration: the old host is gone, so this client's puppet becomes the real citizen (see Network._on_host_changed)
+func become_authoritative() -> void:
+	if not is_puppet:
+		return
+	is_puppet = false
+	_set_hidden_inside(false)
+	if net_position != Vector3.ZERO:
+		global_position = net_position
+	elif global_position == Vector3.ZERO and builder != null:
+		global_position = builder._citizen_spawn_position() # never heard where it was
+	health = net_health
+	data.job = "" # job sites and workplaces only knew their workers on the old host: free to be given work again
+	if not net_uninformed:
+		data.known_policy_version = PolicyEngine.board_version
+	if builder != null:
+		builder.citizens.append(self)
+	_initial_navigation_pending = true
+	_request_initial_wander()
+
 func _request_initial_wander() -> void:
 	# If the NavigationRegion3D is still registering its polygons with the server around the same
 	# time citizens spawn, the map's first sync can land on a later frame.
@@ -345,7 +364,9 @@ func _physics_process(delta):
 	
 	# Housing satisfaction eases toward 100 if housed, 0 if not
 	var housing_target = 100.0 if _has_housing else 50.0 # no home yet is neutral, a home is a bonus
-	data.housing_satisfaction = move_toward(data.housing_satisfaction, housing_target, delta * 20.0)
+	if not _is_overcrowded:
+		data.housing_satisfaction = move_toward(data.housing_satisfaction, housing_target, delta * 20.0)
+	_update_overcrowding_and_disease(delta)
 	
 	_update_mood(delta)
 	
@@ -430,10 +451,7 @@ func _physics_process(delta):
 	elif not nav_finished:
 		# Guards against the same "Invalid navigation index" error for targets that aren't
 		# wander points (chase, gather, push) -- those come from real object positions, so
-		# _wander_target()'s snapping doesn't cover them. If the river (or anything else)
-		# splits the navmesh into disconnected pieces, a target on the far side is legitimately
-		# unreachable and querying it every frame is what spams the engine error. Just coast
-		# to a stop instead of repeatedly asking for a path that will never exist.
+		# _wander_target()'s snapping doesn't cover them
 		if not nav_agent.is_target_reachable():
 			if is_gathering:
 				# Real seconds, not game seconds: at 8x speed a path the navigation server has simply not computed yet used to count
@@ -460,7 +478,7 @@ func _physics_process(delta):
 			var direction := _flat_direction(next)
 			var desired_velocity := Vector3(direction.x * actual_speed, 0.0, direction.z * actual_speed)
 			
-			if nav_agent.avoidance_enabled and not is_chasing_player:
+			if nav_agent.avoidance_enabled and not is_chasing_player and _unstick_detour_time <= 0.0 and not _is_at_gather_target() and not _is_at_stump_target():
 				nav_agent.set_velocity(desired_velocity)  # triggers velocity_computed -> _wanted_velocity
 			else:
 				_wanted_velocity = desired_velocity
@@ -494,6 +512,7 @@ func _physics_process(delta):
 	_try_unstick_jump(wanted, delta)
 	_update_stranded(delta)
 	_update_roof_drop(delta)
+	_update_drop_off(delta)
 
 	if wanted.length() > 0.0:
 		# Energy is spent for the effort actually made: a citizen that wants to move but is jammed against a wall, a log or the bank
@@ -602,14 +621,23 @@ func _arrive_in_shelter() -> void:
 # morning, or if the hut is pulled down (anything that turns is_resting off, see _physics_process).
 const HUT_HIDE_REACH := 3.6 # flat metres from the hut's centre within which arriving to sleep hides the citizen (farther off they just lie down where the path ended)
 const HUT_EXIT_DISTANCE := 3.4 # flat metres from the hut's centre where they reappear
+const OVERCROWD_HOUSING_DECAY := 4.0 # housing satisfaction lost per second in an overcrowded shelter
+const DISEASE_CHECK_INTERVAL := 5.0 # seconds between disease contraction / damage ticks
+const DISEASE_BASE_CHANCE := 0.01
+const DISEASE_OVER_FACTOR := 0.1
+const DISEASE_HEALTH_LOSS := 6.0
 var is_in_hut := false
 var _hut_center := Vector3.ZERO
+var _hut_id: String = ""
 var _hut_saved_layer := 0
 var _hut_saved_mask := 0
 var _hut_avoidance_was := false
+var _is_overcrowded := false
+var _disease_timer := 0.0
 
-func _enter_hut(hut_center: Vector3) -> void:
+func _enter_hut(hut_center: Vector3, shelter_id: String = "") -> void:
 	_hut_center = hut_center
+	_hut_id = shelter_id
 	_hut_avoidance_was = nav_agent.avoidance_enabled
 	nav_agent.avoidance_enabled = false
 	velocity = Vector3.ZERO
@@ -640,6 +668,8 @@ func _leave_hut() -> void:
 	velocity = Vector3.ZERO
 	_stranded_time = 0.0
 	_stuck_sample_time = 0.0
+	_hut_id = ""
+	_is_overcrowded = false
 	if not is_dead:
 		nav_agent.avoidance_enabled = _hut_avoidance_was # (a body keeps it off, see _on_death)
 	_set_hidden_inside(false)
@@ -671,10 +701,34 @@ func _tick_in_hut(delta: float) -> void:
 	_update_resting(delta)
 	_update_aging(delta)
 	_update_reproduction()
+	_update_overcrowding_and_disease(delta)
 	_update_mood(delta) # asleep in a hut still has a mood (a good night's rest is part of the energy term)
 	is_active = false
 	_tick_vitals(delta)
 	_publish_net_state(delta)
+
+
+func _update_overcrowding_and_disease(delta: float) -> void:
+	var over: int = builder.shelter_overcrowding(_hut_id) if is_in_hut and builder != null and _hut_id != "" else 0
+	_is_overcrowded = over > 0
+	if over > 0:
+		data.housing_satisfaction = clampf(data.housing_satisfaction - OVERCROWD_HOUSING_DECAY * delta, 0.0, 100.0)
+	if over > 0 or data.is_diseased:
+		_disease_timer += delta
+		while _disease_timer >= DISEASE_CHECK_INTERVAL:
+			_disease_timer -= DISEASE_CHECK_INTERVAL
+			if over > 0 and not data.is_diseased:
+				var chance: float = clampf(DISEASE_BASE_CHANCE + DISEASE_OVER_FACTOR * float(over), 0.0, 1.0)
+				if randf() < chance:
+					data.is_diseased = true
+			if data.is_diseased:
+				if health <= DISEASE_HEALTH_LOSS:
+					death_cause = "disease"
+				health -= DISEASE_HEALTH_LOSS
+				if is_dead:
+					break
+	else:
+		_disease_timer = 0.0
 
 func _on_velocity_computed(safe_velocity: Vector3):
 	_wanted_velocity = Vector3(safe_velocity.x, 0.0, safe_velocity.z)
@@ -1434,6 +1488,11 @@ func _update_building(delta: float) -> void:
 	var structure: Structure = builder.structures[site.structure_index]
 	energy = clamp(energy - structure.build_energy_required * delta, 0.0, 100.0)
 
+# The agent raises its path by -path_height_offset (to the capsule centre), and compares that raised path end with target_position
+# for both "reachable" and "arrived". So a navmesh point handed to it has to be raised the same way.
+func _agent_target(point: Vector3) -> Vector3:
+	return point + Vector3.UP * _feet_offset
+
 ## Every destination is snapped onto the navmesh here, so a raw prop / site / chase position (possibly in water or on a
 ## hut) can never make the path query start from or aim at a polygon that does not exist.
 func set_new_destination(target: Vector3):
@@ -1447,7 +1506,7 @@ func set_new_destination(target: Vector3):
 		return # a path just failed: don't ask again straight away (see _abandon_unreachable_path)
 	if not synced:
 		return # navmesh not synced yet: the policies ask again within half a second
-	if _has_nav_target and nav_agent.target_position.distance_squared_to(_swim_goal) < 0.04:
+	if _has_nav_target and nav_agent.target_position.distance_squared_to(_agent_target(_swim_goal)) < 0.04:
 		return # destination barely moved: avoid re-dirtying the NavigationAgent3D path
 	# Check the route BEFORE the NavigationAgent3D sees the target. The engine prints "Invalid navigation index or connection pointers"
 	# (is_reachable == false) the moment a path query is made towards a piece of navmesh that is not connected to this citizen's own, and
@@ -1460,7 +1519,7 @@ func set_new_destination(target: Vector3):
 		return
 	_dest_unreachable = false
 	_has_nav_target = true
-	nav_agent.target_position = _swim_goal
+	nav_agent.target_position = _agent_target(_swim_goal)
 
 # Cached reachability of the last destination (can_reach() is a full path query: repaths towards a prop that barely moved reuse it)
 var _dest_unreachable := false
@@ -1645,6 +1704,31 @@ func _update_roof_drop(delta: float) -> void:
 	_perched = false
 	_roof_exit = Vector3.INF
 
+# --- Raised under 2 m: walk off, then drop ------------------------------------------------------------------------------------
+# A citizen standing on something that is not navmesh (a bush top it spawned on, a prop) at most DROP_OFF_MAX_HEIGHT above the navmesh
+# walks toward the nearest navmesh point (_perched, see _guard_runaway). If it is still up there after DROP_OFF_WALK_TIME (a lip, a
+# jam) it is set down just past the edge at the same height and falls onto the navmesh, without fall damage. Higher up is left to the
+# other recoveries.
+const DROP_OFF_MAX_HEIGHT := 2.0
+const DROP_OFF_WALK_TIME := 1.5
+var _drop_exit := Vector3.INF
+var _drop_time := 0.0
+
+func _update_drop_off(delta: float) -> void:
+	if _drop_exit == Vector3.INF or not _perched or not is_on_floor() or collapsed or is_resting or is_clearing_stump:
+		_drop_time = 0.0
+		return
+	_no_fall_damage_until_ms = Time.get_ticks_msec() + 1500 # stepping off a drop this low must not hurt
+	_drop_time += delta
+	if _drop_time < DROP_OFF_WALK_TIME:
+		return
+	_drop_time = 0.0
+	_no_fall_damage_until_ms = Time.get_ticks_msec() + 4000
+	global_position = Vector3(_drop_exit.x, global_position.y + 0.1, _drop_exit.z)
+	velocity = Vector3.ZERO
+	_perched = false
+	_drop_exit = Vector3.INF
+
 var _hand_eat_timer := 0.0
 
 ## For a citizen that cannot walk to its food (stranded off the navmesh): eat what is right there, a few times a second at most
@@ -1679,7 +1763,7 @@ const STUCK_MIN_PROGRESS := 0.35 # fraction of the distance a walk should cover 
 const STUCK_JUMP_SPEED := 6.0
 const STUCK_JUMP_FORWARD := 3.0 # forward speed of the hop, so it carries them over the log instead of straight back down
 const STUCK_JUMP_COOLDOWN := 0.8
-const UNSTICK_DETOUR_TIME := 1.0
+const UNSTICK_DETOUR_TIME := 2.0
 const UNSTICK_DETOUR_ANGLE := deg_to_rad(85.0)
 var _stuck_sample_time := 0.0
 var _stuck_sample_pos := Vector3.ZERO
@@ -1732,7 +1816,8 @@ func _try_unstick_jump(wanted: Vector3, delta: float) -> void:
 	# Repeated failed jumps or running into a stacked logpile or placed structure: steer sideways around it instead of hopping in place
 	if _stuck_fail_count >= 1 or _is_blocked_by_pile() or _is_blocked_by_structure():
 		_unstick_detour_time = UNSTICK_DETOUR_TIME
-		_unstick_detour_sign = -_unstick_detour_sign
+		if _stuck_fail_count % 2 == 0:
+			_unstick_detour_sign = -_unstick_detour_sign
 		_stuck_cooldown = STUCK_JUMP_COOLDOWN
 		_stuck_fail_count += 1
 		return
@@ -1766,7 +1851,7 @@ func _guard_runaway(delta: float) -> void:
 	_off_navmesh = closest.distance_to(global_position) > OFF_NAVMESH_DISTANCE
 	if was_off and not _off_navmesh and _swim_goal != Vector3.ZERO:
 		_has_nav_target = true
-		nav_agent.target_position = _swim_goal # back on the navmesh: carry on to wherever they were last sent
+		nav_agent.target_position = _agent_target(_swim_goal) # back on the navmesh: carry on to wherever they were last sent
 	_near_navmesh = closest.distance_to(global_position) <= NAV_QUERY_TOLERANCE
 	_nav_closest = closest
 	_nav_closest_ok = true
@@ -1815,6 +1900,16 @@ func _guard_runaway(delta: float) -> void:
 				_perched = true
 				_perch_toward = flat_off
 				break
+	# Standing on something that is not navmesh (a bush top, a prop) less than DROP_OFF_MAX_HEIGHT above it: step off. The checks
+	# above only notice floors they recognise, so any raised floor that is within reach of the navmesh counts here too.
+	_drop_exit = Vector3.INF
+	if is_on_floor() and feet_above_navmesh > PERCH_HEIGHT and feet_above_navmesh <= DROP_OFF_MAX_HEIGHT \
+			and closest.distance_to(global_position) <= NAV_BACK_MAX_DISTANCE:
+		if not _perched:
+			_perched = true
+			_perch_toward = Vector3(closest.x - global_position.x, 0.0, closest.z - global_position.z)
+		if not _perched_on_log and _roof_exit == Vector3.INF:
+			_drop_exit = closest # (logs get the hop in _try_unstick_jump, huts the roof drop)
 	if _perched and not was_perched:
 		_perch_random_angle = randf() * TAU # (used if they are exactly on top of its centre)
 	# Off the navmesh on solid ground (a beach): the way back, but only if it is not downhill (no walking off ledges)
@@ -1847,6 +1942,7 @@ func _tick_off_navmesh(delta: float, in_fluid: bool) -> void:
 	_update_going_to_position(delta)
 	_update_stranded(delta)
 	_update_roof_drop(delta)
+	_update_drop_off(delta)
 	_hand_eat_tick(delta)
 	is_active = false
 	_tick_vitals(delta)
@@ -1996,7 +2092,7 @@ func _update_resting(delta: float) -> void:
 		set_new_destination(global_position) # stand still
 		_arrive_in_shelter()
 		if shelter_dist <= HUT_HIDE_REACH:
-			_enter_hut(shelter_pos)
+			_enter_hut(shelter_pos, _rest_shelter_id)
 		return
 	if _rest_elapsed > REST_GIVE_UP_TIME:
 		_stop_resting(REST_RETRY_DELAY) # can't get there (another random shelter is tried after the delay)

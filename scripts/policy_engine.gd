@@ -354,9 +354,10 @@ func _execute_assign_housing(b, citizen, resolved_target = null) -> bool:
 		return false
 
 	var structure: Structure = b.structures[target.structure_index]
-	if structure.residential_floors <= 0:
+	var max_res: int = structure.capacity if structure.capacity > 0 else structure.residential_floors
+	if max_res <= 0:
 		return false
-	if target.residents.size() >= structure.residential_floors:
+	if target.residents.size() >= max_res:
 		return false # no free slot at this specific building
 	if citizen.data.id in target.residents:
 		return true # already housed here
@@ -381,7 +382,8 @@ func _find_nearest_building_with_free_slot(b, pos: Vector3, type: int) -> Buildi
 		if type == Structure.Type.WORKPLACE:
 			has_room = instance.workers.size() < structure.capacity
 		else:
-			has_room = instance.residents.size() < structure.residential_floors
+			var max_res: int = structure.capacity if structure.capacity > 0 else structure.residential_floors
+			has_room = instance.residents.size() < max_res
 		if not has_room:
 			continue
 		var dist = pos.distance_squared_to(b.get_structure_position(id))
@@ -928,6 +930,8 @@ func _will_obey(citizen, action: Action, is_manual: bool) -> bool:
 	if strike != "":
 		last_failure = strike
 		return false
+	if is_manual:
+		return true
 	var now := Time.get_ticks_msec() / 1000.0
 	if not is_manual and float(citizen.get("_policy_refuse_until")) > now:
 		return false

@@ -107,7 +107,7 @@ func _touch(builder: Builder, id: String, origin: Vector3, reach: float, touchin
 	if not builder.can_ignite(id):
 		_contact.erase(id)
 		return
-	var pos := builder.get_fire_position(id)
+	var pos := builder.get_target_position(id)
 	if pos == Vector3.INF or _flat_distance(pos, origin) > reach:
 		return
 	touching[id] = true

@@ -8,7 +8,6 @@ extends CanvasLayer
 ## finger is tracked by its index, like the joystick), and the buttons themselves are mouse_filter = Ignore (visual only).
 
 const CONTEXT_POLL_INTERVAL := 0.1 # seconds between asking the player what's applicable (it scans citizens / corpses)
-const DROP_ALL_HOLD_MS := 900 # matches Player.DROP_ALL_HOLD: a longer press drops everything, a tap drops one
 const HIT_PADDING := 3.0 # px added around each button so thumbs don't miss
 const PRESSED_TINT := Color(0.7, 0.7, 0.7)
 const TAP_VIBRATE_MS := 18
@@ -29,7 +28,6 @@ const MOUSE_POINTER := -100 # pointer id for a real mouse (touchscreen laptops)
 }
 
 var _poll_timer := 0.0
-var _drop_down_ms := 0
 var _bindings: Dictionary = {} # Button -> {"down": Callable, "up": Callable}
 var _held: Dictionary = {} # pointer id (touch index / MOUSE_POINTER) -> Button it is holding
 
@@ -258,7 +256,6 @@ func _toggle_policy_editor() -> void:
 
 
 func _on_drop_down() -> void:
-	_drop_down_ms = Time.get_ticks_msec()
 	Input.action_press(&"drop") # tap drops one on down; holding >= DROP_ALL_HOLD drops all
 
 

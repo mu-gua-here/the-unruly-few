@@ -273,16 +273,23 @@ func apply_to_player(player_node: Node) -> void:
 		var inv = cached_profile.get("inventory", [])
 		var b := Globals.builder as Builder
 		if inv is Array and b != null:
+			if not b.world_physics_ready:
+				await b.physics_ready
+				if not is_instance_valid(player_node) or not is_instance_valid(b) or Globals.online_client:
+					return
 			var held: Array = player_node.get("_held_props")
-			if held is Array and held.is_empty():
+			if held is Array:
+				for existing in held:
+					if is_instance_valid(existing):
+						(existing as ResourceProp).consume()
+				held.clear()
 				for rtype_var in inv:
-					if held.size() >= ResourceProp.MAX_CARRY:
+					if held.size() >= ResourceProp.MAX_PLAYER_CARRY:
 						break
 					var rtype := String(rtype_var)
 					if rtype.is_empty():
 						continue
-					b.spawn_resource_prop(player_node.global_position, rtype, 1, true)
-					var prop := b.get_node_or_null(NodePath("Prop_%d" % b._prop_counter)) as ResourceProp
+					var prop := b.spawn_single_prop(player_node.global_position, rtype, 1, true)
 					if prop != null:
 						prop.grab()
 						held.append(prop)

@@ -10,7 +10,7 @@
 [ext_resource type="Texture2D" uid="uid://bive20rw27a2v" path="res://sprites/zone_confirm_icon.svg" id="8_zone_confirm"]
 [ext_resource type="Texture2D" uid="uid://8f5gkueg30fr" path="res://sprites/zone_cancel_icon.svg" id="9_zone_cancel"]
 [ext_resource type="Texture2D" uid="uid://c0v52u5afodli" path="res://sprites/torch_icon.svg" id="10_torch"]
-[ext_resource type="Texture2D" uid="uid://bfw1uq7dv8qog" path="res://sprites/grass-icon.png" id="11_hay"]
+[ext_resource type="Texture2D" uid="uid://dmhe30yolifgx" path="res://sprites/hay-icon.svg" id="11_hay"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_cancel"]
 content_margin_left = 18.0

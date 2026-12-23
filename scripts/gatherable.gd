@@ -39,6 +39,11 @@ func can_interact() -> bool:
 
 # --- Hooks for subclasses --------------------------------------------------------------------------------------------
 
+## The two kinds of resource. Easy ones (true: hay) come away with a single left click. Sturdy ones (false: trees,
+## bushes) have to be struck with the attack / destroy keys until they give way.
+func harvests_on_click() -> bool:
+	return false
+
 ## Nothing left to gather right now (a bare bush, or a regrows_in_place() gatherable waiting to regrow). Depleted objects are
 ## skipped by citizens and show no hint.
 func is_depleted() -> bool:

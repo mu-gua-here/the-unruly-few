@@ -1,9 +1,9 @@
 extends CanvasLayer
 ## Minecraft-style row of 10 small rounded slots at the bottom of the screen (nodes live in scenes/ui/inventory_bar.tscn).
 ## Build mode: the structures of the current page (keys 1-9 and 0 pick them).
-## Outside build mode: carried items fill the slots in the order they were picked up (no stacking), shown as icons. The torch is one of them: it takes the first free slot, and picking its slot equips it.
+## Outside build mode: carried items (including the torch) fill the slots in the order they were picked up (no stacking), shown as icons. Selecting the torch's slot holds it; a left click then lights it (see Player._try_click_equip_torch).
 
-const SLOT_COUNT := 10
+const SLOT_COUNT := ResourceProp.MAX_PLAYER_CARRY
 
 ## Hides the whole bar in play mode while nothing is held. Off = the empty slots stay on screen.
 @export var hide_when_empty := false
@@ -22,10 +22,10 @@ var _slots: Array[InventorySlot] = []
 var _zone_page := 0 # which page of 10 zones the slots show while zone tiles are being picked
 var _was_zone_editing := false
 var _carried_slots: Array = [] # fixed-index slots (ResourceProp or null) so removing an item leaves its slot empty instead of shifting later items forward
-var _torch_slot := -1 # the slot the player's torch sits in (-1 = no torch); not part of _carried_slots, which only tracks props
 var _last_signature := ""
 var _active_slot := -1 # outside build mode: the slot in hand (-1 = empty hand)
 var _mesh_thumbnails: Dictionary = {} # int (MeshLibrary item_id) -> ViewportTexture
+var _loading_screen: Node = null
 
 
 func _ready() -> void:
@@ -39,6 +39,7 @@ func _ready() -> void:
 	_cancel_button.pressed.connect(_on_zone_cancel_pressed)
 	_add_button.pressed.connect(_on_zone_brush_pressed.bind(false))
 	_erase_button.pressed.connect(_on_zone_brush_pressed.bind(true))
+	_loading_screen = get_tree().get_first_node_in_group("loading_screen")
 
 
 func _process(_delta: float) -> void:
@@ -55,7 +56,7 @@ func _process(_delta: float) -> void:
 		_add_button.set_pressed_no_signal(not builder.zone_edit_erase)
 		_erase_button.set_pressed_no_signal(builder.zone_edit_erase)
 	_was_zone_editing = zone_editing
-	var loading := get_tree().get_nodes_in_group("loading_screen").any(func(n: Node) -> bool: return n.has_method("is_showing") and bool(n.call("is_showing")))
+	var loading := is_instance_valid(_loading_screen) and _loading_screen.has_method("is_showing") and bool(_loading_screen.call("is_showing"))
 	visible = not loading and (zone_editing or building or not hide_when_empty)
 
 	# Number keys 1-9 and 0 pick a slot. In build mode the builder already handles them (structure selection).
@@ -64,8 +65,18 @@ func _process(_delta: float) -> void:
 			if Input.is_action_just_pressed("selection_%d" % i):
 				_select(i)
 
+	var active_prop: ResourceProp = null
+	if not building and not zone_editing and _active_slot >= 0 and _active_slot < SLOT_COUNT:
+		var candidate = _carried_slots[_active_slot]
+		if candidate is ResourceProp and is_instance_valid(candidate):
+			active_prop = candidate
+	if player != null and player.has_method("set_active_held_prop"):
+		player.set_active_held_prop(active_prop)
 	if player != null and player.has_method("set_torch_equipped"):
-		player.set_torch_equipped(_torch_slot >= 0 and _active_slot == _torch_slot)
+		var torch_active := active_prop != null and String(active_prop.get_meta("resource_type", "")) == "torch"
+		if "torch_in_hand" in player:
+			player.torch_in_hand = torch_active
+		player.set_torch_equipped(torch_active)
 
 	var signature := _signature(builder, building, carried)
 	if signature == _last_signature:
@@ -85,21 +96,18 @@ func _signature(builder: Builder, building: bool, carried: Array[String]) -> Str
 		var unlocked := ""
 		for i in SLOT_COUNT:
 			unlocked += "1" if (start + i < builder._hotbar_count and builder.is_unlocked(start + i)) else "0"
-		return "build|%s|%d|%d|%d|%s" % [builder.world != null, builder.hotbar_page, builder.index, builder._hotbar_count, unlocked]
+		return "build|%s|%d|%d|%d|%s" % [builder.structures != null, builder.hotbar_page, builder.index, builder._hotbar_count, unlocked]
 	return "carry|%d|%s" % [_active_slot, ",".join(carried)]
 
 
 # Keeps each carried item in its assigned slot index so removing an item leaves its slot empty instead of shifting later
-# items forward. The torch is assigned a slot the same way, the first time a player who owns one is seen.
+# items forward.
 func _sync_carried_slots(player) -> Array[String]:
 	var active_props: Array = []
 	if player != null and player.has_method("_carried_props"):
 		for item in player._carried_props(Globals.online_client):
 			if is_instance_valid(item):
 				active_props.append(item)
-
-	if _torch_slot < 0 and player != null and player.has_method("has_torch") and player.has_torch():
-		_torch_slot = _first_free_slot()
 
 	for i in SLOT_COUNT:
 		var existing = _carried_slots[i]
@@ -116,9 +124,6 @@ func _sync_carried_slots(player) -> Array[String]:
 	var types: Array[String] = []
 	types.resize(SLOT_COUNT)
 	for i in SLOT_COUNT:
-		if i == _torch_slot:
-			types[i] = "torch"
-			continue
 		var prop = _carried_slots[i]
 		types[i] = String(prop.get_meta("resource_type", "item")) if prop != null and is_instance_valid(prop) else ""
 	return types
@@ -126,7 +131,7 @@ func _sync_carried_slots(player) -> Array[String]:
 
 func _first_free_slot() -> int:
 	for i in SLOT_COUNT:
-		if i != _torch_slot and _carried_slots[i] == null:
+		if _carried_slots[i] == null:
 			return i
 	return -1
 
@@ -168,7 +173,7 @@ func _rebuild(builder: Builder, building: bool, carried: Array[String]) -> void:
 func _building_icon(builder: Builder, structure_index: int) -> Texture2D:
 	if structure_index >= 0 and structure_index < builder.structures.size() and builder.structures[structure_index].icon != null:
 		return builder.structures[structure_index].icon
-	var lib: MeshLibrary = builder.world.mesh_library if builder.world != null else null
+	var lib: MeshLibrary = builder.world.mesh_library if builder.structures != null else null
 	var item_id: int = builder._item_ids[structure_index] if structure_index < builder._item_ids.size() else GridMap.INVALID_CELL_ITEM
 	if lib != null and item_id != GridMap.INVALID_CELL_ITEM:
 		if _mesh_thumbnails.has(item_id):

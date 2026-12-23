@@ -1,4 +1,4 @@
-extends Node
+extends ModalWindow
 class_name PolicyEditor
 
 ## The policy editor (prototype): the player's rule book for the settlement, reached through the NoticeBoard.
@@ -44,9 +44,7 @@ const URGENCY_TIPS := [
 ## One action of the THEN list (policy_action_row.tscn)
 @export var action_row_scene: PackedScene
 
-@onready var _layer: CanvasLayer = %Layer
 @onready var _dim: ColorRect = %Dim
-@onready var _center: Control = $Layer/Center # full-screen holder of the panel; scaled (a container would reset its child's scale)
 @onready var _title: Label = %Title
 @onready var _close_button: Button = %CloseButton
 @onready var _online_note: Label = %OnlineNote
@@ -174,15 +172,6 @@ func _ready() -> void:
 
 # --- Opening and closing -----------------------------------------------------------------------------------------
 
-func _update_center_pivot() -> void:
-	_center.pivot_offset = _center.size * 0.5 # scale about the middle of the screen, so the panel stays centred
-
-func _view() -> Node:
-	return get_tree().get_first_node_in_group("view")
-
-func is_open() -> bool:
-	return _layer.visible
-
 ## Called by the NoticeBoard when the player reads the notices
 func open() -> void:
 	if is_open():
@@ -199,7 +188,6 @@ func open() -> void:
 	_tabs.visible = true
 	_apply_read_only(Globals.online_client)
 	_layer.visible = true
-	_set_paused(true)
 	# Back on the rule that was open last time (if it still exists), otherwise the first
 	var start: Policy = _source if PolicyEngine.policies.has(_source) else null
 	if start == null and not PolicyEngine.policies.is_empty():
@@ -229,7 +217,6 @@ func close() -> void:
 	_new_draft = false
 	_dirty = false
 	_layer.visible = false
-	_set_paused(false)
 	# The camera drops its pointer lock on its own as soon as the cursor is freed (view._sync_shift_lock_state), so putting
 	# the mouse mode back alone leaves the game thinking it isn't locked: restore it through the camera instead
 	var view := _view()
@@ -237,9 +224,6 @@ func close() -> void:
 		view.call("set_shift_lock", true)
 	else:
 		Input.mouse_mode = _prev_mouse_mode
-
-func _set_paused(_on: bool) -> void:
-	pass # menus disable gameplay input without pausing player/world physics
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
@@ -298,9 +282,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	open()
 
-func _on_dim_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		request_close()
+func _close_from_dim() -> void:
+	request_close()
 
 func _process(delta: float) -> void:
 	if not is_open():

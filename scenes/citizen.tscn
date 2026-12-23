@@ -28,9 +28,13 @@ mesh = SubResource("CapsuleMesh_3aquc")
 shape = SubResource("CapsuleShape3D_fhwll")
 
 [node name="NavigationAgent3D" type="NavigationAgent3D" parent="." unique_id=1087809605]
+path_desired_distance = 0.8
+target_desired_distance = 0.8
 avoidance_enabled = true
-neighbor_distance = 6.0
-max_neighbors = 6
+radius = 0.6
+neighbor_distance = 4.0
+max_neighbors = 4
+time_horizon_obstacles = 0.8
 avoidance_layers = 2
 avoidance_mask = 2
 

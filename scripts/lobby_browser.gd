@@ -6,14 +6,13 @@ class_name LobbyBrowser
 ## no scene for it; it inherits the main menu's theme.
 ##
 ## Worlds are GD-Sync lobbies named "<LOBBY_PREFIX>-<id>" (see network.gd). The host of each lobby publishes its player names in
-## the public lobby tag PLAYERS_TAG (names separated by new lines), which is what the bars show.
+## the public lobby tag Network.PLAYERS_TAG (names separated by new lines), which is what the bars show.
 
 ## The player picked a world. `lobby_name` is empty when `create_new` is true.
 signal lobby_chosen(lobby_name: String, create_new: bool)
 signal back_pressed
 
-const LOBBY_PREFIX := "TheUnrulyFew" # keep equal to Network.lobby_name
-const PLAYERS_TAG := "players"
+static var LOBBY_PREFIX := "TheUnrulyFew" # set from Globals.lobby_prefix() on open, matching Network.lobby_name
 const PLAYER_SEPARATOR := "\n"
 const LIST_TIMEOUT := 8.0 # seconds to wait for the lobby list
 const AUTO_REFRESH_SECONDS := 6.0
@@ -46,7 +45,13 @@ func _ready() -> void:
 	GDSync.lobbies_received.connect(_on_lobbies_received)
 
 
+func _exit_tree() -> void:
+	if GDSync.lobbies_received.is_connected(_on_lobbies_received):
+		GDSync.lobbies_received.disconnect(_on_lobbies_received)
+
+
 func open() -> void:
+	LOBBY_PREFIX = Globals.lobby_prefix()
 	visible = true
 	set_process(true)
 	_shown_signature = ""
@@ -371,23 +376,23 @@ func _parse_lobbies(lobbies: Array) -> Array[Dictionary]:
 	for item in lobbies:
 		if not item is Dictionary:
 			continue
-		var lobby: String = str(_field(item, ["Name", "name"], ""))
+		var lobby: String = str(Network.lobby_field(item, ["Name", "name"], ""))
 		if lobby != LOBBY_PREFIX and not lobby.begins_with(LOBBY_PREFIX + "-"):
 			continue
-		if bool(_field(item, ["HasPassword", "has_password"], false)):
+		if bool(Network.lobby_field(item, ["HasPassword", "has_password"], false)):
 			continue
-		var count := int(_field(item, ["PlayerCount", "player_count"], 0))
+		var count := int(Network.lobby_field(item, ["PlayerCount", "player_count"], 0))
 		if count <= 0:
 			continue # empty lobbies are about to disappear
-		var limit := int(_field(item, ["PlayerLimit", "player_limit"], Network.MAX_LOBBY_PLAYERS))
+		var limit := int(Network.lobby_field(item, ["PlayerLimit", "player_limit"], Network.MAX_LOBBY_PLAYERS))
 		limit = Network.MAX_LOBBY_PLAYERS if limit <= 0 else mini(limit, Network.MAX_LOBBY_PLAYERS)
 		var players: Array[String] = []
 		var title := ""
-		var tags = _field(item, ["Tags", "tags"], {})
+		var tags = Network.lobby_field(item, ["Tags", "tags"], {})
 		if tags is Dictionary and tags.has(Network.TITLE_TAG):
 			title = Network.sanitize_title(str(tags[Network.TITLE_TAG]))
-		if tags is Dictionary and tags.has(PLAYERS_TAG):
-			for raw in str(tags[PLAYERS_TAG]).split(PLAYER_SEPARATOR):
+		if tags is Dictionary and tags.has(Network.PLAYERS_TAG):
+			for raw in str(tags[Network.PLAYERS_TAG]).split(PLAYER_SEPARATOR):
 				var clean := Network.sanitize_name(raw)
 				if not clean.is_empty() and players.size() < MAX_SHOWN_PLAYERS:
 					players.append(clean)
@@ -402,13 +407,6 @@ func _parse_lobbies(lobbies: Array) -> Array[Dictionary]:
 			return a["count"] > b["count"]
 		return str(a["name"]) < str(b["name"]))
 	return entries
-
-
-static func _field(entry: Dictionary, keys: Array, fallback: Variant) -> Variant:
-	for key in keys:
-		if entry.has(key):
-			return entry[key]
-	return fallback
 
 
 func _render(entries: Array[Dictionary]) -> void:
