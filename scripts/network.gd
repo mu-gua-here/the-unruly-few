@@ -603,6 +603,10 @@ func _set_network_boxes(world_text: String, code_text := "", players_text := "")
 	_last_status = key
 	if status_label != null:
 		status_label.text = world_text
+		var world_panel := status_label.get_parent() as Control
+		if world_panel != null:
+			# Hide the bare "Offline" pill in intentional solo play so it doesn't look disconnected/unfinished
+			world_panel.visible = world_text != "" and not (world_text == "Offline" and Globals.menu_offline)
 	if code_label != null:
 		code_label.text = code_text
 		var code_panel := code_label.get_parent() as CanvasItem
@@ -898,7 +902,7 @@ func _on_lobby_joined(_name: String) -> void:
 		_awaiting_snapshot = not _snapshot_received
 		if _awaiting_snapshot:
 			_snapshot_left = SNAPSHOT_TIMEOUT
-			_snapshot_retry_left = 4.0
+			_snapshot_retry_left = 0.5
 			_loading_stage("Receiving the world ...", 0.85)
 		else:
 			_finish_loading()
@@ -923,6 +927,7 @@ func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 				prop.become_authoritative()
 		# Before the empty check below: the old host's citizens are puppets here until adopted
 		get_tree().call_group("citizen", "become_authoritative")
+		get_tree().call_group("corpse", "become_authoritative") # bodies the old host had: take them over too
 		var builder := Globals.builder as Builder
 		if builder != null and not _snapshot_received and builder.citizens.is_empty():
 			builder.spawn_citizens(builder.starting_citizens)

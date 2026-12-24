@@ -291,7 +291,7 @@ mesh = SubResource("Mesh_roof")
 shape = SubResource("ConcavePolygonShape3D_hiamg")
 
 [node name="FrontTitle" type="Label3D" parent="." unique_id=1540334924]
-transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 2.22, 0.08)
+transform = Transform3D(0.62, 0, 0, 0, 0.62, 0, 0, 0, 0.62, 0, 2.22, 0.08)
 pixel_size = 0.009
 modulate = Color(0.97, 0.9, 0.7, 1)
 outline_modulate = Color(0.18, 0.08, 0.05, 1)
@@ -349,7 +349,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.03, -0.06, 0.012)
 mesh = SubResource("D_line_short")
 
 [node name="BackTitle" type="Label3D" parent="." unique_id=1374096315]
-transform = Transform3D(-0.5, 0, -4.371139e-08, 0, 0.5, 0, 4.371139e-08, 0, -0.5, 0, 2.22, -0.082245454)
+transform = Transform3D(-0.62, 0, -5.420212e-08, 0, 0.62, 0, 5.420212e-08, 0, -0.62, 0, 2.22, -0.082245454)
 pixel_size = 0.009
 modulate = Color(0.97, 0.9, 0.7, 1)
 outline_modulate = Color(0.18, 0.08, 0.05, 1)
@@ -432,15 +432,27 @@ visible = false
 cast_shadow = 0
 mesh = SubResource("Mesh_prompt_back")
 
+[node name="StatusFrame" type="MeshInstance3D" parent="." unique_id=250010404]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.5, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("Mesh_prompt_frame")
+
+[node name="StatusBack" type="MeshInstance3D" parent="." unique_id=250010405]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.5, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("Mesh_prompt_back")
+
 [node name="Status" type="Label3D" parent="." unique_id=250010403]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.5, 0)
 visible = false
-pixel_size = 0.006
+pixel_size = 0.0068
 billboard = 1
 no_depth_test = true
 render_priority = 3
 outline_render_priority = 2
-modulate = Color(1, 0.72, 0.35, 1)
+modulate = Color(1, 0.93, 0.72, 1)
 outline_modulate = Color(0.18, 0.08, 0.05, 1)
 font = ExtResource("2_font")
 font_size = 44

@@ -14,12 +14,12 @@ class_name NoticeBoard
 
 signal opened
 
-## How close the player must stand (flat distance from the board's centre) to read the notices
-@export var reach := 3.5
+## How close the player must stand (3D distance from the board's centre) to read the notices
+@export var reach := 2.5
 ## Fallback only: how close a citizen must stand (flat distance) to hear the rules while NO gathering zone exists
 @export var hearing_radius := 4.5
 ## Within this flat distance of the player the "N citizens haven't heard" line is shown over the board
-@export var status_range := 16.0
+@export var status_range := 28.0
 
 const PROMPT_Y := 3.6
 const FADE_SPEED := 6.0
@@ -33,6 +33,8 @@ const COLOR_ASSEMBLY := Color(1.0, 0.38, 0.2)
 @onready var _prompt_back: MeshInstance3D = get_node_or_null("PromptBack")
 @onready var _prompt_frame: MeshInstance3D = get_node_or_null("PromptFrame")
 @onready var _status: Label3D = get_node_or_null("Status")
+@onready var _status_back: MeshInstance3D = get_node_or_null("StatusBack")
+@onready var _status_frame: MeshInstance3D = get_node_or_null("StatusFrame")
 @onready var _beam: MeshInstance3D = get_node_or_null("Beam")
 @onready var _light: OmniLight3D = get_node_or_null("BeamLight")
 
@@ -57,11 +59,15 @@ func _ready() -> void:
 		_prompt_frame.visible = false
 	if _status != null:
 		_status.visible = false
+	if _status_back != null:
+		_status_back.visible = false
+	if _status_frame != null:
+		_status_frame.visible = false
 	PolicyEngine.awareness_changed.connect(_refresh_awareness)
 	_refresh_awareness()
 
 func _process(delta: float) -> void:
-	var near := _player_in_reach() and not _editor_open()
+	var near := _is_closest_board_in_reach() and not _editor_open()
 	_prompt_alpha = move_toward(_prompt_alpha, 1.0 if near else 0.0, delta * FADE_SPEED)
 	_update_prompt()
 	_awareness_timer -= delta
@@ -77,7 +83,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_E:
 		return
-	if not _player_in_reach() or _editor_open():
+	if not _is_closest_board_in_reach() or _editor_open():
 		return
 	get_viewport().set_input_as_handled()
 	open_policy_editor()
@@ -97,8 +103,7 @@ func open_policy_editor() -> void:
 
 ## Close enough to read the notices (what a citizen needs to learn the latest rules)
 func is_within_hearing(pos: Vector3) -> bool:
-	var offset: Vector3 = pos - global_position
-	return Vector2(offset.x, offset.z).length() <= hearing_radius
+	return pos.distance_to(global_position) <= hearing_radius
 
 ## Where a citizen called to the board walks to: just in front of it (the board faces its local +Z)
 func reading_spot() -> Vector3:
@@ -114,8 +119,26 @@ func _player_in_reach() -> bool:
 	var player = Globals.player
 	if player == null:
 		return false
-	var offset: Vector3 = player.global_position - global_position
-	return Vector2(offset.x, offset.z).length() <= reach
+	return player.global_position.distance_to(global_position) <= reach
+
+func _is_closest_board_in_reach() -> bool:
+	var player = Globals.player
+	if player == null:
+		return false
+	var p_pos: Vector3 = player.global_position
+	var my_dist_sq := p_pos.distance_squared_to(global_position)
+	if my_dist_sq > reach * reach:
+		return false
+	for group in ["policy_board", "feedback_board"]:
+		for node in get_tree().get_nodes_in_group(group):
+			if node == self or not (node is Node3D) or not is_instance_valid(node):
+				continue
+			var other := node as Node3D
+			var other_reach: float = float(other.get("reach")) if other.get("reach") != null else 0.0
+			var other_dist_sq := p_pos.distance_squared_to(other.global_position)
+			if other_dist_sq <= other_reach * other_reach and other_dist_sq < my_dist_sq:
+				return false
+	return true
 
 
 # --- The prompt, the status line and the beam --------------------------------------------------------------------
@@ -160,15 +183,23 @@ func _update_status() -> void:
 	var player = Globals.player
 	var near := false
 	if player != null:
-		var offset: Vector3 = player.global_position - global_position
-		near = Vector2(offset.x, offset.z).length() <= status_range
-	_status.visible = near and _uninformed > 0 and not _editor_open()
-	if not _status.visible:
+		near = player.global_position.distance_to(global_position) <= status_range
+	var _show := near and _uninformed > 0 and not _editor_open()
+	_status.visible = _show
+	if _status_back != null:
+		_status_back.visible = _show
+	if _status_frame != null:
+		_status_frame.visible = _show
+	if not _show:
 		return
+	var y := 4.5 + sin(Time.get_ticks_msec() * 0.0025) * 0.05
+	_place(_status, y)
+	_place(_status_back, y)
+	_place(_status_frame, y)
 	if _assembly_on():
-		_status.text = "Assembly called: %d of %d still to arrive" % [_uninformed, _total]
+		_status.text = "Assembly: %d of %d to arrive" % [_uninformed, _total]
 	else:
-		_status.text = "%d of %d citizens haven't read the notices" % [_uninformed, _total]
+		_status.text = "%d unread  ·  [E] Notices" % [_uninformed]
 
 ## The beam eases towards what the board needs right now
 func _update_beam(delta: float) -> void:

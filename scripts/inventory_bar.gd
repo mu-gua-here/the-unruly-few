@@ -23,7 +23,7 @@ var _zone_page := 0 # which page of 10 zones the slots show while zone tiles are
 var _was_zone_editing := false
 var _carried_slots: Array = [] # fixed-index slots (ResourceProp or null) so removing an item leaves its slot empty instead of shifting later items forward
 var _last_signature := ""
-var _active_slot := -1 # outside build mode: the slot in hand (-1 = empty hand)
+var _active_slot := 0 # outside build mode: the slot in hand (-1 = empty hand, 0 = item #1)
 var _mesh_thumbnails: Dictionary = {} # int (MeshLibrary item_id) -> ViewportTexture
 var _loading_screen: Node = null
 
@@ -72,11 +72,6 @@ func _process(_delta: float) -> void:
 			active_prop = candidate
 	if player != null and player.has_method("set_active_held_prop"):
 		player.set_active_held_prop(active_prop)
-	if player != null and player.has_method("set_torch_equipped"):
-		var torch_active := active_prop != null and String(active_prop.get_meta("resource_type", "")) == "torch"
-		if "torch_in_hand" in player:
-			player.torch_in_hand = torch_active
-		player.set_torch_equipped(torch_active)
 
 	var signature := _signature(builder, building, carried)
 	if signature == _last_signature:
@@ -146,9 +141,13 @@ func _rebuild(builder: Builder, building: bool, carried: Array[String]) -> void:
 			var number := (i + 1) % 10
 			if zone_start + i >= types.size():
 				_slots[i].show_empty(number, false)
+				_slots[i].tooltip_text = ""
 			else:
 				var zone: int = types[zone_start + i]
-				_slots[i].show_item(number, ZoneMap.label(zone), 0, zone == builder.zone_edit_type, false, null, ZoneMap.color(zone))
+				var is_active := zone == builder.zone_edit_type
+				var zlabel := ZoneMap.label(zone)
+				_slots[i].show_item(number, zlabel, 0, is_active, not is_active, null, ZoneMap.color(zone))
+				_slots[i].tooltip_text = "%s — click to paint this zone" % zlabel
 		return
 	if building:
 		var start := builder.hotbar_page * SLOT_COUNT
@@ -156,18 +155,37 @@ func _rebuild(builder: Builder, building: bool, carried: Array[String]) -> void:
 			var s := start + i
 			if s >= builder._hotbar_count:
 				_slots[i].show_empty((i + 1) % 10, false)
+				_slots[i].tooltip_text = ""
 			else:
-				_slots[i].show_item((i + 1) % 10, builder.structures[s].get_display_name().capitalize(), 0, s == builder.index, not builder.is_unlocked(s), _building_icon(builder, s))
+				var bname := builder.structures[s].get_display_name().capitalize()
+				var locked := not builder.is_unlocked(s)
+				_slots[i].show_item((i + 1) % 10, bname, 0, s == builder.index, locked, _building_icon(builder, s))
+				_slots[i].tooltip_text = "%s (locked — unlock via Tribal Wisdom [G])" % bname if locked else bname
 		return
 
+	var has_active_item := _active_slot >= 0 and _active_slot < SLOT_COUNT and carried[_active_slot] != ""
 	for i in SLOT_COUNT:
 		var number := (i + 1) % 10
 		var selected := i == _active_slot
 		if carried[i] != "":
 			var rtype: String = carried[i]
-			_slots[i].show_item(number, "Log" if rtype == "wood" else rtype.capitalize(), 0, selected, false, item_icons.get(rtype) as Texture2D)
+			var display := "Log" if rtype == "wood" else rtype.capitalize()
+			_slots[i].show_item(number, display, 0, selected, false, item_icons.get(rtype) as Texture2D)
+			match rtype:
+				"wood":
+					_slots[i].tooltip_text = "Log — drop in Log stockpile [Q]"
+				"food":
+					_slots[i].tooltip_text = "Food — drop in Food stockpile [Q]"
+				"hay":
+					_slots[i].tooltip_text = "Hay — drop in Hay stockpile [Q]"
+				"torch":
+					_slots[i].tooltip_text = "Torch — hold [I] by a flame to light, [Q] to throw away"
+				_:
+					_slots[i].tooltip_text = display
 		else:
 			_slots[i].show_empty(number, selected)
+			_slots[i].modulate.a = 0.65 if (has_active_item and not selected) else 1.0
+			_slots[i].tooltip_text = ""
 
 
 func _building_icon(builder: Builder, structure_index: int) -> Texture2D:

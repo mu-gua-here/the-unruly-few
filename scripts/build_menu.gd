@@ -20,8 +20,8 @@ const CHIP_ENERGY := Color(0.95, 0.76, 0.25, 1.0)
 const CHIP_DEMOLISH := Color(0.88, 0.32, 0.32, 1.0)
 const CHIP_GOOD := Color(0.37, 0.83, 0.37, 1.0)
 
-const ICON_WOOD := "res://sprites/log-icon.png"
-const ICON_FOOD := "res://sprites/fruit.png"
+const ICON_WOOD := "res://sprites/log-icon.svg"
+const ICON_FOOD := "res://sprites/fruit.svg"
 const ICON_HAY := "res://sprites/hay-icon.svg"
 const ICON_ENERGY := "res://sprites/hud_energy.svg"
 const ICON_POP := "res://sprites/hud_population.svg"
@@ -472,7 +472,7 @@ func _make_stat_chip(icon_path: String, label_text: String, accent: Color) -> Pa
 			icon.custom_minimum_size = Vector2(20, 20)
 			icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			if icon_path.ends_with(".svg"):
+			if icon_path.ends_with(".svg") and icon_path != ICON_WOOD and icon_path != ICON_FOOD:
 				icon.modulate = accent
 			hbox.add_child(icon)
 

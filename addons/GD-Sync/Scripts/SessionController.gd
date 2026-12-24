@@ -266,8 +266,6 @@ func is_caller_permitted(permission : int, caller_id : int = -1) -> bool:
 		return true
 	if caller_id < 0:
 		caller_id = _incoming_caller_id
-	if caller_id < 0 and !connection_controller.is_local():
-		caller_id = sender_id
 	if caller_id < 0:
 		return false
 	var host_id : int = connection_controller.host

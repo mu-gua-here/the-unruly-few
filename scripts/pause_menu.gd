@@ -316,6 +316,12 @@ func open() -> void:
 	_load_button.visible = offline
 	_load_button.disabled = not SaveManager.any_slot_exists()
 	_show_page(_main_page)
+	var mode_label := get_node_or_null("%GameModeLabel") as Label
+	if mode_label != null:
+		var mode_names := {"coop": "Co-op", "peaceful": "Peaceful", "competitive": "Competitive"}
+		var mode_key := "peaceful" if Globals.is_offline() else Globals.game_mode
+		var mode_text: String = mode_names.get(mode_key, mode_key.capitalize())
+		mode_label.text = ("Offline · " if Globals.is_offline() else "Online · ") + mode_text
 	_menu.visible = true
 	_set_paused(true)
 

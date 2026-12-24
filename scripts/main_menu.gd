@@ -35,7 +35,7 @@ const LOAD_SHARE := 0.35 # how much of the loading bar the scene load fills; Net
 var _loading_scene := false
 var _signup_mode := false
 var _needs_verification := false
-var _browser: LobbyBrowser
+@onready var _browser: LobbyBrowser = %LobbyBrowser
 
 
 func _ready() -> void:
@@ -68,8 +68,6 @@ func _ready() -> void:
 	_offline.pressed.connect(_start.bind(true))
 	_quit.pressed.connect(_on_quit_pressed)
 
-	_browser = LobbyBrowser.new()
-	add_child(_browser)
 	_browser.lobby_chosen.connect(_on_lobby_chosen)
 	_browser.back_pressed.connect(_close_browser)
 

@@ -84,7 +84,6 @@ mesh = SubResource("Mesh_head")
 
 [node name="Flame" type="GPUParticles3D" parent="." unique_id=700001004]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
-visible = false
 emitting = false
 amount = 24
 lifetime = 0.5
@@ -93,7 +92,6 @@ draw_pass_1 = SubResource("Quad_flame")
 
 [node name="Light" type="OmniLight3D" parent="." unique_id=700001005]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
-visible = false
 light_color = Color(1, 0.62, 0.28, 1)
 light_energy = 3.0
 omni_range = 12.0
@@ -101,6 +99,5 @@ omni_range = 12.0
 [node name="FireDamage" type="Node" parent="." unique_id=700001030]
 process_mode = 4
 script = ExtResource("2_firedamage")
-entity_dps = 4.0
-ignite_seconds = 1.5
+ignite_seconds = 1.0
 ignite_from_clients = true

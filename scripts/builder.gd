@@ -458,10 +458,9 @@ func _find_item(item_name: String, lib: MeshLibrary = null) -> int:
 func _register_authored_cells() -> void:
 	# Competitive starts from nothing; co-op and peaceful keep the hand-placed settlement
 	var competitive := Globals.game_mode == "competitive"
-	if competitive:
-		var bonfire := get_parent().find_child("Bonfire", true, false)
-		if bonfire != null:
-			bonfire.queue_free()
+	if competitive: # no starting gathering area; the bonfire (which follows it) stays hidden until a player zones one
+		for cell in zones.cells_of(ZoneMap.Type.GATHERING):
+			zones.set_type(cell, ZoneMap.Type.NONE)
 	var claimed: Dictionary = {}
 	for i in structures.size():
 		var item := _item_ids[i] if i < _item_ids.size() else GridMap.INVALID_CELL_ITEM
@@ -584,8 +583,8 @@ func pick_stump_node_at(screen_pos: Vector2) -> Node3D:
 	var best := 1.2
 	for candidate in get_tree().get_nodes_in_group("depleted_object"):
 		var stump := candidate as Node3D
-		if stump != null and not stump.is_queued_for_deletion() and flat_distance(stump.global_position, hit.position) < best:
-			best = flat_distance(stump.global_position, hit.position)
+		if stump != null and not stump.is_queued_for_deletion() and stump.global_position.distance_to(hit.position) < best:
+			best = stump.global_position.distance_to(hit.position)
 			found = stump
 	return found
 
@@ -2890,6 +2889,19 @@ func shelter_overcrowding(shelter_id: String) -> int:
 		return 0
 	return maxi(shelter_occupants(shelter_id) - cap, 0)
 
+## Citizens who have a place in a shelter tonight: inside it, lying beside it, or still walking to it. Used to choose a
+## bed, so several walkers do not all claim the last one. (Overcrowding itself only counts those inside.)
+func shelter_claims(shelter_id: String, except_citizen_id: String) -> int:
+	var count := 0
+	for c in citizens:
+		if not is_instance_valid(c) or c.get("is_dead") == true or c.data == null or c.data.id == except_citizen_id:
+			continue
+		var inside: bool = c.get("is_in_hut") == true and c.get("_hut_id") == shelter_id
+		var claimed: bool = (c.get("is_heading_to_rest") == true or c.get("is_resting") == true) and c.get("_rest_shelter_id") == shelter_id
+		if inside or claimed:
+			count += 1
+	return count
+
 ## The shelter a citizen sleeps in tonight: their assigned home if it has room, otherwise a random shelter with space.
 ## Only falls back to the least-crowded full shelter when every shelter is full. NO_ID if there are no shelters.
 func pick_shelter(citizen_id: String) -> String:
@@ -2901,7 +2913,7 @@ func pick_shelter(citizen_id: String) -> String:
 	for id in all:
 		if citizen_id in (buildings[id] as BuildingInstance).residents:
 			home_id = id
-		if shelter_occupants(id) < structure_capacity(id):
+		if shelter_claims(id, citizen_id) < structure_capacity(id):
 			open.append(id)
 	if home_id != NO_ID and home_id in open:
 		return home_id
@@ -2909,9 +2921,9 @@ func pick_shelter(citizen_id: String) -> String:
 		return open[randi() % open.size()]
 	# Every shelter is full: pick the least overcrowded one (preferring assigned home on a tie)
 	var best_id := home_id if home_id != NO_ID else all[0]
-	var best_over := shelter_overcrowding(best_id)
+	var best_over := shelter_claims(best_id, citizen_id) - structure_capacity(best_id)
 	for id in all:
-		var over := shelter_overcrowding(id)
+		var over := shelter_claims(id, citizen_id) - structure_capacity(id)
 		if over < best_over:
 			best_over = over
 			best_id = id
@@ -2922,7 +2934,7 @@ func nearby_shelter_id(pos: Vector3) -> String:
 	var best_id := NO_ID
 	var best_dist := shelter_reach
 	for id in shelter_ids():
-		var d := flat_distance(pos, get_structure_position(id))
+		var d := pos.distance_to(get_structure_position(id))
 		if d <= best_dist:
 			best_dist = d
 			best_id = id
@@ -3013,7 +3025,9 @@ func goal_on_main_island(goal: Vector3) -> bool:
 			return true
 		_reach_ref = NavigationServer3D.map_get_closest_point(_map, origin)
 	var snapped_goal := NavigationServer3D.map_get_closest_point(_map, goal)
-	var path := NavigationServer3D.map_get_path(_map, _reach_ref, snapped_goal, true)
+	if not _reach_ref.is_finite() or not snapped_goal.is_finite():
+		return true
+	var path := NavigationServer3D.map_get_path(_map, _reach_ref, snapped_goal, false)
 	var ok := not path.is_empty() and path[path.size() - 1].distance_to(snapped_goal) < 1.0
 	_cell_on_main[cell] = ok
 	return ok
@@ -3689,8 +3703,7 @@ func _builder_labor_in_range(site: ConstructionSite) -> float:
 		if node == null or not is_instance_valid(node):
 			continue
 		var reach := PLAYER_WORK_REACH if builder_id.begins_with("player_") else BUILD_LABOR_REACH
-		var offset := Vector2(node.global_position.x - site.position.x, node.global_position.z - site.position.z)
-		if offset.length_squared() <= reach * reach:
+		if node.global_position.distance_squared_to(site.position) <= reach * reach:
 			count += PolicyEngine.LEADER_WORK_MULTIPLIER if PolicyEngine.is_job_leader(node) else 1.0
 	return count
 
@@ -3736,7 +3749,7 @@ func _absorb_loose_site_resources(site_id: String, site: ConstructionSite, struc
 			continue
 		if int(site.resources_committed.get(resource_type, 0)) >= int(structure.build_cost[resource_type]):
 			continue
-		if flat_distance(prop.global_position, site.position) <= SITE_DELIVERY_REACH:
+		if prop.global_position.distance_to(site.position) <= SITE_DELIVERY_REACH:
 			deliver_site_resource(site_id, resource_type, prop, true)
 
 func deliver_site_resource(site_id: String, resource_type: String, prop: ResourceProp, allow_loose: bool = false) -> bool:
@@ -3923,7 +3936,7 @@ func pick_site_in_screen(screen_pos: Vector2, from_pos: Vector3, reach: float) -
 	var best_dist := INF
 	for id in construction_sites.keys():
 		var site_pos: Vector3 = construction_sites[id].position
-		if flat_distance(site_pos, from_pos) > reach:
+		if site_pos.distance_to(from_pos) > reach:
 			continue
 		if not screen_point_over_site(id, screen_pos):
 			continue

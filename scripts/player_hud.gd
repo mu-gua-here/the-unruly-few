@@ -18,17 +18,12 @@ class_name PlayerHUD
 @export var energy_bar: ProgressBar
 @export var energy_label: Label
 @export var citizen_stats_bar: HBoxContainer
+@export var guide_panel: PanelContainer
+@export var guide_label: Label
+@export var guide_close_button: Button
 @export var clock_label: Label ## top-left in-game clock (12h). Show/hide it with the toggle_clock action (T)
 @export var day_night: DayNightCycle ## where the in-game time of day is read from
 
-const STAT_ICONS := {
-	"population": "res://sprites/hud_population.svg",
-	"health": "res://sprites/hud_health.svg",
-	"hunger": "res://sprites/hud_hunger.svg",
-	"energy": "res://sprites/hud_energy.svg",
-	"happiness": "res://sprites/hud_happiness.svg",
-	"approval": "res://sprites/hud_approval.svg",
-}
 const STAT_WARN_BELOW := 60.0
 const STAT_BAD_BELOW := 30.0
 
@@ -83,13 +78,28 @@ var _energy_intensity := 0.0
 var _last_clock_minute := -1
 var _citizen_stats_timer := 0.0
 
+# Non-modal first-load breadcrumb loop: VOICES [E] -> NOTICES [E]
+const GUIDE_VOICES := 0
+const GUIDE_NOTICES := 1
+const GUIDE_DONE := 2
+var _guide_step := GUIDE_VOICES
+var _guide_feedback_board: Node = null
+var _guide_notice_board: Node = null
+
 
 func _ready() -> void:
 	_vignette_mat = vignette.material as ShaderMaterial
 	vignette.visible = false
 	_energy_vignette_mat = energy_vignette.material as ShaderMaterial
 	energy_vignette.visible = false
-	_init_stat_icons()
+	if guide_panel != null:
+		guide_panel.visible = false
+	if guide_close_button != null:
+		guide_close_button.pressed.connect(func():
+			_guide_step = GUIDE_DONE
+			if guide_panel != null:
+				guide_panel.visible = false
+		)
 	_update_citizen_stats()
 	_try_bind_player()
 
@@ -102,6 +112,7 @@ func _process(delta: float) -> void:
 		_update_citizen_stats()
 	if _player == null:
 		_try_bind_player() # the Player registers itself with Globals in its own _ready()
+	_update_guide_chip()
 
 	var health_severity := _health_severity()
 	if _flash > 0.0:
@@ -198,16 +209,40 @@ func _update_citizen_stats() -> void:
 		_set_stat_chip(chip_name, value, color)
 
 
-func _init_stat_icons() -> void:
-	if citizen_stats_bar == null:
+func _update_guide_chip() -> void:
+	if guide_panel == null or _guide_step == GUIDE_DONE:
 		return
-	for key in STAT_ICONS:
-		var chip := citizen_stats_bar.get_node_or_null(String(key).capitalize())
-		if chip == null:
-			continue
-		var icon := chip.get_node_or_null("HBox/Icon") as TextureRect
-		if icon != null:
-			icon.texture = load(STAT_ICONS[key]) as Texture2D
+	if _guide_feedback_board == null:
+		_guide_feedback_board = get_tree().get_first_node_in_group("feedback_board")
+		if _guide_feedback_board != null and _guide_feedback_board.has_signal("opened"):
+			_guide_feedback_board.opened.connect(func():
+				if _guide_step == GUIDE_VOICES:
+					_guide_step = GUIDE_NOTICES if PolicyEngine.board_version == 0 else GUIDE_DONE
+			)
+	if _guide_notice_board == null:
+		_guide_notice_board = get_tree().get_first_node_in_group("policy_board")
+		if _guide_notice_board != null and _guide_notice_board.has_signal("opened"):
+			_guide_notice_board.opened.connect(func():
+				_guide_step = GUIDE_DONE
+			)
+	if _guide_step == GUIDE_NOTICES and PolicyEngine.board_version > 0:
+		_guide_step = GUIDE_DONE
+	if _guide_step == GUIDE_DONE or Globals.is_gameplay_input_blocked() or _player == null:
+		guide_panel.visible = false
+		return
+	guide_panel.visible = true
+	if guide_label == null:
+		return
+	if _guide_step == GUIDE_VOICES:
+		var count := 0
+		if _guide_feedback_board != null and _guide_feedback_board.has_method("complaint_count"):
+			count = int(_guide_feedback_board.complaint_count())
+		if count > 0:
+			guide_label.text = "%d citizen %s  ·  Visit VOICES [E]" % [count, "complaint" if count == 1 else "complaints"]
+		else:
+			guide_label.text = "Hear your citizens  ·  Visit VOICES [E]"
+	else:
+		guide_label.text = "Set your first rule  ·  Visit NOTICES [E]"
 
 
 func _set_stat_chip(chip_name: String, value_text: String, color: Color) -> void:

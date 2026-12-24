@@ -24,14 +24,20 @@ class_name FireDamage
 
 const TICK := 0.5
 const HEIGHT_REACH := 3.0 # an entity this far above / below the flame is not in contact
+const TOUCH_FALLBACK_RADIUS := 0.8 # used only if the burning source has no colliding body hit by slide collision
 
 var _timer := randf() * TICK
 var _contact: Dictionary = {} # id -> seconds in contact so far
 
 
 func _ready() -> void:
+	add_to_group("flame") # unlit torches look here for something to light from
 	if source == null:
 		source = get_parent() as Node3D
+
+
+func is_burning() -> bool:
+	return process_mode != Node.PROCESS_MODE_DISABLED and source != null and source.is_visible_in_tree()
 
 
 func _process(delta: float) -> void:
@@ -61,8 +67,9 @@ func _burn_entities(origin: Vector3) -> void:
 		if entity == immune or not is_instance_valid(entity):
 			continue
 		var body := entity as Node3D
-		if body == null or _flat_distance(body.global_position, origin) > radius \
-				or absf(body.global_position.y - origin.y) > HEIGHT_REACH:
+		if body == null or absf(body.global_position.y - origin.y) > HEIGHT_REACH:
+			continue
+		if not _is_touching_fire(body, origin):
 			continue
 		if entity == Globals.player and Globals.dev_mode:
 			continue
@@ -117,6 +124,18 @@ func _touch(builder: Builder, id: String, origin: Vector3, reach: float, touchin
 		builder.ignite_target(id)
 	else:
 		_contact[id] = time
+
+
+func _is_touching_fire(body: Node3D, origin: Vector3) -> bool:
+	if body is CharacterBody3D:
+		var cb := body as CharacterBody3D
+		var owner_node: Node = source.get_parent() if (source != null and source.get_parent() != null and source is StructureFire) else source
+		for i in cb.get_slide_collision_count():
+			var col := cb.get_slide_collision(i).get_collider()
+			if col is Node and owner_node != null and (col == owner_node or owner_node.is_ancestor_of(col as Node)):
+				return true
+	var tight_reach := minf(radius, TOUCH_FALLBACK_RADIUS)
+	return _flat_distance(body.global_position, origin) <= tight_reach
 
 
 func _flat_distance(a: Vector3, b: Vector3) -> float:

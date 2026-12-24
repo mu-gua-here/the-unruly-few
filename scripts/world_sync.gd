@@ -36,6 +36,7 @@ const MAX_CLIENT_PROPS := 5000 # physics props (logs, fruit) a client will creat
 const MAX_HOST_STRIKES := 3
 const STRIKE_DECAY_SEC := 30.0 # one strike is forgiven this often, so a rare legitimate burst never adds up to a kick
 const SNAPSHOT_TIMEOUT := 120.0 # a joining client leaves if the host has not finished the snapshot by then
+const SNAPSHOT_STALL_SEC := 6.0 # seconds with no snapshot traffic before a client may re-request it
 const MAX_REL_POS := 10.0
 const MAX_CLIENT_EVENTS_PER_SEC := 250.0
 const MAX_CLIENT_EVENT_BURST := 1500.0
@@ -77,6 +78,7 @@ var _client_evt_last_msec := 0
 ## False until the host's snapshot has fully arrived. Snapshot batches are not charged against the client event allowance (a big world would exhaust it and drop permanent changes).
 var _snapshot_done := false
 var _snapshot_receiving := false # the current host has started sending its snapshot
+var _snapshot_last_rx_msec := 0 # last time snapshot traffic arrived from the host
 var _snapshot_events := 0
 var _snapshot_bytes := 0
 var _host_strikes := 0
@@ -117,6 +119,8 @@ func _ready() -> void:
 	GDSync.expose_func(_req_attack_player)
 	GDSync.expose_func(_req_attack_citizen)
 	GDSync.expose_func(_req_ignite)
+	GDSync.expose_func(_req_torch)
+	GDSync.expose_func(_req_start_torch)
 	GDSync.expose_func(_req_extinguish)
 
 
@@ -139,6 +143,7 @@ func _exit_tree() -> void:
 func enter_lobby(_n: String) -> void:
 	_snapshot_done = false
 	_snapshot_receiving = false
+	_snapshot_last_rx_msec = 0
 	_snapshot_events = 0
 	_snapshot_bytes = 0
 	_host_strikes = 0
@@ -152,6 +157,7 @@ func _on_host_changed(is_host: bool, _id: int) -> void:
 		_snapshot_wait = -1.0
 	else:
 		_snapshot_receiving = false # the old host's snapshot will never finish: ask the new one
+		_snapshot_last_rx_msec = 0
 	_refresh_peers.call_deferred()
 
 
@@ -294,12 +300,15 @@ func evt_batch(events: Array) -> void:
 func snapshot_begin() -> void:
 	if not GDSync.is_host():
 		_snapshot_receiving = true
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 		_log.clear()
 		_compact_at = MAX_LOG_ENTRIES
 
 
 func snapshot_started() -> bool:
-	return _snapshot_receiving
+	if not _snapshot_receiving or _snapshot_done:
+		return false
+	return (Time.get_ticks_msec() - _snapshot_last_rx_msec) < int(SNAPSHOT_STALL_SEC * 1000.0)
 
 
 ## Host -> a joining client: one chunk of the world history. Until snapshot_complete arrives these skip the client event allowance, so a
@@ -307,6 +316,7 @@ func snapshot_started() -> bool:
 ## sending snapshot_complete: once it is spent, further snapshot batches are dropped. After snapshot_complete they are charged like any batch.
 func snapshot_batch(events: Array) -> void:
 	if not GDSync.is_host():
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 		var bytes := var_to_bytes(events).size()
 		if bytes > MAX_BATCH_BYTES:
 			_flag_host("oversized snapshot batch", MAX_HOST_STRIKES)
@@ -335,6 +345,8 @@ func _ingest_events(events: Array) -> void:
 
 
 func state(event: String, args: Array) -> void:
+	if not GDSync.is_host() and _snapshot_receiving:
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 	match event:
 		"chop_progress":
 			if args.size() >= 2:
@@ -361,18 +373,24 @@ func state(event: String, args: Array) -> void:
 
 
 func props_state(props: Array) -> void:
+	if not GDSync.is_host() and _snapshot_receiving:
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 	for p in props:
 		if not (p is Array and p.size() >= 3 and p[1] is Vector3 and p[2] is Vector3 and p[1].is_finite() and p[2].is_finite()):
 			continue
 		var prop := builder.get_node_or_null(NodePath(p[0])) as ResourceProp
 		if prop != null:
 			prop.set_net_target(p[1], p[2])
+			if prop is PlayerTorch and p.size() >= 4 and p[3] is bool:
+				(prop as PlayerTorch).set_lit(p[3])
 
 
 # Host -> a joining client: the last message of the snapshot
 func snapshot_complete() -> void:
 	if not GDSync.is_host():
 		_snapshot_done = true
+		_snapshot_receiving = false
+		_snapshot_last_rx_msec = 0
 		_snapshot_wait = -1.0
 		print("WorldSync: snapshot_complete received")
 		snapshot_loaded.emit()
@@ -476,7 +494,7 @@ func _on_peer_connected(peer_id: int) -> void:
 			await builder.physics_ready
 			if not is_inside_tree() or not GDSync.is_host() or not is_instance_valid(builder):
 				return
-		if builder != null:
+		if builder != null and Globals.game_mode != "competitive": # competitive players ask once they have landed
 			builder.spawn_single_prop(Builder.START_TORCH_POSITION, "torch", 1, true)
 		_send_snapshot(peer_id)
 
@@ -492,6 +510,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _send_snapshot(peer_id: int) -> void:
+	if builder == null or builder.map == null:
+		return
 	var all_props := _moved_props(true)
 	print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
 	GDSync.call_func_on(peer_id, snapshot_begin)
@@ -525,6 +545,8 @@ func _send_snapshot(peer_id: int) -> void:
 
 func request_snapshot() -> void:
 	if _online() and not GDSync.is_host() and GDSync.get_host() >= 0:
+		_snapshot_receiving = false
+		_snapshot_last_rx_msec = 0
 		if _snapshot_events == 0:
 			_snapshot_done = false
 			_snapshot_bytes = 0
@@ -537,6 +559,12 @@ func _req_snapshot() -> void:
 	var sender: int = GDSync.get_sender_id()
 	if not _allow_rpc(sender, "snapshot", 3.0, 0.5):
 		return
+	if builder == null:
+		return
+	if not builder.world_physics_ready:
+		await builder.physics_ready
+		if not is_inside_tree() or not GDSync.is_host() or not is_instance_valid(builder):
+			return
 	_send_snapshot(sender)
 
 
@@ -594,11 +622,15 @@ func _moved_props(full: bool) -> Array:
 			continue
 		var pos := prop.global_position
 		var rot := prop.rotation
+		var lit: bool = prop is PlayerTorch and (prop as PlayerTorch).lit
 		var last = _props_sent.get(prop.name)
-		if full or last == null or last[0].distance_squared_to(pos) > 0.0001 or last[1].distance_squared_to(rot) > 0.0001:
+		if full or last == null or last[0].distance_squared_to(pos) > 0.0001 or last[1].distance_squared_to(rot) > 0.0001 or last[2] != lit:
 			if not full: # a full list goes to one joiner only: everyone else still needs whatever moved
-				_props_sent[prop.name] = [pos, rot]
-			out.append([String(prop.name), pos, rot])
+				_props_sent[prop.name] = [pos, rot, lit]
+			var entry := [String(prop.name), pos, rot]
+			if prop is PlayerTorch:
+				entry.append(lit)
+			out.append(entry)
 	return out
 
 
@@ -648,6 +680,7 @@ func _client_tick(delta: float) -> void:
 	if _send_timer > 0.0:
 		return
 	_send_timer = CLIENT_SEND_INTERVAL
+	_ask_for_start_torch()
 
 	for id in _chop_pending:
 		GDSync.call_func_on(GDSync.get_host(), req_chop, id, _chop_pending[id])
@@ -1030,6 +1063,49 @@ func _find_citizen(citizen_id: String):
 	return null
 
 
+var _asked_for_torch := false
+var _torch_given := {} # host: peer id -> true once a competitive player has had their torch
+
+## Competitive client: ask (once) for a torch where we landed, after the host's world has arrived
+func _ask_for_start_torch() -> void:
+	if _asked_for_torch or Globals.game_mode != "competitive" or Globals.player == null or Globals.network == null:
+		return
+	if builder == null or not builder.world_physics_ready or Globals.network.get("_snapshot_received") != true:
+		return
+	_asked_for_torch = true
+	var landing: Vector3 = Globals.player.get("spawn_point")
+	GDSync.call_func_on(GDSync.get_host(), _req_start_torch, landing)
+
+
+func _req_start_torch(landing: Vector3) -> void:
+	if not GDSync.is_host() or Globals.game_mode != "competitive" or not landing.is_finite():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if _torch_given.has(sender):
+		return
+	_torch_given[sender] = true
+	builder.spawn_single_prop(landing + Vector3(1.0, 1.5, 0.0), "torch", 1, true)
+
+
+## Holder's client: the ignite key went down / up, or the torch went into water
+func req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
+	GDSync.call_func_on(GDSync.get_host(), _req_torch, prop_name, reaching, douse)
+
+
+func _req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var torch := builder.get_node_or_null(NodePath(prop_name)) as PlayerTorch
+	if torch == null or not (_held_by.get(sender, []) as Array).has(torch.name):
+		return # not carrying it
+	torch.reaching = reaching
+	if douse:
+		torch.set_lit(false)
+
+
 func _drop_held(peer_id: int, prop_name: String = "") -> void:
 	var carried: Array = _held_by.get(peer_id, [])
 	# Convert String RPC argument to StringName so Array.has/erase matches prop.name.
@@ -1066,8 +1142,11 @@ func _carry_held_props() -> void:
 			if prop == null or prop.collected:
 				carried.erase(prop_name)
 				continue
-			prop.carry_to(avatar.net_position + ResourceProp.carry_offset(slot, forward), forward)
-			slot += 1
+			if prop is PlayerTorch:
+				(prop as PlayerTorch).carry_beside(avatar.net_position, forward)
+			else:
+				prop.carry_to(avatar.net_position + ResourceProp.carry_offset(slot, forward), forward)
+				slot += 1
 
 		if carried.is_empty():
 			_held_by.erase(peer_id)
