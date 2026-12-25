@@ -102,6 +102,7 @@ var _held_layer := 1
 var _held_mask := 1
 var _tracks_carrier_contacts := false
 var is_puppet := false # set by Builder before the prop enters the tree
+var predicted_frame := -10 # client: last physics frame the local player placed this puppet itself (their own torch)
 var _target_position := Vector3.ZERO
 var _target_quaternion := Quaternion.IDENTITY
 var _has_target := false
@@ -155,7 +156,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_puppet:
-		if _has_target:
+		if _has_target and Engine.get_physics_frames() - predicted_frame > 1:
 			var t := 1.0 - exp(-PUPPET_SMOOTHING * delta)
 			global_position = global_position.lerp(_target_position, t)
 			quaternion = quaternion.slerp(_target_quaternion, t)

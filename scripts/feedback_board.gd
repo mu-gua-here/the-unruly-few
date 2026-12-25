@@ -43,7 +43,7 @@ func _ready() -> void:
 		_status_frame.visible = false
 	_beacon = Label3D.new()
 	_beacon.name = "FirstRunBeacon"
-	_beacon.text = "▼"
+	_beacon.text = "!" # the game font has no arrow glyphs, and a missing glyph in a Label3D errors on web
 	_beacon.font = BEACON_FONT
 	_beacon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_beacon.no_depth_test = true

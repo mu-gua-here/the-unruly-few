@@ -2941,12 +2941,14 @@ func _update_nameplate() -> void:
 		nameplate.set_stats(health_pct, hunger_pct, energy_pct)
 
 func _update_visual_facing(delta: float) -> void:
-	if _visual_cue == null:
-		return
 	var dir := Vector3(velocity.x, 0.0, velocity.z)
 	if dir.length_squared() < 0.04:
 		dir = Vector3(_carry_forward.x, 0.0, _carry_forward.z)
-	if dir.length_squared() < 0.04:
+	_turn_visual_toward(dir, delta)
+
+# Turns the face towards a flat direction; a (near) zero one leaves it where it is
+func _turn_visual_toward(dir: Vector3, delta: float) -> void:
+	if _visual_cue == null or dir.length_squared() < 0.04:
 		return
 	var target_yaw := atan2(-dir.x, -dir.z)
 	_facing_yaw = lerp_angle(_facing_yaw, target_yaw, clampf(FACING_TURN_SPEED * delta, 0.0, 1.0))
@@ -3366,6 +3368,7 @@ func _puppet_process(delta: float) -> void:
 	if is_in_hut or not visible:
 		_set_hidden_inside(false)
 		global_position = net_position
+	var previous_position := global_position
 	global_position = global_position.lerp(net_position, 1.0 - exp(-PUPPET_SMOOTHING * delta))
 	if net_health <= 0.0:
 		if not is_corpse:
@@ -3392,6 +3395,9 @@ func _puppet_process(delta: float) -> void:
 	energy = net_energy
 	health = maxf(net_health, 0.01) # not 0: that would run the death logic here, the host decides who dies
 	is_chasing_player = net_hostile
+	if delta > 0.0: # the host doesn't send a facing: a puppet looks the way it is moving
+		var moved := (global_position - previous_position) / delta
+		_turn_visual_toward(Vector3(moved.x, 0.0, moved.z), delta)
 	update_happiness_color()
 	_update_nameplate()
 	_push_rpc_cooldown -= delta

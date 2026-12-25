@@ -20,7 +20,6 @@ var net_health := 100
 var net_hunger := 100
 var net_energy := 100
 var player_color := Color(0.1, 0.2, 1.0) # this player's colour, chosen on their own client (see Network)
-var net_torch := false
 
 ## Used by the push maths (PhysicsPush.mass_of): same as a Player's default.
 @export var mass := 50.0
@@ -32,9 +31,6 @@ var net_torch := false
 @export var push_send_interval := 0.1
 @export var nameplate: Nameplate
 @export var body_mesh: MeshInstance3D
-@export var torch_node: Node3D
-@export var torch_flame: GPUParticles3D
-@export var torch_light: OmniLight3D
 
 const MAX_PUSH_SPEED := 15.0 # same cap as Carrier.MAX_IMPACT_SPEED
 const SERVER_PUSH_RANGE := 4.0 # server rejects pushes between avatars further apart than this (allows for lag)
@@ -54,8 +50,6 @@ var _shown_health := -1
 var _shown_hunger := -1
 var _shown_energy := -1
 var _shown_color := Color(0, 0, 0, 0) # impossible colour (alpha 0), so the first update always applies
-var _shown_torch := false
-var _torch_time := randf() * 10.0
 var _last_push_msec := 0 # server side: when this avatar's owner last pushed somebody
 
 
@@ -71,13 +65,6 @@ func _ready() -> void:
 	GDSync.expose_func(request_push)
 	GDSync.expose_func(apply_push, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(apply_damage, ENUMS.EXPOSE_PERMISSION.HOST)
-	if torch_node != null:
-		var fire := FireDamage.new()
-		fire.source = torch_node
-		fire.immune = self
-		fire.entity_dps = 4.0
-		fire.ignite_seconds = 1.5
-		torch_node.add_child(fire)
 
 
 func _is_mine() -> bool:
@@ -86,7 +73,7 @@ func _is_mine() -> bool:
 
 # --- Reporting state (owner -> host) ---
 
-func submit_state(pos: Vector3, health: int, hunger: int, energy: int, torch := false) -> void:
+func submit_state(pos: Vector3, health: int, hunger: int, energy: int) -> void:
 	if not GDSync.is_host():
 		return
 	if GDSync.get_sender_id() != owner_id:
@@ -97,7 +84,6 @@ func submit_state(pos: Vector3, health: int, hunger: int, energy: int, torch := 
 	net_health = clampi(health, 0, 100)
 	net_hunger = clampi(hunger, 0, 100)
 	net_energy = clampi(energy, 0, 100)
-	net_torch = torch
 
 
 # --- Being shoved ---
@@ -187,18 +173,17 @@ func _physics_process(delta: float) -> void:
 				net_health = clampi(roundi(player.health), 0, 100)
 				net_hunger = clampi(roundi(player.hunger), 0, 100)
 				net_energy = clampi(roundi(player.energy), 0, 100)
-				net_torch = false if reported_pos == Vector3.ZERO else _local_torch_lit(player)
 				if Globals.network != null:
 					player_name = Globals.network.player_name
 					player_color = Globals.network.player_color
 			else:
 				# Only report when something changed, plus a slow heartbeat so the host never thinks we vanished
-				var report := [reported_pos, roundi(player.health), roundi(player.hunger), roundi(player.energy), false if reported_pos == Vector3.ZERO else _local_torch_lit(player)]
+				var report := [reported_pos, roundi(player.health), roundi(player.hunger), roundi(player.energy)]
 				_idle_report_left -= send_interval
 				if report != _last_report or _idle_report_left <= 0.0:
 					_last_report = report
 					_idle_report_left = 2.0
-					GDSync.call_func_on(GDSync.get_host(), submit_state, report[0], report[1], report[2], report[3], report[4])
+					GDSync.call_func_on(GDSync.get_host(), submit_state, report[0], report[1], report[2], report[3])
 		return
 
 	# Somebody else's avatar (on the host too): follow their reported position
@@ -223,42 +208,10 @@ func _physics_process(delta: float) -> void:
 	_flush_push(delta)
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	visible = _snapped and not _is_mine()
 	if visible:
 		_update_nameplate()
-		_update_torch(delta)
-	elif _shown_torch:
-		_apply_torch_visible(false)
-
-
-func _local_torch_lit(player: Carrier) -> bool:
-	var torch := player.get("_torch") as PlayerTorch
-	return torch != null and torch.lit
-
-
-func _apply_torch_visible(on: bool) -> void:
-	_shown_torch = on
-	if torch_node != null:
-		torch_node.visible = on
-	if torch_flame != null:
-		torch_flame.emitting = on
-	if torch_light != null:
-		torch_light.visible = on
-
-
-func _update_torch(delta: float) -> void:
-	if net_torch != _shown_torch:
-		_apply_torch_visible(net_torch)
-	if not net_torch or torch_light == null:
-		return
-	_torch_time += delta
-	var darkness := 1.0
-	var cycle := Globals.day_night as DayNightCycle
-	if cycle != null:
-		darkness = clampf(inverse_lerp(0.35, -0.1, cycle.sun_height()), 0.0, 1.0)
-	var shake := 0.5 * sin(_torch_time * 13.0) + 0.5 * sin(_torch_time * 7.3 + 1.7)
-	torch_light.light_energy = lerpf(0.6, 3.0, darkness) * (1.0 + 0.25 * shake * 0.5)
 
 
 func _update_nameplate() -> void:

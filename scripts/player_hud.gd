@@ -88,6 +88,7 @@ var _guide_notice_board: Node = null
 
 
 func _ready() -> void:
+	add_to_group("player_hud")
 	_vignette_mat = vignette.material as ShaderMaterial
 	vignette.visible = false
 	_energy_vignette_mat = energy_vignette.material as ShaderMaterial
@@ -210,7 +211,10 @@ func _update_citizen_stats() -> void:
 
 
 func _update_guide_chip() -> void:
-	if guide_panel == null or _guide_step == GUIDE_DONE:
+	if guide_panel == null:
+		return
+	if _guide_step == GUIDE_DONE:
+		guide_panel.visible = false # a board's `opened` signal can finish the guide while it is on screen
 		return
 	if _guide_feedback_board == null:
 		_guide_feedback_board = get_tree().get_first_node_in_group("feedback_board")
@@ -288,6 +292,10 @@ func _try_bind_player() -> void:
 	_on_hunger_changed(_player.hunger, 100.0)
 	_on_energy_changed(_player.energy, 100.0)
 	_last_health = _player.health
+
+
+func suppress_next_hit_flash() -> void:
+	_last_health = -1.0
 
 
 func _on_health_changed(current: float, maximum: float) -> void:

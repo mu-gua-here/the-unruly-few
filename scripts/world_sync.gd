@@ -1078,13 +1078,21 @@ func _ask_for_start_torch() -> void:
 
 
 func _req_start_torch(landing: Vector3) -> void:
-	if not GDSync.is_host() or Globals.game_mode != "competitive" or not landing.is_finite():
+	if not GDSync.is_host() or Globals.game_mode != "competitive" or not _pos_in_bounds(landing):
 		return
 	var sender: int = GDSync.get_sender_id()
-	if _torch_given.has(sender):
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0) or _torch_given.has(sender):
 		return
 	_torch_given[sender] = true
-	builder.spawn_single_prop(landing + Vector3(1.0, 1.5, 0.0), "torch", 1, true)
+	# The request can arrive before the sender's avatar has reported where it is, and the client only asks once: wait for it
+	for attempt in 40: # 20 s
+		var avatar := _avatar(sender)
+		if avatar != null and avatar.net_position != Vector3.ZERO and Builder.flat_distance(avatar.net_position, landing) <= Builder.ARRIVAL_BOAT_DISTANCE + GRAB_RANGE: # may still be in the boat
+			builder.spawn_single_prop(landing + Vector3(1.0, 1.5, 0.0), "torch", 1, true)
+			return
+		await get_tree().create_timer(0.5).timeout
+		if not is_inside_tree() or not GDSync.is_host():
+			return
 
 
 ## Holder's client: the ignite key went down / up, or the torch went into water

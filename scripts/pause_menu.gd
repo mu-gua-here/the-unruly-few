@@ -500,6 +500,9 @@ func _on_quit_pressed() -> void:
 			_quit_button.text = "Save & quit to menu?"
 		else:
 			_quit_button.text = "Guest progress isn't saved to cloud. Quit to menu?"
+		var network := Globals.network as Network
+		if Globals.game_mode == "competitive" and Globals.hosting_world and network != null and network.net_players.get_child_count() > 1:
+			_quit_button.text = "This ends the match for everyone. Quit?"
 		return
 	_save_settings()
 	var saver := get_tree().get_first_node_in_group("save_manager")

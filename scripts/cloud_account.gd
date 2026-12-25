@@ -262,6 +262,9 @@ func apply_to_player(player_node: Node) -> void:
 		var max_hu := float(player_node.get("max_hunger"))
 		var max_en := float(player_node.get("max_energy"))
 		if stats.has("health"):
+			var hud := player_node.get_tree().get_first_node_in_group("player_hud") if player_node.is_inside_tree() else null
+			if hud != null and hud.has_method("suppress_next_hit_flash"):
+				hud.suppress_next_hit_flash()
 			player_node.set("health", clampf(float(stats["health"]), 20.0, max_hp))
 		if stats.has("hunger"):
 			player_node.set("hunger", clampf(float(stats["hunger"]), 10.0, max_hu))

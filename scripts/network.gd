@@ -80,6 +80,7 @@ var _legacy_lobby := false # the lobby list never arrived: use the single shared
 var _chosen_lobby := false # the player picked an existing lobby on the main menu's lobby page
 var _creating_chosen_lobby := false # the player clicked "Create New World" on the main menu's lobby page
 var _published_players := "" # host only: the player list last written to the lobby's public tags
+var _match_host_id := -1 # competitive: who hosts this match; it ends when they leave
 var _title_raw := "" # the world title tag as last read, and its cleaned form (see _world_title)
 var _title_clean := ""
 
@@ -201,6 +202,7 @@ func _exit_tree() -> void:
 	var data_controller = GDSync._data_controller
 	if data_controller != null and data_controller.pre_quit_callable.get_object() == self:
 		data_controller.pre_quit_callable = Callable()
+	_forget_lobby()
 	_stop_multiplayer_safely()
 	if Globals.network == self:
 		Globals.network = null
@@ -561,6 +563,18 @@ func _stop_multiplayer_safely() -> void:
 	_stopping_multiplayer = false
 
 
+# stop_multiplayer() only closes the socket. Without this GD-Sync carries the old players, RPC name caches and spawn records
+# into the next match, and players can't see each other after rejoining. Also leaves the lobby when the socket has to stay open.
+func _forget_lobby() -> void:
+	if GDSync.lobby_get_name().is_empty():
+		return
+	if GDSync.get_client_id() >= 0:
+		GDSync.lobby_leave()
+	else: # the connection is already gone, so only the local state is left to drop
+		GDSync._session_controller.lobby_left()
+		GDSync._node_tracker.lobby_left()
+
+
 # No server to talk to: become our own server. The Builder and the citizens run here, and nothing waits for requests
 # that would never be answered (every click on an object, a tree or a build site is a request while online_client).
 func _go_standalone() -> void:
@@ -581,6 +595,8 @@ func _go_standalone() -> void:
 	var builder := Globals.builder as Builder
 	if builder != null:
 		builder.spawn_citizens(builder.starting_citizens) # a client never spawns them, the server does
+	if Globals.player != null and Globals.player.has_method("_place_start_torch"):
+		Globals.player.call_deferred("_place_start_torch")
 	if Globals.menu_offline:
 		print("Network: playing offline")
 		_set_status("Offline")
@@ -888,6 +904,8 @@ func _on_lobby_joined(_name: String) -> void:
 	var is_host: bool = GDSync.is_host()
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
+	if Globals.game_mode == "competitive":
+		_match_host_id = GDSync.get_host()
 	if is_host:
 		for client_id in GDSync.lobby_get_all_clients():
 			_add_avatar(client_id)
@@ -910,6 +928,11 @@ func _on_lobby_joined(_name: String) -> void:
 
 func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 	if _ignoring_gdsync():
+		return
+	# A competitive match is the host's: nobody takes it over
+	if Globals.game_mode == "competitive" and _match_host_id >= 0:
+		if new_host_id >= 0 and new_host_id != _match_host_id:
+			leave_to_menu("The host ended the match.")
 		return
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
@@ -952,6 +975,9 @@ func _on_peer_connected(peer_id: int) -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	if _ignoring_gdsync():
+		return
+	if Globals.game_mode == "competitive" and peer_id == _match_host_id:
+		leave_to_menu("The host ended the match.")
 		return
 	if GDSync.is_host():
 		_remove_avatar(peer_id)

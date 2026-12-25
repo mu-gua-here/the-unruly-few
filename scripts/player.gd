@@ -1049,6 +1049,11 @@ func _update_grab_online() -> void:
 		_held_prop_names.erase(drop_name)
 		sync.req_prop_grab(drop_name, false)
 	_set_carry_hint("   [Q] Drop  (hold [Q]: all)" if not _held_prop_names.is_empty() else "")
+	# Our own torch is placed here: waiting for the host to send it back trails a round trip behind us
+	var torch := _carried_torch()
+	if torch != null:
+		torch.predicted_frame = Engine.get_physics_frames()
+		torch.carry_beside(global_position, Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else Vector3.FORWARD)
 
 func _on_grab_result(prop_name: String, ok: bool) -> void:
 	if ok:

@@ -361,7 +361,10 @@ func _ready():
 	await get_tree().physics_frame # the ground probes in spawn_citizens need the GridMap collision registered
 	var nav_map := get_world_3d().navigation_map
 	var nav_waits := 0
-	while NavigationServer3D.map_get_iteration_id(nav_map) == 0 and nav_waits < 180: # the navmesh checks need a synced map
+	# The navmesh checks need the walkable regions: the map's first sync can be empty, and a query on it answers ZERO
+	while nav_waits < 180 and (NavigationServer3D.map_get_iteration_id(nav_map) == 0 \
+			or (not NavigationServer3D.map_get_regions(nav_map).is_empty() \
+			and NavigationServer3D.map_get_closest_point(nav_map, Vector3.ONE * 1000.0) == Vector3.ZERO)):
 		await get_tree().physics_frame
 		nav_waits += 1
 	_place_player_at_arrival() # the player starts around the SpawnLocation marker; the citizens spawn around them
@@ -1775,6 +1778,36 @@ func _finish_demolish(id: String, burnt := false) -> void:
 
 func is_burning(id: String) -> bool:
 	return burning_targets.has(id)
+
+## Whether `collider`, touched at `point`, is the very thing that `fire` (one of burning_targets) is burning.
+## Grid buildings all share one GridMap collider, so for those the contact point has to be on the burning one.
+func is_burning_contact(fire: Node3D, collider: Object, point: Vector3) -> bool:
+	var id = burning_targets.find_key(fire)
+	var hit := collider as Node
+	if id == null or hit == null:
+		return false
+	var grid: GridMap = world
+	var cell: Vector3i
+	if construction_visuals.has(id):
+		grid = ground # a site shows as a tile on the ground layer
+		cell = construction_visuals[id]["ground_cell"]
+	elif placed_structures.has(id):
+		var entry: Dictionary = placed_structures[id]
+		var node = entry.get("scene_instance", entry.get("node"))
+		if is_instance_valid(node):
+			return node == hit or node.is_ancestor_of(hit)
+		if not entry.has("cell"):
+			return false
+		cell = entry["cell"]
+		var outline := _hut_world_footprint(String(id), entry["position"])
+		if not outline.is_empty():
+			return hit == grid and Geometry2D.is_point_in_polygon(Vector2(point.x, point.z), _offset_outline(outline, 0.1))
+	else:
+		return false
+	if hit != grid:
+		return false
+	var hit_cell := grid.local_to_map(grid.to_local(point))
+	return hit_cell.x == cell.x and hit_cell.z == cell.z
 
 func can_ignite(id: String) -> bool:
 	if id == NO_ID or is_burning(id):
