@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://5pdx38vu821u" path="res://scripts/main_menu.gd" id="1_menu"]
 [ext_resource type="Theme" uid="uid://bosdj5jpedo6o" path="res://lilita-text.tres" id="2_theme"]
 [ext_resource type="PackedScene" path="res://scenes/ui/loading_screen.tscn" id="3_loading"]
+[ext_resource type="PackedScene" path="res://scenes/ui/lobby_browser.tscn" id="5_lobby_browser"]
 [ext_resource type="Script" uid="uid://dtg346khwjkaf" path="res://scripts/menu_backdrop.gd" id="4_backdrop"]
 [ext_resource type="Shader" uid="uid://bhc7ecqs7ook7" path="res://shaders/menu_blur.gdshader" id="11_blur_shader"]
 
@@ -113,12 +114,7 @@ horizontal_alignment = 1
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
-text = "Join Server"
-
-[node name="OfflineButton" type="Button" parent="Center/VBox" unique_id=1127372714]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Play Offline"
+text = "Play"
 
 [node name="AccountStatusLabel" type="Label" parent="Center/VBox" unique_id=1148376543]
 unique_name_in_owner = true
@@ -138,6 +134,47 @@ text = "Sign In / Sign Up"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Quit"
+
+[node name="ModeBox" type="VBoxContainer" parent="Center"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ModeTitle" type="Label" parent="Center/ModeBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 36
+text = "Choose a Mode"
+horizontal_alignment = 1
+
+[node name="CompetitiveButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Competitive"
+
+[node name="CoopButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Co-op"
+
+[node name="PeacefulButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Peaceful (Online)"
+
+[node name="OfflineButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Peaceful (Offline)"
+
+[node name="ModeBackButton" type="Button" parent="Center/ModeBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Back"
 
 [node name="VersionLabel" type="Label" parent="." unique_id=1828547767]
 unique_name_in_owner = true
@@ -269,6 +306,9 @@ text = "Sign Out"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Close"
+
+[node name="LobbyBrowser" parent="." instance=ExtResource("5_lobby_browser")]
+unique_name_in_owner = true
 
 [node name="LoadingScreen" parent="." unique_id=1209381569 instance=ExtResource("3_loading")]
 unique_name_in_owner = true

@@ -12,6 +12,7 @@ const LOAD_SHARE := 0.35 # how much of the loading bar the scene load fills; Net
 @onready var _error: Label = %ErrorLabel
 @onready var _join: Button = %JoinButton
 @onready var _offline: Button = %OfflineButton
+@onready var _mode_box: Control = %ModeBox
 @onready var _quit: Button = %QuitButton
 @onready var _version: Label = %VersionLabel
 @onready var _loading: LoadingScreen = %LoadingScreen
@@ -34,7 +35,7 @@ const LOAD_SHARE := 0.35 # how much of the loading bar the scene load fills; Net
 var _loading_scene := false
 var _signup_mode := false
 var _needs_verification := false
-var _browser: LobbyBrowser
+@onready var _browser: LobbyBrowser = %LobbyBrowser
 
 
 func _ready() -> void:
@@ -43,6 +44,8 @@ func _ready() -> void:
 	get_tree().paused = false
 	Globals.is_game_over = false
 	Globals.came_from_menu = false
+	Globals.menu_in_lobby = false
+	Globals.menu_player_color = null
 	Globals.menu_lobby = ""
 	Globals.menu_create_lobby = false
 	Globals.menu_world_title = ""
@@ -57,12 +60,14 @@ func _ready() -> void:
 	_version.text = "v%s" % ProjectSettings.get_setting("application/config/version", "")
 	_quit.visible = not OS.has_feature("web") # a browser tab can't be quit from inside
 
-	_join.pressed.connect(_open_browser)
+	_join.pressed.connect(_show_modes.bind(true))
+	%ModeBackButton.pressed.connect(_show_modes.bind(false))
+	%CompetitiveButton.pressed.connect(_start_competitive)
+	%CoopButton.pressed.connect(_open_online.bind("coop"))
+	%PeacefulButton.pressed.connect(_open_online.bind("peaceful"))
 	_offline.pressed.connect(_start.bind(true))
 	_quit.pressed.connect(_on_quit_pressed)
 
-	_browser = LobbyBrowser.new()
-	add_child(_browser)
 	_browser.lobby_chosen.connect(_on_lobby_chosen)
 	_browser.back_pressed.connect(_close_browser)
 
@@ -103,22 +108,34 @@ func _refresh_account_ui() -> void:
 	_refresh_name_field()
 
 
-# The name shown (and used) in game. Never typed in: a signed-in player's account name, otherwise the session's guest name.
-func _effective_name() -> String:
-	if CloudAccount.is_logged_in() and not CloudAccount.username.is_empty():
-		var account_name := Network.sanitize_name(CloudAccount.username)
-		if account_name.length() >= Network.MIN_NAME_LENGTH:
-			return account_name if NameFilter.is_acceptable(account_name) else "Player"
-	return Globals.get_guest_name()
-
-
 func _refresh_name_field() -> void:
-	_name_edit.text = _effective_name()
+	_name_edit.text = Network.effective_name()
 	_name_edit.tooltip_text = "Your account name." if CloudAccount.is_logged_in() \
 			else "Guests get a generic name. Sign in to play under your account name."
 
 
-# "Join Server": on to the lobby page, where the player picks a world
+func _show_modes(show_modes: bool) -> void:
+	_error.text = ""
+	$Center/VBox.visible = not show_modes
+	_mode_box.visible = show_modes
+
+
+func _open_online(mode: String) -> void:
+	Globals.game_mode = mode
+	_open_browser()
+
+
+# No lobby page: the waiting room scene (UI only, no world) picks a random competitive lobby or opens one
+func _start_competitive() -> void:
+	if _loading_scene:
+		return
+	Globals.game_mode = "competitive"
+	Globals.menu_lobby = ""
+	Globals.menu_create_lobby = false
+	get_tree().change_scene_to_file("res://scenes/waiting_room.tscn")
+
+
+# The lobby page, where the player picks a world (co-op and peaceful)
 func _open_browser() -> void:
 	if _loading_scene:
 		return
@@ -131,7 +148,7 @@ func _open_browser() -> void:
 func _close_browser() -> void:
 	_browser.close()
 	$Center.visible = true
-	_join.grab_focus()
+	_mode_box.get_node("CoopButton").grab_focus()
 
 
 func _on_lobby_chosen(lobby_name: String, create_new: bool) -> void:
@@ -262,11 +279,12 @@ func _on_quit_pressed() -> void:
 func _start(offline: bool) -> void:
 	if _loading_scene:
 		return
-	var clean := _effective_name()
+	var clean := Network.effective_name()
 	Globals.came_from_menu = true
 	Globals.menu_player_name = clean
 	Globals.menu_offline = offline
 	if offline:
+		Globals.game_mode = "peaceful"
 		Globals.menu_lobby = ""
 		Globals.menu_create_lobby = false
 	PolicyEngine.reset_for_new_game()

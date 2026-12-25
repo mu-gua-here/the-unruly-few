@@ -24,14 +24,21 @@ class_name FireDamage
 
 const TICK := 0.5
 const HEIGHT_REACH := 3.0 # an entity this far above / below the flame is not in contact
+const TOUCH_FALLBACK_RADIUS := 0.8 # used only if the burning source has no colliding body hit by slide collision
+const CONTACT_REACH := 3.5 # a body bumping into the burning thing still has to be this close (flat) to the flame
 
 var _timer := randf() * TICK
 var _contact: Dictionary = {} # id -> seconds in contact so far
 
 
 func _ready() -> void:
+	add_to_group("flame") # unlit torches look here for something to light from
 	if source == null:
 		source = get_parent() as Node3D
+
+
+func is_burning() -> bool:
+	return process_mode != Node.PROCESS_MODE_DISABLED and source != null and source.is_visible_in_tree()
 
 
 func _process(delta: float) -> void:
@@ -61,8 +68,9 @@ func _burn_entities(origin: Vector3) -> void:
 		if entity == immune or not is_instance_valid(entity):
 			continue
 		var body := entity as Node3D
-		if body == null or _flat_distance(body.global_position, origin) > radius \
-				or absf(body.global_position.y - origin.y) > HEIGHT_REACH:
+		if body == null or absf(body.global_position.y - origin.y) > HEIGHT_REACH:
+			continue
+		if not _is_touching_fire(body, origin):
 			continue
 		if entity == Globals.player and Globals.dev_mode:
 			continue
@@ -107,7 +115,7 @@ func _touch(builder: Builder, id: String, origin: Vector3, reach: float, touchin
 	if not builder.can_ignite(id):
 		_contact.erase(id)
 		return
-	var pos := builder.get_fire_position(id)
+	var pos := builder.get_target_position(id)
 	if pos == Vector3.INF or _flat_distance(pos, origin) > reach:
 		return
 	touching[id] = true
@@ -117,6 +125,26 @@ func _touch(builder: Builder, id: String, origin: Vector3, reach: float, touchin
 		builder.ignite_target(id)
 	else:
 		_contact[id] = time
+
+
+func _is_touching_fire(body: Node3D, origin: Vector3) -> bool:
+	var distance := _flat_distance(body.global_position, origin)
+	if distance <= minf(radius, TOUCH_FALLBACK_RADIUS):
+		return true
+	var cb := body as CharacterBody3D
+	if cb == null or source == null or distance > CONTACT_REACH:
+		return false
+	for i in cb.get_slide_collision_count():
+		var col := cb.get_slide_collision(i)
+		var hit := col.get_collider()
+		if source is StructureFire:
+			# The fire is a child of Builder, not of what it burns: only Builder knows which object that is
+			var builder := Globals.builder as Builder
+			if builder != null and builder.is_burning_contact(source, hit, col.get_position() - col.get_normal() * 0.05):
+				return true
+		elif hit is Node and (hit == source or source.is_ancestor_of(hit as Node)):
+			return true
+	return false
 
 
 func _flat_distance(a: Vector3, b: Vector3) -> float:

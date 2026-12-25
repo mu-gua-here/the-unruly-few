@@ -21,6 +21,9 @@ Major things that have yet to be added to the game
 		1bi. Log stockpile
 		1bii. Food buckets
 		1biii. Hay stockpile
+2. Action-oriented tutorial asking player to actually do the things instead of just telling
+3. Tutorial menu allowing player to replay tutorial at each specific step (list of steps allowing player to start anywhere)
+4. Change capsules into actual player meshes
 
 ### LOW PRIORITY
 

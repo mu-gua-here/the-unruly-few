@@ -1,4 +1,4 @@
-extends Node
+extends ModalWindow
 class_name ResearchWindow
 
 ## The research window ("Tribal Wisdom"): a full-screen window like the policy editor, opened from the research icon on the HUD.
@@ -17,9 +17,7 @@ const WINDOW_SCALE := 0.75
 @export var innovation: Innovation
 @export var builder: Builder # only to list which structures a discovery unlocks
 
-@onready var _layer: CanvasLayer = %Layer
 @onready var _dim: ColorRect = %Dim
-@onready var _center: Control = $Layer/Center
 @onready var _title: Label = %Title
 @onready var _close_button: Button = %CloseButton
 @onready var _online_note: Label = %OnlineNote
@@ -59,15 +57,6 @@ func _ready() -> void:
 		innovation.research_changed.connect(func(_d: Discovery) -> void: _refresh_if_open())
 		innovation.discovery_completed.connect(func(_d: Discovery) -> void: _refresh_if_open())
 
-func _update_center_pivot() -> void:
-	_center.pivot_offset = _center.size * 0.5 # scale about the middle of the screen, so the panel stays centred
-
-func _view() -> Node:
-	return get_tree().get_first_node_in_group("view")
-
-func is_open() -> bool:
-	return _layer.visible
-
 ## Called by the research icon on the HUD
 func open() -> void:
 	if is_open() or innovation == null:
@@ -83,7 +72,6 @@ func open() -> void:
 	_online_note.visible = Globals.online_client
 	_body.visible = not Globals.online_client
 	_layer.visible = true
-	_set_paused(true)
 	_selected = innovation.researching if innovation.researching != null else null
 	_rebuild_list()
 	_refresh_timer = REFRESH_EVERY
@@ -92,7 +80,6 @@ func close() -> void:
 	if not is_open():
 		return
 	_layer.visible = false
-	_set_paused(false)
 	# The camera drops its pointer lock on its own as soon as the cursor is freed, so putting the mouse mode back alone leaves
 	# the game thinking it isn't locked: restore it through the camera instead
 	var view := _view()
@@ -100,9 +87,6 @@ func close() -> void:
 		view.call("set_shift_lock", true)
 	else:
 		Input.mouse_mode = _prev_mouse_mode
-
-func _set_paused(_on: bool) -> void:
-	pass # menus disable gameplay input without pausing player/world physics
 
 func _input(event: InputEvent) -> void:
 	if not is_open() or not event is InputEventKey or not event.pressed or event.echo:
@@ -117,10 +101,6 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(_event: InputEvent) -> void:
 	if is_open():
 		get_viewport().set_input_as_handled()
-
-func _on_dim_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close()
 
 func _process(delta: float) -> void:
 	if not is_open():

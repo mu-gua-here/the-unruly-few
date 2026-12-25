@@ -12,13 +12,15 @@ const PROFILE_PATH := "user://profile.cfg" # on the web, user:// lives in the br
 const MAX_NAME_LENGTH := 16
 const MIN_NAME_LENGTH := 2
 const MENU_SCENE := "res://scenes/main_menu.tscn"
-const SNAPSHOT_TIMEOUT := 15.0 # seconds to wait for the host's world snapshot before showing the game anyway
+const SNAPSHOT_TIMEOUT := 45.0 # seconds to wait for the host's world snapshot before showing the game anyway (a competitive host loads last)
 const MAX_LOBBY_PLAYERS := 4
 const LOBBY_LIST_TIMEOUT := 8.0 # seconds to wait for the public lobby list before falling back to the single shared lobby
 const MAX_LOBBY_ATTEMPTS := 4 # list -> join rounds (lobbies can fill up between listing and joining) before opening a new one
 const LOBBY_CREATE_COOLDOWN_RETRY := 2.0
 const MAX_LOBBY_CREATE_RETRIES := 4
 const LOBBY_ID_CHARS := "abcdefghjkmnpqrstuvwxyz23456789"
+## Player data key a competitive client sets once its game scene is up (the host waits for it, see waiting_room.gd)
+const LOADED_KEY := "loaded"
 ## Public lobby tag holding the names of the players inside (new-line separated); the lobby page (lobby_browser.gd) lists them
 const PLAYERS_TAG := "players"
 ## Public lobby tag holding the world's display name ("Ray's Tribe"); the lobby id stays as the short join code
@@ -30,8 +32,6 @@ const QUIT_SAVE_TIMEOUT := 6.0 # seconds the window close waits for the cloud sa
 ## world. Joining picks the fullest lobby that still has room, and opens a fresh one when they are all full.
 @export var lobby_name := "TheUnrulyFew"
 @export var retry_seconds := 5.0
-## If the very first connection attempt fails, play on your own copy of the world instead of sitting idle.
-@export var offline_fallback := true
 @export var connect_timeout := 60.0 # seconds before an attempt that neither succeeds nor fails is given up (covers LB retries + top-3 UDP + TCP fallback)
 @export var net_player_scene: PackedScene
 ## Parent of all avatars. The GD-Sync Spawner NodeInstantiator targets here.
@@ -49,12 +49,13 @@ const QUIT_SAVE_TIMEOUT := 6.0 # seconds the window close waits for the cloud sa
 @export var name_confirm: Button
 
 var player_name := ""
-var player_color := Color.WHITE # random on the first visit, then remembered (see _load_saved_color)
+var player_color := Color.WHITE # random on the first visit, then remembered (see pick_player_color)
 var _connected := false
 var _ever_connected := false
 var _standalone := false
 var _connect_left := -1.0
 var _retry_left := -1.0
+var _status_update_left := 0.0
 var _last_status := ""
 var _names := {} # server only: peer id -> name
 var _colors := {} # server only: peer id -> colour
@@ -63,6 +64,7 @@ var _awaiting_snapshot := false # joined as a client, the host's world snapshot 
 var _snapshot_received := false
 var _snapshot_left := -1.0
 var _snapshot_retry_left := -1.0
+var _register_left := 0.0 # client: seconds until the name is sent to the host again (until the roster lists us)
 var _exiting := false
 var _stopping_multiplayer := false
 var _cloud_applied := false
@@ -78,6 +80,7 @@ var _legacy_lobby := false # the lobby list never arrived: use the single shared
 var _chosen_lobby := false # the player picked an existing lobby on the main menu's lobby page
 var _creating_chosen_lobby := false # the player clicked "Create New World" on the main menu's lobby page
 var _published_players := "" # host only: the player list last written to the lobby's public tags
+var _match_host_id := -1 # competitive: who hosts this match; it ends when they leave
 var _title_raw := "" # the world title tag as last read, and its cleaned form (see _world_title)
 var _title_clean := ""
 
@@ -89,6 +92,7 @@ func _ready() -> void:
 	Globals.hosting_world = false
 	Globals.online_client = true
 	Globals.network = self
+	lobby_name = Globals.lobby_prefix()
 	GDSync.expose_func(register_player)
 	GDSync.expose_func(apply_roster, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.connected.connect(_on_gdsync_connected)
@@ -139,21 +143,32 @@ func _process(delta: float) -> void:
 			_legacy_lobby = true
 			_join_lobby(lobby_name)
 	if _connected:
+		# Sent until the host's roster lists us: one message can be lost to a host that is still loading or just taking over
+		if Globals.online_client:
+			_register_left -= delta
+			if _register_left <= 0.0 and not _names.has(GDSync.get_client_id()) and GDSync.get_host() >= 0:
+				_register_left = 2.0
+				GDSync.call_func_on(GDSync.get_host(), register_player, player_name, player_color)
 		if _awaiting_snapshot:
 			_snapshot_left -= delta
 			_snapshot_retry_left -= delta
 			if _snapshot_retry_left <= 0.0 and Globals.world_sync != null:
-				_snapshot_retry_left = 3.0
-				(Globals.world_sync as WorldSync).request_snapshot()
+				_snapshot_retry_left = 4.0
+				var sync := Globals.world_sync as WorldSync
+				if not sync.snapshot_started(): # asking again mid-transfer would send the whole world twice
+					sync.request_snapshot()
 			if _snapshot_left < 0.0:
 				push_warning("Network: the host's world snapshot did not arrive, showing the game anyway")
 				_finish_loading()
 		else:
-			var count := net_players.get_child_count()
-			var code := _lobby_label()
-			var code_text := "" if code.is_empty() else "Code %s" % code.to_upper()
-			var players_text := "%d player%s" % [count, "" if count == 1 else "s"]
-			_set_network_boxes(_world_title(), code_text, players_text)
+			_status_update_left -= delta
+			if _status_update_left <= 0.0:
+				_status_update_left = 0.5
+				var count := net_players.get_child_count()
+				var code := _lobby_label()
+				var code_text := "" if code.is_empty() else "Code %s" % code.to_upper()
+				var players_text := "%d player%s" % [count, "" if count == 1 else "s"]
+				_set_network_boxes(_world_title(), code_text, players_text)
 	elif _retry_left >= 0.0:
 		_retry_left -= delta
 		if _retry_left < 0.0:
@@ -165,9 +180,29 @@ func _process(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_exiting = true
+	for pair in [
+		[GDSync.connected, _on_gdsync_connected],
+		[GDSync.connection_failed, _on_connection_failed],
+		[GDSync.disconnected, _on_server_disconnected],
+		[GDSync.lobby_joined, _on_lobby_joined],
+		[GDSync.lobby_join_failed, _on_lobby_join_failed],
+		[GDSync.lobbies_received, _on_lobbies_received],
+		[GDSync.lobby_created, _on_lobby_created],
+		[GDSync.lobby_creation_failed, _on_lobby_creation_failed],
+		[GDSync.client_joined, _on_peer_connected],
+		[GDSync.client_left, _on_peer_disconnected],
+		[GDSync.host_changed, _on_host_changed],
+	]:
+		if pair[0].is_connected(pair[1]):
+			pair[0].disconnect(pair[1])
+	if loading_screen != null and loading_screen.cancelled.is_connected(_on_loading_cancelled):
+		loading_screen.cancelled.disconnect(_on_loading_cancelled)
+	if Globals.world_sync != null and (Globals.world_sync as WorldSync).snapshot_loaded.is_connected(_on_snapshot_received):
+		(Globals.world_sync as WorldSync).snapshot_loaded.disconnect(_on_snapshot_received)
 	var data_controller = GDSync._data_controller
 	if data_controller != null and data_controller.pre_quit_callable.get_object() == self:
 		data_controller.pre_quit_callable = Callable()
+	_forget_lobby()
 	_stop_multiplayer_safely()
 	if Globals.network == self:
 		Globals.network = null
@@ -227,7 +262,7 @@ func _ask_for_name() -> void:
 		name_edit.text = CloudAccount.username if not CloudAccount.username.is_empty() else load_saved_name()
 	else:
 		name_edit.text = Globals.get_guest_name()
-	player_color = _load_saved_color()
+	player_color = pick_player_color()
 	name_error.text = ""
 	name_confirm.pressed.connect(_on_name_confirmed)
 	name_edit.text_submitted.connect(_on_name_confirmed)
@@ -266,7 +301,7 @@ func _is_touch_web() -> bool:
 
 # Called inside the tap itself, which is what lets the browser raise the virtual keyboard
 func _on_name_edit_gui_input(event: InputEvent) -> void:
-	var tapped: InputEvent = (event is InputEventScreenTouch and event.pressed) \
+	var tapped: bool = (event is InputEventScreenTouch and event.pressed) \
 			or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT)
 	if not tapped:
 		return
@@ -326,6 +361,15 @@ static func sanitize_name(text: String) -> String:
 	return _clean_text(text, MAX_NAME_LENGTH)
 
 
+## The name used in game: the account name when signed in, otherwise the session's guest name (never typed in)
+static func effective_name() -> String:
+	if CloudAccount.is_logged_in() and not CloudAccount.username.is_empty():
+		var account_name := sanitize_name(CloudAccount.username)
+		if account_name.length() >= MIN_NAME_LENGTH:
+			return account_name if NameFilter.is_acceptable(account_name) else "Player"
+	return Globals.get_guest_name()
+
+
 ## A world's display name: same cleaning as a player name but a little longer, and empty when it fails the name filter
 static func sanitize_title(text: String) -> String:
 	var clean := _clean_text(text, MAX_WORLD_TITLE_LENGTH)
@@ -352,9 +396,11 @@ static func load_saved_name() -> String:
 	return saved if NameFilter.is_acceptable(saved) else "" # a name saved before the filter existed may no longer pass
 
 
-# Random hue (that is what tells players apart), kept bright enough to read against the ground. Stored with the
-# name, so the same player keeps the same colour from visit to visit.
-func _load_saved_color() -> Color:
+## The colour for this session: the one the competitive waiting room already showed, else the saved or a random one.
+## A random hue (that is what tells players apart) is kept bright enough to read against the ground.
+static func pick_player_color() -> Color:
+	if Globals.menu_player_color is Color:
+		return Globals.menu_player_color
 	if CloudAccount.is_logged_in():
 		var cloud_color = CloudAccount.saved_color_or_null()
 		if cloud_color is Color:
@@ -493,8 +539,13 @@ func _fail() -> void:
 	_connected = false
 	_connect_left = -1.0
 	_awaiting_lobby_list = false
-	if offline_fallback and not _ever_connected:
+	if not _ever_connected:
 		_go_standalone()
+		return
+	# A client's world is only a copy of the host's: rejoining on top of it would keep removed things and double the citizens.
+	# A competitive match can't be swapped for another one either.
+	if Globals.online_client or Globals.game_mode == "competitive":
+		leave_to_menu("Lost the connection to the server.")
 		return
 	_stop_multiplayer_safely()
 	for avatar in net_players.get_children():
@@ -512,10 +563,25 @@ func _stop_multiplayer_safely() -> void:
 	_stopping_multiplayer = false
 
 
+# stop_multiplayer() only closes the socket. Without this GD-Sync carries the old players, RPC name caches and spawn records
+# into the next match, and players can't see each other after rejoining. Also leaves the lobby when the socket has to stay open.
+func _forget_lobby() -> void:
+	if GDSync.lobby_get_name().is_empty():
+		return
+	if GDSync.get_client_id() >= 0:
+		GDSync.lobby_leave()
+	else: # the connection is already gone, so only the local state is left to drop
+		GDSync._session_controller.lobby_left()
+		GDSync._node_tracker.lobby_left()
+
+
 # No server to talk to: become our own server. The Builder and the citizens run here, and nothing waits for requests
 # that would never be answered (every click on an object, a tree or a build site is a request while online_client).
 func _go_standalone() -> void:
 	if _standalone or _exiting or not is_inside_tree():
+		return
+	if Globals.game_mode == "competitive":
+		leave_to_menu.call_deferred("Could not reach a competitive match.")
 		return
 	_standalone = true
 	_retry_left = -1.0
@@ -529,6 +595,8 @@ func _go_standalone() -> void:
 	var builder := Globals.builder as Builder
 	if builder != null:
 		builder.spawn_citizens(builder.starting_citizens) # a client never spawns them, the server does
+	if Globals.player != null and Globals.player.has_method("_place_start_torch"):
+		Globals.player.call_deferred("_place_start_torch")
 	if Globals.menu_offline:
 		print("Network: playing offline")
 		_set_status("Offline")
@@ -551,6 +619,10 @@ func _set_network_boxes(world_text: String, code_text := "", players_text := "")
 	_last_status = key
 	if status_label != null:
 		status_label.text = world_text
+		var world_panel := status_label.get_parent() as Control
+		if world_panel != null:
+			# Hide the bare "Offline" pill in intentional solo play so it doesn't look disconnected/unfinished
+			world_panel.visible = world_text != "" and not (world_text == "Offline" and Globals.menu_offline)
 	if code_label != null:
 		code_label.text = code_text
 		var code_panel := code_label.get_parent() as CanvasItem
@@ -611,6 +683,22 @@ func _on_gdsync_connected() -> void:
 	if _ignoring_gdsync():
 		return
 	print("Network: GD-Sync connected (client_id=%d), looking for a lobby..." % GDSync.get_client_id())
+	if Globals.menu_in_lobby:
+		# Competitive: the waiting room already joined the lobby and the match was started from there
+		Globals.menu_in_lobby = false
+		_chosen_lobby = true
+		_current_lobby = GDSync.lobby_get_name()
+		# GD-Sync emitted lobby_joined back in the waiting room, so neither of us hears it here
+		if Globals.world_sync != null:
+			(Globals.world_sync as WorldSync).enter_lobby(_current_lobby)
+		_on_lobby_joined(_current_lobby)
+		GDSync.player_set_data(LOADED_KEY, "1")
+		return
+	if _ever_connected:
+		# Reconnecting as the host: open a world for what is simulated here rather than walk into somebody else's
+		_creating_chosen_lobby = true
+		_create_lobby()
+		return
 	if Globals.came_from_menu and not Globals.menu_lobby.is_empty():
 		_chosen_lobby = true
 		_join_lobby(Globals.menu_lobby) # picked on the lobby page
@@ -644,12 +732,12 @@ func _on_lobbies_received(lobbies: Array) -> void:
 	for entry in lobbies:
 		if not entry is Dictionary:
 			continue
-		var entry_name := str(_lobby_field(entry, ["Name", "name"], ""))
+		var entry_name := str(lobby_field(entry, ["Name", "name"], ""))
 		if entry_name != lobby_name and not entry_name.begins_with(lobby_name + "-"):
 			continue
-		if bool(_lobby_field(entry, ["HasPassword", "has_password"], false)):
+		if bool(lobby_field(entry, ["HasPassword", "has_password"], false)):
 			continue
-		var count := int(_lobby_field(entry, ["PlayerCount", "player_count"], 0))
+		var count := int(lobby_field(entry, ["PlayerCount", "player_count"], 0))
 		if count >= MAX_LOBBY_PLAYERS:
 			continue
 		if count > best_count:
@@ -661,7 +749,7 @@ func _on_lobbies_received(lobbies: Array) -> void:
 		_join_lobby(best)
 
 
-static func _lobby_field(entry: Dictionary, keys: Array, fallback: Variant) -> Variant:
+static func lobby_field(entry: Dictionary, keys: Array, fallback: Variant) -> Variant:
 	for key in keys:
 		if entry.has(key):
 			return entry[key]
@@ -816,6 +904,8 @@ func _on_lobby_joined(_name: String) -> void:
 	var is_host: bool = GDSync.is_host()
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
+	if Globals.game_mode == "competitive":
+		_match_host_id = GDSync.get_host()
 	if is_host:
 		for client_id in GDSync.lobby_get_all_clients():
 			_add_avatar(client_id)
@@ -825,14 +915,12 @@ func _on_lobby_joined(_name: String) -> void:
 		_publish_lobby_players()
 		_finish_loading()
 	else:
-		GDSync.call_func_on(GDSync.get_host(), register_player, player_name, player_color)
+		_register_left = 0.0
 		# The host streams the world to a joining client; wait for it so the player doesn't drop into an empty map
 		_awaiting_snapshot = not _snapshot_received
 		if _awaiting_snapshot:
 			_snapshot_left = SNAPSHOT_TIMEOUT
-			_snapshot_retry_left = 1.5
-			if Globals.world_sync != null:
-				(Globals.world_sync as WorldSync).request_snapshot()
+			_snapshot_retry_left = 0.5
 			_loading_stage("Receiving the world ...", 0.85)
 		else:
 			_finish_loading()
@@ -841,15 +929,28 @@ func _on_lobby_joined(_name: String) -> void:
 func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 	if _ignoring_gdsync():
 		return
+	# A competitive match is the host's: nobody takes it over
+	if Globals.game_mode == "competitive" and _match_host_id >= 0:
+		if new_host_id >= 0 and new_host_id != _match_host_id:
+			leave_to_menu("The host ended the match.")
+		return
 	Globals.hosting_world = is_host
 	Globals.online_client = not is_host
 	if is_host:
-		for client_id in GDSync.lobby_get_all_clients():
+		var live_clients := GDSync.lobby_get_all_clients()
+		for child in net_players.get_children():
+			var avatar := child as NetPlayer
+			if avatar != null and not live_clients.has(avatar.owner_id):
+				_remove_avatar(avatar.owner_id)
+		for client_id in live_clients:
 			_add_avatar(client_id)
 		for node in get_tree().get_nodes_in_group("resource_prop"):
 			var prop := node as ResourceProp
 			if prop != null:
 				prop.become_authoritative()
+		# Before the empty check below: the old host's citizens are puppets here until adopted
+		get_tree().call_group("citizen", "become_authoritative")
+		get_tree().call_group("corpse", "become_authoritative") # bodies the old host had: take them over too
 		var builder := Globals.builder as Builder
 		if builder != null and not _snapshot_received and builder.citizens.is_empty():
 			builder.spawn_citizens(builder.starting_citizens)
@@ -857,7 +958,7 @@ func _on_host_changed(is_host: bool, new_host_id: int) -> void:
 		_published_players = ""
 		_publish_lobby_players() # the lobby's player list is ours to keep up to date now
 	elif _awaiting_snapshot and new_host_id >= 0:
-		GDSync.call_func_on(new_host_id, register_player, player_name, player_color)
+		_register_left = 0.0
 		if Globals.world_sync != null:
 			(Globals.world_sync as WorldSync).request_snapshot()
 
@@ -873,6 +974,11 @@ func _on_peer_connected(peer_id: int) -> void:
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	if _ignoring_gdsync():
+		return
+	if Globals.game_mode == "competitive" and peer_id == _match_host_id:
+		leave_to_menu("The host ended the match.")
+		return
 	if GDSync.is_host():
 		_remove_avatar(peer_id)
 		_publish_lobby_players()
@@ -898,6 +1004,7 @@ func _on_server_disconnected() -> void:
 	if _ignoring_gdsync() or _stopping_multiplayer:
 		return
 	push_warning("Network: GD-Sync disconnected from server")
+	_print_gdsync_log()
 	_fail.call_deferred()
 
 

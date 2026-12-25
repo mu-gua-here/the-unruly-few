@@ -149,16 +149,21 @@ static func _topic_food(builder: Builder, citizens: Array) -> Array[Dictionary]:
 
 static func _topic_shelter(builder: Builder, citizens: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var is_night := Globals.day_night != null and Globals.day_night.has_method("is_night") and bool(Globals.day_night.call("is_night"))
+	if not is_night:
+		return out
 	var beds := 0
 	for id in builder.shelter_ids():
-		var instance: BuildingInstance = builder.buildings[id]
-		beds += maxi(builder.structures[instance.structure_index].residential_floors, 1)
-	var homeless_speaker := _pick_speaker(citizens, func(c): return c.get("_has_housing") != true)
-	if beds == 0:
-		out.append(_line("shelter", Tone.BAD, "We have no roof over our heads. Nobody can sleep properly out in the open.", homeless_speaker))
-	elif beds < citizens.size():
-		out.append(_line("shelter", Tone.WARN, "There are not enough beds for all of us. Some sleep rough.", homeless_speaker))
-	else:
+		beds += maxi(builder.structure_capacity(id), 1)
+	# Only once someone has actually turned in and found no free bed (Citizen._no_bed_tonight) - not a forecast
+	var turned_away := func(c): return c.get("_no_bed_tonight") == true
+	var without_bed := citizens.filter(turned_away).size()
+	var bed_speaker := _pick_speaker(citizens, turned_away)
+	if beds == 0 and without_bed > 0:
+		out.append(_line("shelter", Tone.BAD, "We have no roof over our heads. Nobody can sleep properly out in the open.", bed_speaker))
+	elif without_bed > 0:
+		out.append(_line("shelter", Tone.WARN, "There are not enough beds for all of us.", bed_speaker))
+	elif citizens.all(func(c): return c.get("is_in_hut") == true):
 		out.append(_line("shelter", Tone.GOOD, "Everyone has a roof and a bed for the night.", _pick_speaker(citizens)))
 	return out
 

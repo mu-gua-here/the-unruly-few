@@ -15,6 +15,9 @@ class_name Builder
 
 var map: DataMap
 
+signal physics_ready
+var world_physics_ready := false
+
 var index: int = 0 # Index of structure being built
 
 @export_category("Citizens")
@@ -28,7 +31,7 @@ var index: int = 0 # Index of structure being built
 @export var birth_min_age := 13
 
 @export var world_scene: WorldScene
-var world: GridMap ## the GridMap that holds the structures you build (NOT the ground: that's the Base GridMap)
+var world: GridMap ## Structures
 var ground: GridMap ## the Base GridMap under the structures; shows the construction tile while a site is being built
 @export var selector: Node3D # The 'cursor'
 @export var preview: MeshInstance3D ## shows the selected structure's MeshLibrary mesh on the cursor
@@ -293,19 +296,42 @@ var _citizen_counter := 0
 var _prop_counter := 0
 var _planted_counter := 0
 
+func _find_world_scene() -> WorldScene:
+	var parent := get_parent()
+	if parent != null:
+		for child in parent.get_children():
+			if child is WorldScene:
+				return child as WorldScene
+	var root := get_tree().current_scene
+	if root != null:
+		return _find_world_scene_recursive(root)
+	return null
+
+func _find_world_scene_recursive(node: Node) -> WorldScene:
+	if node is WorldScene:
+		return node as WorldScene
+	for child in node.get_children():
+		var found := _find_world_scene_recursive(child)
+		if found != null:
+			return found
+	return null
+
 func _ready():
 	if world_scene == null:
-		world_scene = get_node_or_null("../Base") as WorldScene
+		world_scene = _find_world_scene()
 	if world_scene == null:
-		push_error("Builder: assign a WorldScene or add one at ../Base.")
+		push_error("Builder: assign a WorldScene or add a WorldScene node to the scene.")
 		return
 
 	world = world_scene.get_structures()
 	ground = world_scene.get_base()
-	if world == null or ground == null:
-		push_error("Builder: WorldScene must contain GridMaps named Structures and Base.")
+	if world == null:
+		push_error("Builder: WorldScene must contain GridMaps named Structures and Terrain.")
 		return
-
+	if ground == null:
+		push_error("Builder: WorldScene must contain GridMaps named Structures and Terrain.")
+		return
+	
 	if stockpile_sign == null:
 		stockpile_sign = world_scene.get_stockpile_sign()
 	if food_stockpile_sign == null:
@@ -333,13 +359,25 @@ func _ready():
 	# frame as every other node's _ready(). Awaiting a frame spreads it onto frame 2.
 	await get_tree().process_frame
 	await get_tree().physics_frame # the ground probes in spawn_citizens need the GridMap collision registered
-	if Globals.hosting_world: # online, only the server simulates citizens (clients get puppets, see citizen.gd)
+	var nav_map := get_world_3d().navigation_map
+	var nav_waits := 0
+	# The navmesh checks need the walkable regions: the map's first sync can be empty, and a query on it answers ZERO
+	while nav_waits < 180 and (NavigationServer3D.map_get_iteration_id(nav_map) == 0 \
+			or (not NavigationServer3D.map_get_regions(nav_map).is_empty() \
+			and NavigationServer3D.map_get_closest_point(nav_map, Vector3.ONE * 1000.0) == Vector3.ZERO)):
+		await get_tree().physics_frame
+		nav_waits += 1
+	_place_player_at_arrival() # the player starts around the SpawnLocation marker; the citizens spawn around them
+	if Globals.hosting_world and citizens.is_empty(): # online, only the server simulates citizens (clients get puppets, see citizen.gd)
 		spawn_citizens(starting_citizens)
 
 	# Free-standing choppable objects (trees) that were ready before the Builder registered themselves now
 	for node in get_tree().get_nodes_in_group("gatherable"):
 		if node is Gatherable and node.structure != null:
 			register_gatherable(node, node.structure)
+
+	world_physics_ready = true
+	physics_ready.emit()
 
 	# (Pile heights are ground probes: they run lazily and are cached, see _zone_floor_y)
 
@@ -421,6 +459,11 @@ func _find_item(item_name: String, lib: MeshLibrary = null) -> int:
 # become real placed structures, so they can be gathered / assigned / demolished like built ones.
 # If several structures share one item (e.g. two lodges on the hut tile) the first one wins.
 func _register_authored_cells() -> void:
+	# Competitive starts from nothing; co-op and peaceful keep the hand-placed settlement
+	var competitive := Globals.game_mode == "competitive"
+	if competitive: # no starting gathering area; the bonfire (which follows it) stays hidden until a player zones one
+		for cell in zones.cells_of(ZoneMap.Type.GATHERING):
+			zones.set_type(cell, ZoneMap.Type.NONE)
 	var claimed: Dictionary = {}
 	for i in structures.size():
 		var item := _item_ids[i] if i < _item_ids.size() else GridMap.INVALID_CELL_ITEM
@@ -428,7 +471,9 @@ func _register_authored_cells() -> void:
 			continue
 		claimed[item] = true
 		for cell in world.get_used_cells_by_item(item):
-			if not _cell_ids.has(cell):
+			if competitive and structures[i].type == Structure.Type.HOUSE:
+				world.set_cell_item(cell, GridMap.INVALID_CELL_ITEM) # no starting huts
+			elif not _cell_ids.has(cell):
 				_register_structure(i, cell, _yaw_for(world.get_cell_item_orientation(cell)))
 
 # --- Mouse picking / ground ------------------------------------------------
@@ -541,8 +586,8 @@ func pick_stump_node_at(screen_pos: Vector2) -> Node3D:
 	var best := 1.2
 	for candidate in get_tree().get_nodes_in_group("depleted_object"):
 		var stump := candidate as Node3D
-		if stump != null and not stump.is_queued_for_deletion() and flat_distance(stump.global_position, hit.position) < best:
-			best = flat_distance(stump.global_position, hit.position)
+		if stump != null and not stump.is_queued_for_deletion() and stump.global_position.distance_to(hit.position) < best:
+			best = stump.global_position.distance_to(hit.position)
 			found = stump
 	return found
 
@@ -595,6 +640,198 @@ func _ground_height_or_nan(pos: Vector3) -> float:
 	query.exclude = _pick_excludes()
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	return hit.position.y if not hit.is_empty() else NAN
+
+## Everyone arrives at the SpawnLocation marker (Marker3D in main.tscn, falling back to the boats): the player is set down at a random
+## spot on land within ARRIVAL_RADIUS of it, so arrivals spread out instead of stacking up, then roams off to find a place to settle.
+## The huts stay where they are. Respawns use a fresh random spot too (new_arrival_spot), so nobody can camp one fixed point.
+const ARRIVAL_RADIUS := 5.0 # metres around the marker that arrivals are scattered over (widens a little if there is little land)
+const ARRIVAL_TRIES := 60
+const ARRIVAL_MIN_GAP := 4.0 # metres an arrival keeps from players already in the world
+const ARRIVAL_WATERLINE_MARGIN := 1.0 # ground lower than (marker height - this) is seabed, not shore: put the marker at the waterline
+const ARRIVAL_PROTECTION := 8.0 # seconds a player cannot be hurt after arriving or respawning (see player.gd)
+
+const ARRIVAL_BOAT_DISTANCE := 35.0 # metres offshore the boat starts, at most
+const ARRIVAL_BOAT_MIN_RUN := 12.0 # less open water than this off a landing spot and the player is simply set down on the shore
+const ARRIVAL_BOAT_SPACING := 10.0 # metres between arrival boats
+const ARRIVAL_BOAT_LINGER := 120.0 # seconds an empty boat stays on the beach before it is removed
+const ARRIVAL_RIDE_PROTECTION := 40.0 # spawn protection covers the whole ride; it restarts at ARRIVAL_PROTECTION when the boat lands
+
+## Boat each arriving player rides in on (models/primitive/boat.tscn; scripts/boat.gd carries the drift). Without it the player is
+## set down on the shore directly.
+@export var arrival_boat_scene: PackedScene
+
+const START_POSITION := Vector3(0.0, 7.0, -2.5) # where co-op and peaceful players start
+const START_TORCH_POSITION := Vector3(0.0, 7.0, -3.0) # where the starting torch (and one per joining player) spawns
+
+## The player arrives in a fresh boat that starts offshore and drifts in to the landing spot (a random shore spot around the
+## SpawnLocation marker, see arrival_position). Falls back to being set down on the shore when there is no boat scene or no open water.
+func _place_player_at_arrival() -> void:
+	if Globals.game_mode != "competitive":
+		# Co-op and peaceful: straight to the start (the gathering area), no boat. Only competitive arrives from the sea.
+		if Globals.player != null:
+			Globals.player.global_position = START_POSITION
+			Globals.player.set("spawn_point", START_POSITION)
+			Globals.player.velocity = Vector3.ZERO
+			Globals.player.reset_physics_interpolation()
+		return
+	var player := Globals.player
+	if player == null or DisplayServer.get_name() == "headless":
+		return
+	var origin := _arrival_origin()
+	if not origin.is_finite():
+		return # no marker and no boats in the scene: the player stays where the scene put them
+	var landing := Vector3.INF
+	var start := Vector3.INF
+	var seaward := Vector3.ZERO
+	for attempt in 8:
+		var spot := arrival_position(origin)
+		if not spot.is_finite():
+			continue
+		if landing == Vector3.INF:
+			landing = spot # (the shore spot to fall back on)
+		if arrival_boat_scene == null:
+			break
+		var run := _open_water_run(spot, origin.y)
+		if run.y < ARRIVAL_BOAT_MIN_RUN:
+			continue
+		var run_dir: Vector3 = run.dir
+		var candidate := Vector3(spot.x, origin.y + 0.6, spot.z) + run_dir * minf(run.y, ARRIVAL_BOAT_DISTANCE)
+		if _near_arrival_boat(candidate):
+			continue
+		landing = spot
+		start = candidate
+		seaward = run_dir
+		break
+	if not landing.is_finite():
+		push_warning("Builder: no land found within reach of the SpawnLocation marker; the player stays where the scene put them")
+		return
+	player.velocity = Vector3.ZERO
+	player.set("spawn_point", landing) # respawns, and the citizens, use the shore spot
+	if not start.is_finite():
+		player.global_position = landing
+		player.set("invuln_timer", ARRIVAL_PROTECTION)
+		player.reset_physics_interpolation()
+		return
+	var boat := arrival_boat_scene.instantiate() as Boat
+	get_parent().add_child(boat)
+	boat.add_to_group("arrival_boat")
+	var toward_shore := -seaward # the bow points along +Z
+	boat.global_transform = Transform3D(Basis(Vector3.UP, atan2(toward_shore.x, toward_shore.z)), start)
+	boat.drift_target = landing
+	boat.arrived.connect(_on_arrival_boat_arrived.bind(boat))
+	player.global_position = boat.to_global(Vector3(0.0, 1.5, 0.5)) # standing in the boat
+	player.set("invuln_timer", ARRIVAL_RIDE_PROTECTION)
+	player.reset_physics_interpolation()
+
+func _on_arrival_boat_arrived(boat: Boat) -> void:
+	if Globals.player != null:
+		Globals.player.set("invuln_timer", ARRIVAL_PROTECTION) # the protection window starts again from landing
+	if is_instance_valid(boat):
+		get_tree().create_timer(ARRIVAL_BOAT_LINGER).timeout.connect(func() -> void:
+			if is_instance_valid(boat):
+				boat.queue_free())
+
+func _near_arrival_boat(pos: Vector3) -> bool:
+	for other in get_tree().get_nodes_in_group("arrival_boat"):
+		if other is Node3D and flat_distance((other as Node3D).global_position, pos) < ARRIVAL_BOAT_SPACING:
+			return true
+	return false
+
+## The direction from a shore spot that runs furthest over open water (no ground above the waterline), and how far that run goes,
+## capped at ARRIVAL_BOAT_DISTANCE. Returns {dir: unit XZ vector, y: metres}.
+func _open_water_run(shore: Vector3, water_y: float) -> Dictionary:
+	var best := {"dir": Vector3.ZERO, "y": 0.0}
+	var best_score := -1.0
+	for i in 24:
+		var angle := (float(i) + randf()) / 24.0 * TAU
+		var dir := Vector3(cos(angle), 0.0, sin(angle))
+		var run := ARRIVAL_BOAT_DISTANCE
+		var d := 2.0
+		while d <= ARRIVAL_BOAT_DISTANCE:
+			var p := shore + dir * d
+			var ground_y := _terrain_height_or_nan(p)
+			if not is_nan(ground_y) and ground_y >= water_y - ARRIVAL_WATERLINE_MARGIN:
+				run = d - 2.0 # land again: the water stops here
+				break
+			d += 2.0
+		if run > best_score:
+			best_score = run
+			best = {"dir": dir, "y": run}
+	return best
+
+## A fresh random arrival spot around the SpawnLocation marker (or the boats), or INF when there is no origin or no land
+func new_arrival_spot() -> Vector3:
+	if Globals.game_mode != "competitive":
+		return Vector3.INF # co-op and peaceful respawn at the player's own spawn point
+	var origin := _arrival_origin()
+	return arrival_position(origin) if origin.is_finite() else Vector3.INF
+
+## The SpawnLocation marker's position; the average of the boats (nodes Boat1, Boat2, ...) when there is none; INF when neither exists
+func _arrival_origin() -> Vector3:
+	var marker := get_parent().get_node_or_null("SpawnLocation") as Node3D
+	if marker != null:
+		return marker.global_position
+	var total := Vector3.ZERO
+	var count := 0
+	for child in get_parent().get_children():
+		if child is Node3D and String(child.name).begins_with("Boat"):
+			total += (child as Node3D).global_position
+			count += 1
+	return total / count if count > 0 else Vector3.INF
+
+## A random standing spot around `origin`: land (not seabed), on the navmesh, off the huts, clear of other players. INF if none.
+func arrival_position(origin: Vector3) -> Vector3:
+	for i in ARRIVAL_TRIES:
+		var radius := ARRIVAL_RADIUS * sqrt(randf()) * (1.0 + float(i) / 20.0)
+		var angle := randf() * TAU
+		var pos := origin + Vector3(cos(angle), 0.0, sin(angle)) * radius
+		if is_blocked_by_huts(pos):
+			continue
+		var ground_y := _terrain_height_or_nan(pos)
+		if is_nan(ground_y) or ground_y < origin.y - ARRIVAL_WATERLINE_MARGIN:
+			continue # open sea, or seabed below the waterline
+		if not _spawn_on_navmesh(Vector3(pos.x, ground_y, pos.z)):
+			continue
+		var spot := Vector3(pos.x, ground_y + 1.1, pos.z)
+		if not _too_close_to_other_players(spot):
+			return spot
+	return Vector3.INF
+
+func _too_close_to_other_players(spot: Vector3) -> bool:
+	if Globals.network == null or Globals.network.net_players == null:
+		return false
+	for child in Globals.network.net_players.get_children():
+		var avatar := child as NetPlayer
+		if avatar != null and not avatar._is_mine() and avatar.net_position != Vector3.ZERO \
+				and flat_distance(avatar.global_position, spot) < ARRIVAL_MIN_GAP:
+			return true
+	return false
+
+## Terrain height only: like _ground_height_or_nan, but passes through anything that is not a GridMap (bush and tree colliders sit on
+## the same physics layer), so nothing is ever stood on top of a bush. NAN when there is no terrain there.
+func _terrain_height_or_nan(pos: Vector3) -> float:
+	var from := Vector3(pos.x, GROUND_RAY_TOP, pos.z)
+	var to := Vector3(pos.x, GROUND_RAY_BOTTOM, pos.z)
+	var excludes := _pick_excludes()
+	for i in 8:
+		var query := PhysicsRayQueryParameters3D.create(from, to, ground_collision_mask)
+		query.exclude = excludes
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if hit.is_empty():
+			return NAN
+		if hit.collider is GridMap:
+			return hit.position.y
+		excludes.append(hit.rid) # a prop: look through it
+	return NAN
+
+## True when a point on the ground is on the navmesh (within 0.6 m), so a citizen placed there can walk off. Always true while
+## no navmesh exists yet (nothing to check against).
+func _spawn_on_navmesh(ground_pos: Vector3) -> bool:
+	var nav_map := get_world_3d().navigation_map
+	if NavigationServer3D.map_get_regions(nav_map).is_empty():
+		return true
+	var closest := NavigationServer3D.map_get_closest_point(nav_map, ground_pos)
+	return Vector2(closest.x - ground_pos.x, closest.z - ground_pos.z).length() < 0.6
 
 ## Height of the terrain under a world position, or NAN when there is none (used to stand camps and huts on the ground)
 func ground_height_at(pos: Vector3) -> float:
@@ -1156,6 +1393,8 @@ func _plant_object(structure: Structure, pos: Vector3, node_name: String = "", y
 	node.set_meta("planted", true) # planted in-game, not hand-placed in the scene: saved by its scene + position (SaveManager)
 	if node_name != "":
 		node.name = node_name # online: the same name on every copy, so the object gets the same id everywhere
+		if node_name.begins_with("Planted_"): # as in _create_prop: a client turned host carries on from here
+			_planted_counter = maxi(_planted_counter, int(node_name.get_slice("_", 1)))
 	(objects_root if objects_root != null else self).add_child(node)
 	node.global_position = pos
 	node.rotation.y = yaw if yaw >= 0.0 else randf() * TAU
@@ -1493,7 +1732,8 @@ const DEMOLISH_RING_HEIGHT := 3.5 # metres above the structure's floor
 func can_demolish(id: String) -> bool:
 	return construction_sites.has(id) or (id.begins_with("s_") and placed_structures.has(id))
 
-func get_demolish_position(id: String) -> Vector3:
+## World position of a construction site or placed structure (what demolishing and fire aim at); Vector3.INF if unknown
+func get_target_position(id: String) -> Vector3:
 	if construction_sites.has(id):
 		return construction_sites[id].position
 	return get_structure_position(id)
@@ -1539,6 +1779,36 @@ func _finish_demolish(id: String, burnt := false) -> void:
 func is_burning(id: String) -> bool:
 	return burning_targets.has(id)
 
+## Whether `collider`, touched at `point`, is the very thing that `fire` (one of burning_targets) is burning.
+## Grid buildings all share one GridMap collider, so for those the contact point has to be on the burning one.
+func is_burning_contact(fire: Node3D, collider: Object, point: Vector3) -> bool:
+	var id = burning_targets.find_key(fire)
+	var hit := collider as Node
+	if id == null or hit == null:
+		return false
+	var grid: GridMap = world
+	var cell: Vector3i
+	if construction_visuals.has(id):
+		grid = ground # a site shows as a tile on the ground layer
+		cell = construction_visuals[id]["ground_cell"]
+	elif placed_structures.has(id):
+		var entry: Dictionary = placed_structures[id]
+		var node = entry.get("scene_instance", entry.get("node"))
+		if is_instance_valid(node):
+			return node == hit or node.is_ancestor_of(hit)
+		if not entry.has("cell"):
+			return false
+		cell = entry["cell"]
+		var outline := _hut_world_footprint(String(id), entry["position"])
+		if not outline.is_empty():
+			return hit == grid and Geometry2D.is_point_in_polygon(Vector2(point.x, point.z), _offset_outline(outline, 0.1))
+	else:
+		return false
+	if hit != grid:
+		return false
+	var hit_cell := grid.local_to_map(grid.to_local(point))
+	return hit_cell.x == cell.x and hit_cell.z == cell.z
+
 func can_ignite(id: String) -> bool:
 	if id == NO_ID or is_burning(id):
 		return false
@@ -1548,11 +1818,6 @@ func can_ignite(id: String) -> bool:
 		var si := get_structure_index(id)
 		return si >= 0 and si < structures.size() and structures[si].gatherable
 	return false
-
-func get_fire_position(id: String) -> Vector3:
-	if construction_sites.has(id):
-		return construction_sites[id].position
-	return get_structure_position(id)
 
 func ignite_target(id: String) -> bool:
 	if not can_ignite(id):
@@ -1591,7 +1856,7 @@ func _fire_kind(id: String) -> String:
 func _start_fire(id: String) -> void:
 	if is_burning(id):
 		return
-	var pos := get_fire_position(id)
+	var pos := get_target_position(id)
 	if pos == Vector3.INF:
 		return
 	var fire := FIRE_SCENE.instantiate() as Node3D
@@ -1638,7 +1903,7 @@ func update_demolish_ring(id: String, progress: float) -> void:
 			return
 		var ring: DemolishRing3D = demolish_ring_scene.instantiate()
 		add_child(ring)
-		ring.global_position = get_demolish_position(id) + Vector3(0, DEMOLISH_RING_HEIGHT, 0)
+		ring.global_position = get_target_position(id) + Vector3(0, DEMOLISH_RING_HEIGHT, 0)
 		demolish_visuals[id] = ring
 	demolish_visuals[id].set_progress(progress)
 
@@ -2628,23 +2893,89 @@ func shelter_ids() -> Array[String]:
 			ids.append(id)
 	return ids
 
-## The shelter a citizen sleeps in tonight: the home they were assigned if they have one, otherwise a random shelter.
-## NO_ID if the settlement has no shelter at all.
+## Max occupancy for a placed structure (residents for HOUSE/SHOP, job slots for WORKPLACE).
+func structure_capacity(id: String) -> int:
+	var idx := get_structure_index(id)
+	if idx < 0 or idx >= structures.size():
+		return 0
+	var s: Structure = structures[idx]
+	if s.capacity > 0:
+		return s.capacity
+	if s.type == Structure.Type.HOUSE or s.type == Structure.Type.SHOP:
+		return maxi(s.residential_floors, 1)
+	return 0
+
+## Number of living citizens currently inside (sleeping hidden in) a shelter.
+func shelter_occupants(shelter_id: String) -> int:
+	if shelter_id == NO_ID:
+		return 0
+	var count := 0
+	for c in citizens:
+		if is_instance_valid(c) and c.get("is_dead") != true and c.get("is_in_hut") == true and c.get("_hut_id") == shelter_id:
+			count += 1
+	return count
+
+## How many occupants are over the shelter's capacity (0 if at or under limit).
+func shelter_overcrowding(shelter_id: String) -> int:
+	var cap := structure_capacity(shelter_id)
+	if cap <= 0:
+		return 0
+	return maxi(shelter_occupants(shelter_id) - cap, 0)
+
+## Citizens who have a place in a shelter tonight: inside it, lying beside it, or still walking to it. Used to choose a
+## bed, so several walkers do not all claim the last one. (Overcrowding itself only counts those inside.)
+func shelter_claims(shelter_id: String, except_citizen_id: String) -> int:
+	var count := 0
+	for c in citizens:
+		if not is_instance_valid(c) or c.get("is_dead") == true or c.data == null or c.data.id == except_citizen_id:
+			continue
+		var inside: bool = c.get("is_in_hut") == true and c.get("_hut_id") == shelter_id
+		var claimed: bool = (c.get("is_heading_to_rest") == true or c.get("is_resting") == true) and c.get("_rest_shelter_id") == shelter_id
+		if inside or claimed:
+			count += 1
+	return count
+
+## The shelter a citizen sleeps in tonight: their assigned home if it has room, otherwise a random shelter with space.
+## Only falls back to the least-crowded full shelter when every shelter is full. NO_ID if there are no shelters.
 func pick_shelter(citizen_id: String) -> String:
 	var all := shelter_ids()
 	if all.is_empty():
 		return NO_ID
+	var home_id := NO_ID
+	var open: Array[String] = []
 	for id in all:
 		if citizen_id in (buildings[id] as BuildingInstance).residents:
-			return id
-	return all[randi() % all.size()]
+			home_id = id
+		if shelter_claims(id, citizen_id) < structure_capacity(id):
+			open.append(id)
+	if home_id != NO_ID and home_id in open:
+		return home_id
+	if not open.is_empty():
+		return open[randi() % open.size()]
+	# Every shelter is full: pick the least overcrowded one (preferring assigned home on a tie)
+	var best_id := home_id if home_id != NO_ID else all[0]
+	var best_over := shelter_claims(best_id, citizen_id) - structure_capacity(best_id)
+	for id in all:
+		var over := shelter_claims(id, citizen_id) - structure_capacity(id)
+		if over < best_over:
+			best_over = over
+			best_id = id
+	return best_id
+
+## Nearest shelter ID within shelter_reach of `pos` (height ignored), or NO_ID if none.
+func nearby_shelter_id(pos: Vector3) -> String:
+	var best_id := NO_ID
+	var best_dist := shelter_reach
+	for id in shelter_ids():
+		var d := pos.distance_to(get_structure_position(id))
+		if d <= best_dist:
+			best_dist = d
+			best_id = id
+	return best_id
 
 ## True if `pos` is within shelter_reach of any shelter (height ignored)
 func is_near_shelter(pos: Vector3) -> bool:
-	for id in shelter_ids():
-		if flat_distance(pos, get_structure_position(id)) <= shelter_reach:
-			return true
-	return false
+	return nearby_shelter_id(pos) != NO_ID
 
 const CITIZEN_SPAWN_RADIUS := 20.0 # metres around the player's spawn point
 const CITIZEN_SPAWN_TRIES := 40
@@ -2727,7 +3058,9 @@ func goal_on_main_island(goal: Vector3) -> bool:
 			return true
 		_reach_ref = NavigationServer3D.map_get_closest_point(_map, origin)
 	var snapped_goal := NavigationServer3D.map_get_closest_point(_map, goal)
-	var path := NavigationServer3D.map_get_path(_map, _reach_ref, snapped_goal, true)
+	if not _reach_ref.is_finite() or not snapped_goal.is_finite():
+		return true
+	var path := NavigationServer3D.map_get_path(_map, _reach_ref, snapped_goal, false)
 	var ok := not path.is_empty() and path[path.size() - 1].distance_to(snapped_goal) < 1.0
 	_cell_on_main[cell] = ok
 	return ok
@@ -3005,9 +3338,11 @@ func _citizen_spawn_position() -> Vector3:
 		var pos := origin + Vector3(offset.x, 0.0, offset.y)
 		if _too_close_to_citizen(pos) or is_blocked_by_huts(pos):
 			continue # (not on a hut, and not in the walled-in middle of the four huts)
-		var ground_y := _ground_height_or_nan(pos)
+		var ground_y := _terrain_height_or_nan(pos)
 		if is_nan(ground_y):
 			continue # nothing to stand on (open sea)
+		if not _spawn_on_navmesh(Vector3(pos.x, ground_y, pos.z)):
+			continue # under a bush or tree, off the navmesh: they could not walk back down
 		if ground != null:
 			# a point just under the surface must sit inside a ground tile, otherwise it is not land
 			var under := ground.local_to_map(ground.to_local(Vector3(pos.x, ground_y - 0.1, pos.z)))
@@ -3022,8 +3357,8 @@ func _citizen_spawn_position() -> Vector3:
 			var ring_pos := origin + Vector3(cos(ring_angle), 0.0, sin(ring_angle)) * float(ring)
 			if _too_close_to_citizen(ring_pos) or is_blocked_by_huts(ring_pos):
 				continue
-			var ring_y := _ground_height_or_nan(ring_pos)
-			if is_nan(ring_y):
+			var ring_y := _terrain_height_or_nan(ring_pos)
+			if is_nan(ring_y) or not _spawn_on_navmesh(Vector3(ring_pos.x, ring_y, ring_pos.z)):
 				continue
 			return Vector3(ring_pos.x, ring_y + 1.1, ring_pos.z)
 	# Nothing at all: fan out around the spawn point instead of stacking everyone on one spot,
@@ -3215,8 +3550,12 @@ func pick_bush_at(screen_pos: Vector2, pos: Vector3, max_dist: float) -> FruitBu
 	return null
 
 func spawn_resource_prop(world_pos: Vector3, resource_type: String, amount: int = 1, exact := false) -> void:
+	spawn_single_prop(world_pos, resource_type, amount, exact)
+
+
+func spawn_single_prop(world_pos: Vector3, resource_type: String, amount: int = 1, exact := false) -> ResourceProp:
 	if resource_type == "" or amount <= 0:
-		return
+		return null
 	_prop_counter += 1
 	# exact: appear precisely at world_pos (a fruit letting go of its branch) instead of scattered around it just above the ground
 	var pos := world_pos if exact else world_pos + Vector3(randf_range(-0.4, 0.4), RESOURCE_SPAWN_HEIGHT, randf_range(-0.4, 0.4))
@@ -3227,20 +3566,23 @@ func spawn_resource_prop(world_pos: Vector3, resource_type: String, amount: int 
 		pos = world_pos + Vector3(cos(angle) * ring, RESOURCE_SPAWN_HEIGHT, sin(angle) * ring)
 	var rot := Vector3(randf_range(0, TAU), randf_range(0, TAU), randf_range(0, TAU))
 	var prop_name := "Prop_%d" % _prop_counter
-	_create_prop(prop_name, resource_type, amount, pos, rot, false)
+	var prop := _create_prop(prop_name, resource_type, amount, pos, rot, false)
 	_net("prop_spawn", [prop_name, resource_type, amount, pos, rot])
+	return prop
 
 # Builds one log / fruit. `puppet` = a client's copy of a prop the server simulates: it is moved by the server's
 # updates and only reports shoves (see resource_prop.gd).
-func _create_prop(prop_name: String, resource_type: String, amount: int, pos: Vector3, rot: Vector3, puppet: bool) -> void:
+func _create_prop(prop_name: String, resource_type: String, amount: int, pos: Vector3, rot: Vector3, puppet: bool) -> ResourceProp:
+	if puppet: # if this client later becomes the host, its new props must not reuse the old host's names
+		_prop_counter = maxi(_prop_counter, int(prop_name.get_slice("_", 1)))
 	if get_node_or_null(NodePath(prop_name)) != null:
-		return # already there (a late joiner's catch-up can repeat an event)
+		return get_node_or_null(NodePath(prop_name)) as ResourceProp # already there (a late joiner's catch-up can repeat an event)
 	var scene: PackedScene = resource_prop_scenes.get(resource_type)
 	if scene != null:
 		var scene_prop := scene.instantiate() as ResourceProp
 		if scene_prop != null:
 			_finish_prop(scene_prop, prop_name, resource_type, amount, pos, rot, puppet)
-			return
+			return scene_prop
 		push_warning("Builder: resource_prop_scenes[%s] is not a RigidBody3D with resource_prop.gd -- using the fallback." % resource_type)
 	var prop := ResourceProp.new() # a RigidBody3D that already carries resource_prop.gd
 	prop.mass = RESOURCE_PROP_MASS
@@ -3249,8 +3591,8 @@ func _create_prop(prop_name: String, resource_type: String, amount: int, pos: Ve
 		# Small props (fruit) collide with the ground and other props, never with players or citizens.
 		prop.collision_mask = 1 | SMALL_PROP_LAYER
 	else:
-		# Logs collide with ground (1), trees/stumps (2), and other props (32), never with players or citizens.
-		prop.collision_mask = 1 | 2 | SMALL_PROP_LAYER
+		# Logs collide only with ground (1), never with other logs/props (32), gatherables (2), players, or citizens.
+		prop.collision_mask = 1
 
 	var mesh_instance := MeshInstance3D.new()
 	var collider := CollisionShape3D.new()
@@ -3281,6 +3623,7 @@ func _create_prop(prop_name: String, resource_type: String, amount: int, pos: Ve
 	prop.add_child(mesh_instance)
 	prop.add_child(collider)
 	_finish_prop(prop, prop_name, resource_type, amount, pos, rot, puppet)
+	return prop
 
 # Names, tags and places a freshly built prop (from a scene or from code) and drops it into the world
 func _finish_prop(prop: ResourceProp, prop_name: String, resource_type: String, amount: int, pos: Vector3, rot: Vector3, puppet: bool) -> void:
@@ -3393,8 +3736,7 @@ func _builder_labor_in_range(site: ConstructionSite) -> float:
 		if node == null or not is_instance_valid(node):
 			continue
 		var reach := PLAYER_WORK_REACH if builder_id.begins_with("player_") else BUILD_LABOR_REACH
-		var offset := Vector2(node.global_position.x - site.position.x, node.global_position.z - site.position.z)
-		if offset.length_squared() <= reach * reach:
+		if node.global_position.distance_squared_to(site.position) <= reach * reach:
 			count += PolicyEngine.LEADER_WORK_MULTIPLIER if PolicyEngine.is_job_leader(node) else 1.0
 	return count
 
@@ -3440,7 +3782,7 @@ func _absorb_loose_site_resources(site_id: String, site: ConstructionSite, struc
 			continue
 		if int(site.resources_committed.get(resource_type, 0)) >= int(structure.build_cost[resource_type]):
 			continue
-		if flat_distance(prop.global_position, site.position) <= SITE_DELIVERY_REACH:
+		if prop.global_position.distance_to(site.position) <= SITE_DELIVERY_REACH:
 			deliver_site_resource(site_id, resource_type, prop, true)
 
 func deliver_site_resource(site_id: String, resource_type: String, prop: ResourceProp, allow_loose: bool = false) -> bool:
@@ -3578,6 +3920,41 @@ func site_screen_rect(site_id: String) -> Rect2:
 		return Rect2()
 	return Rect2(min_p, max_p - min_p).grow(site_pick_padding_px)
 
+var _outline_stand_in: Node3D = null
+
+## A node HoverOutline can outline for a construction site or a placed building. Scene buildings are their own node;
+## GridMap cells have none, so one invisible stand-in carrying the cell's mesh is kept for the cell last asked about.
+func outline_target(id: String) -> Node3D:
+	var grid: GridMap = world
+	var cell: Vector3i
+	if construction_visuals.has(id):
+		grid = ground
+		cell = construction_visuals[id]["ground_cell"]
+	elif placed_structures.has(id):
+		if placed_structures[id].has("scene_instance"):
+			return placed_structures[id]["scene_instance"]
+		cell = placed_structures[id]["cell"]
+	else:
+		return null
+	if grid == null or grid.get_cell_item(cell) == GridMap.INVALID_CELL_ITEM:
+		return null
+	var item := grid.get_cell_item(cell)
+	var key := "%s|%d" % [id, item]
+	if is_instance_valid(_outline_stand_in):
+		if _outline_stand_in.get_meta("key") == key:
+			return _outline_stand_in
+		_outline_stand_in.queue_free()
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = grid.mesh_library.get_item_mesh(item)
+	mesh.layers = 0 # the GridMap already draws it
+	_outline_stand_in = Node3D.new()
+	_outline_stand_in.set_meta("key", key)
+	_outline_stand_in.add_child(mesh)
+	add_child(_outline_stand_in)
+	var cell_transform := Transform3D(grid.get_cell_item_basis(cell).scaled(Vector3.ONE * grid.cell_scale), grid.map_to_local(cell))
+	mesh.global_transform = grid.global_transform * cell_transform * grid.mesh_library.get_item_mesh_transform(item)
+	return _outline_stand_in
+
 ## True while a screen point (the crosshair, or the mouse cursor) is over a construction site's on-screen region
 func screen_point_over_site(site_id: String, screen_pos: Vector2) -> bool:
 	var rect := site_screen_rect(site_id)
@@ -3592,7 +3969,7 @@ func pick_site_in_screen(screen_pos: Vector2, from_pos: Vector3, reach: float) -
 	var best_dist := INF
 	for id in construction_sites.keys():
 		var site_pos: Vector3 = construction_sites[id].position
-		if flat_distance(site_pos, from_pos) > reach:
+		if site_pos.distance_to(from_pos) > reach:
 			continue
 		if not screen_point_over_site(id, screen_pos):
 			continue
@@ -3693,6 +4070,13 @@ func clear_stump_progress(stump: Node3D) -> void:
 		clear_gather_progress("stump_%d" % stump.get_instance_id())
 
 # --- Chop progress (persisted) ---------------------------------------------
+
+## Whether this id is an easy resource, harvested by a single click instead of strikes (Gatherable.harvests_on_click)
+func is_click_harvest(id: String) -> bool:
+	if not placed_structures.has(id):
+		return false
+	var node = placed_structures[id].get("node")
+	return is_instance_valid(node) and node is Gatherable and node.harvests_on_click()
 
 func add_chop_progress(id: String, amount: float, picking := false, yield_resources := true) -> Dictionary:
 	if Globals.online_client:

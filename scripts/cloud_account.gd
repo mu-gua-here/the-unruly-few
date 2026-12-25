@@ -262,6 +262,9 @@ func apply_to_player(player_node: Node) -> void:
 		var max_hu := float(player_node.get("max_hunger"))
 		var max_en := float(player_node.get("max_energy"))
 		if stats.has("health"):
+			var hud := player_node.get_tree().get_first_node_in_group("player_hud") if player_node.is_inside_tree() else null
+			if hud != null and hud.has_method("suppress_next_hit_flash"):
+				hud.suppress_next_hit_flash()
 			player_node.set("health", clampf(float(stats["health"]), 20.0, max_hp))
 		if stats.has("hunger"):
 			player_node.set("hunger", clampf(float(stats["hunger"]), 10.0, max_hu))
@@ -273,16 +276,23 @@ func apply_to_player(player_node: Node) -> void:
 		var inv = cached_profile.get("inventory", [])
 		var b := Globals.builder as Builder
 		if inv is Array and b != null:
+			if not b.world_physics_ready:
+				await b.physics_ready
+				if not is_instance_valid(player_node) or not is_instance_valid(b) or Globals.online_client:
+					return
 			var held: Array = player_node.get("_held_props")
-			if held is Array and held.is_empty():
+			if held is Array:
+				for existing in held:
+					if is_instance_valid(existing):
+						(existing as ResourceProp).consume()
+				held.clear()
 				for rtype_var in inv:
-					if held.size() >= ResourceProp.MAX_CARRY:
+					if held.size() >= ResourceProp.MAX_PLAYER_CARRY:
 						break
 					var rtype := String(rtype_var)
 					if rtype.is_empty():
 						continue
-					b.spawn_resource_prop(player_node.global_position, rtype, 1, true)
-					var prop := b.get_node_or_null(NodePath("Prop_%d" % b._prop_counter)) as ResourceProp
+					var prop := b.spawn_single_prop(player_node.global_position, rtype, 1, true)
 					if prop != null:
 						prop.grab()
 						held.append(prop)

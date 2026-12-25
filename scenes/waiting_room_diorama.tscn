@@ -1,0 +1,98 @@
+[gd_scene format=3 uid="uid://c3ohql43b8mdh"]
+
+[ext_resource type="Script" uid="uid://cq7tx4y5fp6tr" path="res://scripts/waiting_diorama.gd" id="1_script"]
+[ext_resource type="MeshLibrary" uid="uid://8q4ldt1qehut" path="res://combined-assets/mesh-libs/base-tiles.meshlib" id="2_tiles"]
+[ext_resource type="MeshLibrary" uid="uid://r26xsmwuhmek" path="res://combined-assets/mesh-libs/structures.meshlib" id="3_struct"]
+[ext_resource type="PackedScene" uid="uid://d1sw4502ux10j" path="res://models/primitive/boat.tscn" id="4_boat"]
+[ext_resource type="Shader" uid="uid://cpxqw732s4kn1" path="res://shaders/water_surface.gdshader" id="5_water"]
+[ext_resource type="Script" uid="uid://3c7g3h8dxxjn" path="res://scripts/water_surface.gd" id="6_surface"]
+
+[sub_resource type="Environment" id="Environment_sky"]
+background_mode = 1
+background_color = Color(0.65, 0.78, 0.92, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.75, 0.82, 0.92, 1)
+ambient_light_energy = 0.6
+fog_enabled = true
+fog_light_color = Color(0.65, 0.78, 0.92, 1)
+fog_density = 0.006
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_water"]
+render_priority = -5
+shader = ExtResource("5_water")
+shader_parameter/env_fog_color = Color(0.86, 0.87, 0.9, 1)
+shader_parameter/env_fog_begin = 20.0
+shader_parameter/env_fog_end = 200.0
+shader_parameter/env_fog_curve = 0.5
+shader_parameter/env_fog_density = 0.0
+shader_parameter/deep_water_color = Color(0, 0.6, 0.69803923, 1)
+shader_parameter/shallow_water_color = Color(0, 0.7771184, 0.9066504, 1)
+shader_parameter/foam_color = Color(0.9, 0.95, 1, 1)
+shader_parameter/roughness = 0.0
+shader_parameter/water_alpha = 1.0
+shader_parameter/underwater_alpha = 0.8
+shader_parameter/foam_distance = 0.05
+shader_parameter/foam_stepping = 100.0
+shader_parameter/depth_distance = 1.0
+shader_parameter/wave_speed = 0.8
+shader_parameter/ripple_strength = 0.08
+shader_parameter/ripple_scale = 1.0
+shader_parameter/foam_pulse = 0.025
+shader_parameter/aa_phase_start = 0.35
+shader_parameter/aa_phase_end = 1.2
+shader_parameter/aa_dist_start = 25.0
+shader_parameter/aa_dist_end = 120.0
+shader_parameter/edge_fog_color = Color(0.65, 0.78, 0.92, 1)
+shader_parameter/fade_start = 2995.2075073242186
+shader_parameter/fade_end = 4992.012512207031
+shader_parameter/edge_fog_max_strength = 1.0
+
+[node name="WaitingRoomDiorama" type="Node3D" unique_id=1186408399]
+script = ExtResource("1_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=433946787]
+environment = SubResource("Environment_sky")
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=537148885]
+transform = Transform3D(0.81890297, 0.40587753, -0.40578496, 0, 0.7070261, 0.7071874, 0.57393205, -0.5791179, 0.5789858, 0, 10, 0)
+light_energy = 0.9
+shadow_enabled = true
+
+[node name="WaterSurface" type="Node3D" parent="." unique_id=1761283147 node_paths=PackedStringArray("follow_target")]
+process_priority = 100
+script = ExtResource("6_surface")
+sea_level = 0.75
+follow_target = NodePath("../CameraPivot/Camera")
+material = SubResource("ShaderMaterial_water")
+
+[node name="Island" type="GridMap" parent="." unique_id=30481521]
+mesh_library = ExtResource("2_tiles")
+cell_size = Vector3(1, 1, 1)
+cell_center_y = false
+data = {
+"cells": PackedInt32Array(65530, 65535, 12, 65530, 0, 12, 65531, 65533, 12, 65531, 65534, 12, 65531, 65535, 12, 65531, 0, 12, 65531, 1, 12, 65531, 2, 12, 65532, 65532, 12, 65532, 65533, 12, 65532, 65534, 12, 131068, 65534, 4, 65532, 65535, 12, 131068, 65535, 4, 65532, 0, 12, 131068, 0, 0, 65532, 1, 12, 131068, 1, 0, 65532, 2, 12, 65532, 3, 12, 65533, 65532, 12, 65533, 65533, 12, 131069, 65533, 4, 65533, 65534, 12, 131069, 65534, 0, 65533, 65535, 12, 131069, 65535, 0, 65533, 0, 12, 131069, 0, 0, 65533, 1, 12, 131069, 1, 0, 65533, 2, 12, 131069, 2, 0, 65533, 3, 12, 65534, 65532, 12, 65534, 65533, 12, 131070, 65533, 0, 65534, 65534, 12, 131070, 65534, 0, 65534, 65535, 12, 131070, 65535, 0, 65534, 0, 12, 131070, 0, 0, 65534, 1, 12, 131070, 1, 0, 65534, 2, 12, 131070, 2, 0, 65534, 3, 12, 65535, 65531, 12, 65535, 65532, 12, 65535, 65533, 12, 131071, 65533, 0, 65535, 65534, 12, 131071, 65534, 0, 65535, 65535, 12, 131071, 65535, 0, 65535, 0, 12, 131071, 0, 0, 65535, 1, 12, 131071, 1, 0, 65535, 2, 12, 131071, 2, 0, 65535, 3, 12, 65535, 4, 12, 0, 65531, 12, 0, 65532, 12, 0, 65533, 12, 65536, 65533, 0, 0, 65534, 12, 65536, 65534, 0, 0, 65535, 12, 65536, 65535, 0, 0, 0, 12, 65536, 0, 0, 0, 1, 12, 65536, 1, 0, 0, 2, 12, 65536, 2, 0, 0, 3, 12, 0, 4, 12, 1, 65532, 12, 1, 65533, 12, 65537, 65533, 0, 1, 65534, 12, 65537, 65534, 0, 1, 65535, 12, 65537, 65535, 0, 1, 0, 12, 65537, 0, 0, 1, 1, 12, 65537, 1, 0, 1, 2, 12, 65537, 2, 0, 1, 3, 12, 2, 65532, 12, 2, 65533, 12, 65538, 65533, 0, 2, 65534, 12, 65538, 65534, 0, 2, 65535, 12, 65538, 65535, 0, 2, 0, 12, 65538, 0, 0, 2, 1, 12, 65538, 1, 0, 2, 2, 12, 65538, 2, 0, 2, 3, 12, 3, 65532, 12, 3, 65533, 12, 3, 65534, 12, 65539, 65534, 0, 3, 65535, 12, 65539, 65535, 0, 3, 0, 12, 65539, 0, 0, 3, 1, 12, 65539, 1, 0, 3, 2, 12, 3, 3, 12, 4, 65533, 12, 4, 65534, 12, 4, 65535, 12, 4, 0, 12, 4, 1, 12, 4, 2, 12, 5, 65535, 12, 5, 0, 12, 196605, 65534, 4)
+}
+
+[node name="Huts" type="GridMap" parent="." unique_id=881705051]
+mesh_library = ExtResource("3_struct")
+cell_size = Vector3(1, 1, 1)
+cell_center_y = false
+data = {
+"cells": PackedInt32Array(196607, 65534, 0, 131074, 65535, 1441792, 196606, 1, 1048576)
+}
+
+[node name="BoatRig" type="Node3D" parent="." unique_id=996219025]
+transform = Transform3D(0.129, 0, 0.483, 0, 0.5, 0, -0.483, 0, 0.129, -1.5, 0.85, 6)
+
+[node name="Boat" parent="BoatRig" unique_id=824268949 instance=ExtResource("4_boat")]
+process_mode = 4
+freeze = true
+
+[node name="CameraPivot" type="Node3D" parent="." unique_id=2118214451]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+
+[node name="Camera" type="Camera3D" parent="CameraPivot" unique_id=1007815926]
+transform = Transform3D(1, 0, 0, 0, 0.8838, 0.468, 0, -0.468, 0.8838, 0, 9, 17)
+h_offset = -5.5
+current = true
+fov = 40.0

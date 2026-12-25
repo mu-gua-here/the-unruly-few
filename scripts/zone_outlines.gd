@@ -8,6 +8,10 @@ extends Node3D
 
 const OUTLINE_SHADER := preload("res://shaders/zone_outline.gdshader")
 const FILL_SHADER := preload("res://shaders/zone_fill.gdshader")
+const LABEL_FONT := preload("res://fonts/lilita_one_regular.ttf")
+const LABEL_RANGE := 26.0
+const LABEL_LIFT := 0.85
+const LABEL_HIGHLIGHT_LIFT := 1.25
 
 ## Full width of the outline in world units (the coloured part plus the two black edges)
 @export var line_width := 0.24
@@ -28,6 +32,7 @@ var _meshes: Dictionary = {} # zone type -> MeshInstance3D (outline)
 var _materials: Dictionary = {} # zone type -> ShaderMaterial (outline)
 var _fill_meshes: Dictionary = {} # zone type -> MeshInstance3D (striped fill)
 var _fill_materials: Dictionary = {} # zone type -> ShaderMaterial (striped fill)
+var _labels: Dictionary = {} # zone type -> Label3D (world-space affordance label)
 var _editing: Dictionary = {} # zone type -> true while it is being edited
 var _dirty: Dictionary = {} # zone types to rebuild next frame
 var _ground_missing := false # a rebuild could not read the ground height somewhere
@@ -89,6 +94,72 @@ func _process(delta: float) -> void:
 			_ground_missing = false
 			for type in _meshes.keys():
 				_dirty[type] = true
+	_update_zone_labels()
+
+
+func _relevant_zones() -> Dictionary:
+	var out := {}
+	if _builder == null:
+		return out
+	if _builder.zone_edit_type != ZoneMap.Type.NONE:
+		out[_builder.zone_edit_type] = true
+		return out
+	if _builder.build_mode and not _builder.delete_mode:
+		out[ZoneMap.Type.BUILD_AREA] = true
+		out[ZoneMap.Type.RESTRICTED] = true
+		return out
+	var player = Globals.player
+	if player != null and "_active_held_prop" in player:
+		var prop = player._active_held_prop
+		if prop != null and is_instance_valid(prop):
+			match String(prop.get_meta("resource_type", "")):
+				"wood":
+					out[ZoneMap.Type.LOG_STOCKPILE] = true
+				"food":
+					out[ZoneMap.Type.FOOD_STOCKPILE] = true
+				"hay":
+					out[ZoneMap.Type.HAY_STOCKPILE] = true
+	return out
+
+
+func _update_zone_labels() -> void:
+	if _labels.is_empty():
+		return
+	var player = Globals.player
+	var relevant := _relevant_zones()
+	var editing := _builder != null and _builder.zone_edit_type != ZoneMap.Type.NONE
+	var bob := sin(Time.get_ticks_msec() * 0.003) * 0.06
+	for type in _labels:
+		var lbl := _labels[type] as Label3D
+		if lbl == null:
+			continue
+		var is_rel := relevant.has(type)
+		var base_pos: Vector3 = lbl.get_meta("base_pos", lbl.position)
+		var near := false
+		if player != null:
+			var d := Vector2(player.global_position.x - base_pos.x, player.global_position.z - base_pos.z).length()
+			near = d <= LABEL_RANGE
+		var _show := near or is_rel or editing
+		lbl.visible = _show
+		if not _show:
+			continue
+		var color := ZoneMap.color(type)
+		var title := ZoneMap.label(type).to_upper()
+		if is_rel and not editing:
+			if type == ZoneMap.Type.LOG_STOCKPILE or type == ZoneMap.Type.FOOD_STOCKPILE or type == ZoneMap.Type.HAY_STOCKPILE:
+				title += "  ·  Drop here"
+			elif type == ZoneMap.Type.RESTRICTED:
+				title += "  ·  No building"
+		lbl.text = title
+		lbl.position.y = base_pos.y + (LABEL_HIGHLIGHT_LIFT + bob if is_rel else LABEL_LIFT)
+		lbl.modulate = color.lightened(0.35) if is_rel else Color(color.r, color.g, color.b, 0.72)
+		lbl.pixel_size = 0.0075 if is_rel else 0.0055
+		# Gently animate matching zone stripes while holding its matching tool
+		var anim := 1.0 if (_editing.has(type) or is_rel) else 0.0
+		if _materials.has(type):
+			_materials[type].set_shader_parameter("animate", anim)
+		if _fill_materials.has(type):
+			_fill_materials[type].set_shader_parameter("animate", anim)
 
 
 func _rebuild(type: int) -> void:
@@ -172,6 +243,33 @@ func _rebuild(type: int) -> void:
 	fill_material.set_shader_parameter("fill_color", color)
 	fill_material.set_shader_parameter("animate", anim)
 
+	# World-space edge/center label so zones communicate their purpose at a glance
+	var sum := Vector3.ZERO
+	var count := 0
+	for p in fill_verts:
+		sum += p
+		count += 1
+	if count > 0:
+		var center := sum / float(count)
+		var lbl: Label3D = _labels.get(type)
+		if lbl == null:
+			lbl = Label3D.new()
+			lbl.name = "Label_%d" % type
+			lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lbl.no_depth_test = true
+			lbl.font = LABEL_FONT
+			lbl.font_size = 44
+			lbl.outline_size = 10
+			lbl.outline_modulate = Color(0.08, 0.07, 0.06, 0.92)
+			lbl.render_priority = 2
+			lbl.outline_render_priority = 1
+			add_child(lbl)
+			_labels[type] = lbl
+		lbl.set_meta("base_pos", center)
+		lbl.position = center + Vector3(0.0, LABEL_LIFT, 0.0)
+		lbl.text = ZoneMap.label(type).to_upper()
+		lbl.modulate = Color(color.r, color.g, color.b, 0.72)
+
 
 func _build_array_mesh(verts: PackedVector3Array, uvs: PackedVector2Array, indices: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
@@ -197,6 +295,9 @@ func _remove(type: int) -> void:
 		_fill_meshes[type].queue_free()
 		_fill_meshes.erase(type)
 	_fill_materials.erase(type)
+	if _labels.has(type):
+		_labels[type].queue_free()
+		_labels.erase(type)
 
 
 func _material_for(type: int) -> ShaderMaterial:

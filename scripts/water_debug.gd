@@ -190,6 +190,7 @@ func _draw_carrier(carrier: Carrier, verts: PackedVector3Array, colors: PackedCo
 	var label: Label3D = _labels.get(carrier)
 	if label == null or not is_instance_valid(label):
 		label = Label3D.new()
+		label.font = preload("res://fonts/lilita_one_regular.ttf")
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.no_depth_test = true
 		label.fixed_size = true

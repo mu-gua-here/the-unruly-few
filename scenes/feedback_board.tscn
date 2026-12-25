@@ -126,6 +126,29 @@ height = 0.09
 radial_segments = 8
 rings = 4
 
+[sub_resource type="StandardMaterial3D" id="Mat_status_frame"]
+transparency = 1
+no_depth_test = true
+shading_mode = 0
+albedo_color = Color(0.86, 0.36, 0.25, 0.95)
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Mesh_status_frame"]
+material = SubResource("Mat_status_frame")
+size = Vector2(3.55, 0.68)
+
+[sub_resource type="StandardMaterial3D" id="Mat_status_back"]
+render_priority = 1
+transparency = 1
+no_depth_test = true
+shading_mode = 0
+albedo_color = Color(0.24, 0.11, 0.08, 0.88)
+billboard_mode = 1
+
+[sub_resource type="QuadMesh" id="Mesh_status_back"]
+material = SubResource("Mat_status_back")
+size = Vector2(3.4, 0.54)
+
 [node name="FeedbackBoard" type="Node3D" unique_id=1019428669]
 script = ExtResource("1_board")
 
@@ -218,7 +241,7 @@ mesh = SubResource("Mesh_trim")
 shape = SubResource("Shape_trim")
 
 [node name="FrontTitle" type="Label3D" parent="." unique_id=994935410]
-transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, -0.25101584, 2.45, 0.1)
+transform = Transform3D(0.62, 0, 0, 0, 0.62, 0, 0, 0, 0.62, -0.25101584, 2.45, 0.1)
 pixel_size = 0.009
 modulate = Color(0.97, 0.95, 0.85, 1)
 outline_modulate = Color(0.3, 0.09, 0.05, 1)
@@ -293,7 +316,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.03, -0.21, 0.012)
 mesh = SubResource("Mesh_line_c")
 
 [node name="BackTitle" type="Label3D" parent="." unique_id=1346671594]
-transform = Transform3D(-0.5, 0, -4.371139e-08, 0, 0.5, 0, 4.371139e-08, 0, -0.5, 0.28701693, 2.45, -0.1)
+transform = Transform3D(-0.62, 0, -5.420212e-08, 0, 0.62, 0, 5.420212e-08, 0, -0.62, 0.28701693, 2.45, -0.1)
 pixel_size = 0.009
 modulate = Color(0.97, 0.95, 0.85, 1)
 outline_modulate = Color(0.3, 0.09, 0.05, 1)
@@ -321,16 +344,28 @@ font = ExtResource("2_font")
 font_size = 56
 outline_size = 10
 
+[node name="StatusFrame" type="MeshInstance3D" parent="." unique_id=2073092691]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("Mesh_status_frame")
+
+[node name="StatusBack" type="MeshInstance3D" parent="." unique_id=2073092692]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("Mesh_status_back")
+
 [node name="Status" type="Label3D" parent="." unique_id=2073092690]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
 visible = false
-pixel_size = 0.006
+pixel_size = 0.0068
 billboard = 1
 no_depth_test = true
 render_priority = 3
 outline_render_priority = 2
-modulate = Color(0.95, 0.55, 0.45, 1)
-outline_modulate = Color(0.1, 0.12, 0.15, 1)
+modulate = Color(0.99, 0.92, 0.8, 1)
+outline_modulate = Color(0.24, 0.09, 0.05, 1)
 font = ExtResource("2_font")
 font_size = 44
 outline_size = 10
