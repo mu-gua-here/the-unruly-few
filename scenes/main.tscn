@@ -2070,8 +2070,9 @@ cloud_layer = NodePath("../CloudLayer")
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=994137855]
 transform = Transform3D(-0.42261794, -0.6942719, 0.58256376, 0, 0.64278793, 0.7660442, -0.9063079, 0.32374403, -0.27165374, 0, 0, 0)
-light_energy = 0.5
+light_energy = 0.75
 shadow_enabled = true
+shadow_normal_bias = 4.0
 shadow_opacity = 0.75
 directional_shadow_blend_splits = true
 

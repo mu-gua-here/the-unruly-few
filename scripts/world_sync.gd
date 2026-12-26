@@ -1278,8 +1278,10 @@ func _req_boat_despawn() -> void:
 	var sender: int = GDSync.get_sender_id()
 	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
 		return
-	if _boats.erase(sender) and _has_other_peers():
-		GDSync.call_func(boat_despawn, sender)
+	if _boats.erase(sender):
+		boat_despawn(sender)
+		if _has_other_peers():
+			GDSync.call_func(boat_despawn, sender)
 
 
 func boat_state(peer_id: int, pos: Vector3, rot: Vector3) -> void:
