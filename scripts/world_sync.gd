@@ -36,9 +36,12 @@ const MAX_CLIENT_PROPS := 5000 # physics props (logs, fruit) a client will creat
 const MAX_HOST_STRIKES := 3
 const STRIKE_DECAY_SEC := 30.0 # one strike is forgiven this often, so a rare legitimate burst never adds up to a kick
 const SNAPSHOT_TIMEOUT := 120.0 # a joining client leaves if the host has not finished the snapshot by then
+const SNAPSHOT_STALL_SEC := 6.0 # seconds with no snapshot traffic before a client may re-request it
 const MAX_REL_POS := 10.0
 const MAX_CLIENT_EVENTS_PER_SEC := 250.0
 const MAX_CLIENT_EVENT_BURST := 1500.0
+const BOAT_SEND_INTERVAL := 0.1
+const BOAT_LERP_SPEED := 10.0
 
 signal assign_result(ok: bool, reason: String)
 signal grab_result(prop_name: String, ok: bool)
@@ -66,6 +69,11 @@ var _carry_facing := {}
 var _carry_last_pos := {}
 var _held_by := {}
 var _rate_buckets := {}
+var _boats := {} # host: peer_id -> [pos: Vector3, rot: Vector3]
+var _boat_puppets := {} # all peers: peer_id -> {"node": Boat, "pos": Vector3, "rot": Vector3}
+var _boat_send_timer := 0.0
+var _last_local_boat_pos := Vector3.INF
+var _last_local_boat_rot := Vector3.INF
 
 # Client state
 var _chop_pending := {}
@@ -76,6 +84,8 @@ var _client_evt_tokens := MAX_CLIENT_EVENT_BURST
 var _client_evt_last_msec := 0
 ## False until the host's snapshot has fully arrived. Snapshot batches are not charged against the client event allowance (a big world would exhaust it and drop permanent changes).
 var _snapshot_done := false
+var _snapshot_receiving := false # the current host has started sending its snapshot
+var _snapshot_last_rx_msec := 0 # last time snapshot traffic arrived from the host
 var _snapshot_events := 0
 var _snapshot_bytes := 0
 var _host_strikes := 0
@@ -87,24 +97,13 @@ func _ready() -> void:
 	Globals.world_sync = self
 	GDSync.client_joined.connect(_on_peer_connected)
 	GDSync.client_left.connect(_on_peer_disconnected)
-	GDSync.client_joined.connect(func(_id: int): _refresh_peers.call_deferred())
-	GDSync.client_left.connect(func(_id: int): _refresh_peers.call_deferred())
-	GDSync.lobby_joined.connect(func(_n: String):
-		_snapshot_done = false
-		_snapshot_events = 0
-		_snapshot_bytes = 0
-		_host_strikes = 0
-		_snapshot_wait = 0.0
-		_refresh_peers.call_deferred())
-	GDSync.host_changed.connect(func(is_host: bool, _id: int):
-		_host_strikes = 0 # a new host starts with a clean sheet
-		if is_host:
-			_snapshot_wait = -1.0
-		_refresh_peers.call_deferred())
-	GDSync.disconnected.connect(func(): others_present = false)
+	GDSync.lobby_joined.connect(enter_lobby)
+	GDSync.host_changed.connect(_on_host_changed)
+	GDSync.disconnected.connect(_on_disconnected)
 	PolicyEngine.policies_changed.connect(_on_policies_changed)
 	GDSync.expose_func(evt, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(evt_batch, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(snapshot_begin, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(snapshot_batch, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(state, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(props_state, ENUMS.EXPOSE_PERMISSION.HOST)
@@ -127,12 +126,67 @@ func _ready() -> void:
 	GDSync.expose_func(_req_attack_player)
 	GDSync.expose_func(_req_attack_citizen)
 	GDSync.expose_func(_req_ignite)
+	GDSync.expose_func(_req_torch)
+	GDSync.expose_func(_req_start_torch)
 	GDSync.expose_func(_req_extinguish)
+	GDSync.expose_func(boat_state, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(boat_despawn, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(_req_boat_state)
+	GDSync.expose_func(_req_boat_despawn)
 
 
 func _exit_tree() -> void:
+	for pair in [
+		[GDSync.client_joined, _on_peer_connected],
+		[GDSync.client_left, _on_peer_disconnected],
+		[GDSync.lobby_joined, enter_lobby],
+		[GDSync.host_changed, _on_host_changed],
+		[GDSync.disconnected, _on_disconnected],
+		[PolicyEngine.policies_changed, _on_policies_changed],
+	]:
+		if pair[0].is_connected(pair[1]):
+			pair[0].disconnect(pair[1])
+	_clear_all_boat_puppets()
 	if Globals.world_sync == self:
 		Globals.world_sync = null
+
+
+## Also called by Network for a competitive match, whose lobby was joined before this node existed
+func enter_lobby(_n: String) -> void:
+	_snapshot_done = false
+	_snapshot_receiving = false
+	_snapshot_last_rx_msec = 0
+	_snapshot_events = 0
+	_snapshot_bytes = 0
+	_host_strikes = 0
+	_snapshot_wait = 0.0
+	_asked_for_torch = false
+	_torch_given.clear()
+	_torch_pending.clear()
+	_refresh_peers.call_deferred()
+
+
+func _on_host_changed(is_host: bool, _id: int) -> void:
+	_host_strikes = 0 # a new host starts with a clean sheet
+	if is_host:
+		_snapshot_wait = -1.0
+	else:
+		_snapshot_receiving = false # the old host's snapshot will never finish: ask the new one
+		_snapshot_last_rx_msec = 0
+		_snapshot_events = 0
+		_snapshot_bytes = 0
+	_refresh_peers.call_deferred()
+
+
+func _on_disconnected() -> void:
+	others_present = false
+	_asked_for_torch = false
+	_torch_given.clear()
+	_torch_pending.clear()
+	_last_local_boat_pos = Vector3.INF
+	_last_local_boat_rot = Vector3.INF
+	_boats.clear()
+	_clear_all_boat_puppets()
 
 
 func _process(delta: float) -> void:
@@ -141,7 +195,13 @@ func _process(delta: float) -> void:
 		_chop_pending.clear()
 		_demolish_pending.clear()
 		_prop_pending.clear()
+		_last_local_boat_pos = Vector3.INF
+		_last_local_boat_rot = Vector3.INF
+		_boats.clear()
+		_clear_all_boat_puppets()
 		return
+	_sync_local_boat(delta)
+	_smooth_boat_puppets(delta)
 	if GDSync.is_host():
 		_carry_held_props()
 		_server_tick(delta)
@@ -266,11 +326,27 @@ func evt_batch(events: Array) -> void:
 	_ingest_events(events)
 
 
+## Host -> a joining client: the history follows. A repeated snapshot replaces the last one instead of stacking on it.
+func snapshot_begin() -> void:
+	if not GDSync.is_host():
+		_snapshot_receiving = true
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
+		_log.clear()
+		_compact_at = MAX_LOG_ENTRIES
+
+
+func snapshot_started() -> bool:
+	if not _snapshot_receiving or _snapshot_done:
+		return false
+	return (Time.get_ticks_msec() - _snapshot_last_rx_msec) < int(SNAPSHOT_STALL_SEC * 1000.0)
+
+
 ## Host -> a joining client: one chunk of the world history. Until snapshot_complete arrives these skip the client event allowance, so a
 ## big world is never partly dropped, but the whole snapshot has a fixed budget of events AND bytes that does not depend on the host ever
 ## sending snapshot_complete: once it is spent, further snapshot batches are dropped. After snapshot_complete they are charged like any batch.
 func snapshot_batch(events: Array) -> void:
 	if not GDSync.is_host():
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 		var bytes := var_to_bytes(events).size()
 		if bytes > MAX_BATCH_BYTES:
 			_flag_host("oversized snapshot batch", MAX_HOST_STRIKES)
@@ -299,18 +375,24 @@ func _ingest_events(events: Array) -> void:
 
 
 func state(event: String, args: Array) -> void:
+	if not GDSync.is_host() and _snapshot_receiving:
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 	match event:
 		"chop_progress":
-			builder.apply_chop_progress(args[0], args[1])
+			if args.size() >= 2:
+				builder.apply_chop_progress(args[0], args[1])
 		"site_state":
-			builder.apply_site_state(args[0], args[1], args[2], args[3] if args.size() > 3 else {})
+			if args.size() >= 3:
+				builder.apply_site_state(args[0], args[1], args[2], args[3] if args.size() > 3 else {})
 		"demolish_progress":
-			builder.apply_demolish_progress(args[0], args[1])
+			if args.size() >= 2:
+				builder.apply_demolish_progress(args[0], args[1])
 		"stock":
-			builder.map.stockpile = args[0]
-			builder.map.lifetime_gathered = args[1]
+			if args.size() >= 2:
+				builder.map.stockpile = args[0]
+				builder.map.lifetime_gathered = args[1]
 		"time":
-			if day_night != null:
+			if args.size() >= 1 and day_night != null:
 				day_night.time_of_day = args[0]
 		"policies":
 			if args.size() >= 1 and args[0] is Array:
@@ -321,20 +403,27 @@ func state(event: String, args: Array) -> void:
 
 
 func props_state(props: Array) -> void:
+	if not GDSync.is_host() and _snapshot_receiving:
+		_snapshot_last_rx_msec = Time.get_ticks_msec()
 	for p in props:
 		if not (p is Array and p.size() >= 3 and p[1] is Vector3 and p[2] is Vector3 and p[1].is_finite() and p[2].is_finite()):
 			continue
 		var prop := builder.get_node_or_null(NodePath(p[0])) as ResourceProp
 		if prop != null:
 			prop.set_net_target(p[1], p[2])
+			if prop is PlayerTorch and p.size() >= 4 and p[3] is bool:
+				(prop as PlayerTorch).set_lit(p[3])
 
 
 # Host -> a joining client: the last message of the snapshot
 func snapshot_complete() -> void:
 	if not GDSync.is_host():
 		_snapshot_done = true
+		_snapshot_receiving = false
+		_snapshot_last_rx_msec = 0
 		_snapshot_wait = -1.0
-		print("WorldSync: snapshot_complete received")
+		if OS.is_debug_build():
+			print("WorldSync: snapshot_complete received")
 		snapshot_loaded.emit()
 
 
@@ -367,17 +456,18 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 			if a.size() >= 3 and a[0] >= 0 and a[0] < builder.structures.size() and not builder._site_cells.has(a[1]) and not builder._cell_ids.has(a[1]) and builder.can_place_more():
 				builder._start_construction(a[1], a[2], a[0])
 		"site_cancel":
-			if builder.construction_sites.has(a[0]):
+			if a.size() >= 1 and builder.construction_sites.has(a[0]):
 				var burnt := bool(a[1]) if a.size() >= 2 else false
 				builder._cancel_construction(a[0], burnt)
 		"site_complete":
-			if builder.construction_sites.has(a[0]):
+			if a.size() >= 1 and builder.construction_sites.has(a[0]):
 				builder._complete_construction(a[0])
 		"remove":
-			builder.clear_chop_progress(a[0])
-			if builder.placed_structures.has(a[0]):
-				var burnt := bool(a[1]) if a.size() >= 2 else false
-				builder.remove_structure_instance(a[0], burnt)
+			if a.size() >= 1:
+				builder.clear_chop_progress(a[0])
+				if builder.placed_structures.has(a[0]):
+					var burnt := bool(a[1]) if a.size() >= 2 else false
+					builder.remove_structure_instance(a[0], burnt)
 		"regrow":
 			# Capped like "plant": _regrow_tree instantiates a scene whenever the name is free, so an unchecked host could spawn nodes without limit
 			if a.size() >= 4 and builder.can_plant_more():
@@ -389,16 +479,18 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 			else:
 				_flag_host("too many props", 1)
 		"prop_collected":
-			builder.mark_prop_collected(a[0], not replay)
+			if a.size() >= 1:
+				builder.mark_prop_collected(a[0], not replay)
 		"prop_consume":
-			# consume() keeps the node alive for its 0.3 s shrink animation: take it out of the prop group (and the count against
-			# MAX_CLIENT_PROPS) at once, and during a snapshot replay skip the animation and free it immediately
-			var consumed := builder.get_node_or_null(NodePath(String(a[0]))) as ResourceProp
-			builder.consume_prop(a[0])
-			if consumed != null and is_instance_valid(consumed):
-				consumed.remove_from_group("resource_prop")
-				if replay:
-					consumed.queue_free()
+			if a.size() >= 1:
+				# consume() keeps the node alive for its 0.3 s shrink animation: take it out of the prop group (and the count against
+				# MAX_CLIENT_PROPS) at once, and during a snapshot replay skip the animation and free it immediately
+				var consumed := builder.get_node_or_null(NodePath(String(a[0]))) as ResourceProp
+				builder.consume_prop(a[0])
+				if consumed != null and is_instance_valid(consumed):
+					consumed.remove_from_group("resource_prop")
+					if replay:
+						consumed.queue_free()
 		"zone_defs":
 			if a.size() >= 1 and a[0] is Array:
 				builder.apply_zone_defs(a[0])
@@ -418,6 +510,9 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 		"stump_clear":
 			if a.size() >= 2:
 				builder.apply_stump_clear(String(a[0]), String(a[1]))
+		"stump_timer":
+			if a.size() >= 5 and a[2] is Transform3D and is_finite(float(a[4])):
+				builder.apply_stump_timer(String(a[0]), String(a[1]), a[2], bool(a[3]), float(a[4]))
 		"ignite":
 			if a.size() >= 1:
 				builder._start_fire(String(a[0]))
@@ -427,22 +522,52 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 
 
 func _on_peer_connected(peer_id: int) -> void:
+	_refresh_peers()
 	if GDSync.is_host():
+		if builder != null and not builder.world_physics_ready:
+			await builder.physics_ready
+			if not is_inside_tree() or not GDSync.is_host() or not is_instance_valid(builder):
+				return
+		if builder != null and Globals.game_mode != "competitive": # competitive players ask once they have landed
+			builder.spawn_single_prop(Builder.START_TORCH_POSITION, "torch", 1, true)
 		_send_snapshot(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	_refresh_peers.call_deferred()
+	boat_despawn(peer_id)
 	if GDSync.is_host():
 		builder.release_builder("player_%d" % peer_id)
 		_drop_held(peer_id)
+		_carry_facing.erase(peer_id)
+		_carry_last_pos.erase(peer_id)
 		_rate_buckets.erase(peer_id)
+		_torch_given.erase(peer_id)
+		_torch_pending.erase(peer_id)
+		if _boats.erase(peer_id) and _has_other_peers():
+			GDSync.call_func(boat_despawn, peer_id)
 
 
 func _send_snapshot(peer_id: int) -> void:
+	if builder == null or builder.map == null:
+		return
 	var all_props := _moved_props(true)
-	print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
+	if OS.is_debug_build():
+		print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
+	GDSync.call_func_on(peer_id, snapshot_begin)
 	for i in range(0, _log.size(), SNAPSHOT_CHUNK):
 		GDSync.call_func_on(peer_id, snapshot_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
+	var extra_events: Array = []
+	for id in builder.burning_targets:
+		extra_events.append(["ignite", [id]])
+	for node in get_tree().get_nodes_in_group("hay_grass"):
+		var hay := node as HayGrass
+		if hay != null and hay.get_stage() < 2:
+			extra_events.append(["hay_stage", [String(hay.get_path()), hay.get_stage()]])
+	for entry in builder._stumps:
+		extra_events.append(["stump_timer", [entry["name"], entry["scene_path"], entry["xform"], entry["planted"], entry["due_day"]]])
+	for i in range(0, extra_events.size(), SNAPSHOT_CHUNK):
+		GDSync.call_func_on(peer_id, snapshot_batch, extra_events.slice(i, i + SNAPSHOT_CHUNK))
 	GDSync.call_func_on(peer_id, state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
 	GDSync.call_func_on(peer_id, state, "policies", [PolicyEngine.serialize_policies()])
 	GDSync.call_func_on(peer_id, state, "policy_meta", [PolicyEngine.serialize_policy_meta()])
@@ -452,25 +577,24 @@ func _send_snapshot(peer_id: int) -> void:
 		GDSync.call_func_on(peer_id, state, "chop_progress", [id, builder.gather_progress[id]])
 	for id in builder.demolish_progress:
 		GDSync.call_func_on(peer_id, state, "demolish_progress", [id, builder.demolish_progress[id]])
-	for id in builder.burning_targets:
-		GDSync.call_func_on(peer_id, evt, "ignite", [id])
-	for node in get_tree().get_nodes_in_group("hay_grass"):
-		var hay := node as HayGrass
-		if hay != null and hay.get_stage() < 2:
-			GDSync.call_func_on(peer_id, evt, "hay_stage", [String(hay.get_path()), hay.get_stage()])
 	for id in builder.construction_sites:
 		var site: ConstructionSite = builder.construction_sites[id]
 		GDSync.call_func_on(peer_id, state, "site_state", [id, site.progress, builder.is_site_resourced(id), site.resources_committed.duplicate()])
 	for i in range(0, all_props.size(), SNAPSHOT_PROP_CHUNK):
 		GDSync.call_func_on(peer_id, props_state, all_props.slice(i, i + SNAPSHOT_PROP_CHUNK))
+	for boat_peer_id in _boats:
+		var entry: Array = _boats[boat_peer_id]
+		GDSync.call_func_on(peer_id, boat_state, int(boat_peer_id), entry[0], entry[1])
 	GDSync.call_func_on(peer_id, snapshot_complete) # last, so the joining client knows it has the whole world
 
 
 func request_snapshot() -> void:
 	if _online() and not GDSync.is_host() and GDSync.get_host() >= 0:
-		_snapshot_done = false
-		_snapshot_events = 0
-		_snapshot_bytes = 0
+		_snapshot_receiving = false
+		_snapshot_last_rx_msec = 0
+		if _snapshot_events == 0:
+			_snapshot_done = false
+			_snapshot_bytes = 0
 		GDSync.call_func_on(GDSync.get_host(), _req_snapshot)
 
 
@@ -480,6 +604,12 @@ func _req_snapshot() -> void:
 	var sender: int = GDSync.get_sender_id()
 	if not _allow_rpc(sender, "snapshot", 3.0, 0.5):
 		return
+	if builder == null:
+		return
+	if not builder.world_physics_ready:
+		await builder.physics_ready
+		if not is_inside_tree() or not GDSync.is_host() or not is_instance_valid(builder):
+			return
 	_send_snapshot(sender)
 
 
@@ -537,10 +667,15 @@ func _moved_props(full: bool) -> Array:
 			continue
 		var pos := prop.global_position
 		var rot := prop.rotation
+		var lit: bool = prop is PlayerTorch and (prop as PlayerTorch).lit
 		var last = _props_sent.get(prop.name)
-		if full or last == null or last[0].distance_squared_to(pos) > 0.0001 or last[1].distance_squared_to(rot) > 0.0001:
-			_props_sent[prop.name] = [pos, rot]
-			out.append([String(prop.name), pos, rot])
+		if full or last == null or last[0].distance_squared_to(pos) > 0.0001 or last[1].distance_squared_to(rot) > 0.0001 or last[2] != lit:
+			if not full: # a full list goes to one joiner only: everyone else still needs whatever moved
+				_props_sent[prop.name] = [pos, rot, lit]
+			var entry := [String(prop.name), pos, rot]
+			if prop is PlayerTorch:
+				entry.append(lit)
+			out.append(entry)
 	return out
 
 
@@ -590,6 +725,7 @@ func _client_tick(delta: float) -> void:
 	if _send_timer > 0.0:
 		return
 	_send_timer = CLIENT_SEND_INTERVAL
+	_ask_for_start_torch()
 
 	for id in _chop_pending:
 		GDSync.call_func_on(GDSync.get_host(), req_chop, id, _chop_pending[id])
@@ -762,7 +898,7 @@ func req_demolish_progress(id: String, amount: float) -> void:
 	if not _allow_rpc(sender, "tick", 40.0, 30.0):
 		return
 	var avatar := _avatar(sender)
-	if avatar == null or Builder.flat_distance(avatar.net_position, builder.get_demolish_position(id)) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
+	if avatar == null or Builder.flat_distance(avatar.net_position, builder.get_target_position(id)) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
 	builder.add_demolish_progress(id, clampf(amount, 0.0, MAX_CHOP_STEP))
 
@@ -779,7 +915,9 @@ func req_chop(id: String, amount: float) -> void:
 	var pos: Vector3 = builder.placed_structures[id]["position"]
 	if Builder.flat_distance(avatar.net_position, pos) > builder.get_gather_reach(id) + REACH_SLACK:
 		return
-	var result: Dictionary = builder.add_chop_progress(id, clampf(amount, 0.0, MAX_CHOP_STEP))
+	# (a click-harvest resource comes away whole in one go)
+	var step := 1.0 if builder.is_click_harvest(id) else clampf(amount, 0.0, MAX_CHOP_STEP)
+	var result: Dictionary = builder.add_chop_progress(id, step)
 	var bonus: float = result.get("hunger_bonus", 0.0)
 	if result.get("completed", false) and bonus > 0.0:
 		GDSync.call_func_on(sender, grant_hunger, bonus)
@@ -790,6 +928,8 @@ func _req_assign_builder(site_id: String) -> void:
 		return
 	var sender: int = GDSync.get_sender_id()
 	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if _avatar(sender) == null or not builder.construction_sites.has(site_id):
 		return
 	builder.assign_builder_to_site("player_%d" % sender, site_id)
 
@@ -810,7 +950,7 @@ func _req_go_to(citizen_id: String, world_position: Vector3) -> void:
 	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
 		return
 	var ok := false
-	if _pos_in_bounds(world_position):
+	if not citizen_id.is_empty() and _avatar(sender) != null and _pos_in_bounds(world_position):
 		var citizen = _find_citizen(citizen_id)
 		if citizen != null:
 			ok = PolicyEngine.execute(Action.new_go_to_position(), citizen, world_position)
@@ -829,7 +969,8 @@ func _req_prop_grab(prop_name: String, want: bool) -> void:
 	var prop := builder.get_node_or_null(NodePath(prop_name)) as ResourceProp
 	var avatar := _avatar(sender)
 	var carried: Array = _held_by.get(sender, [])
-	var ok := prop != null and avatar != null and _has_room_for(carried, prop) and not carried.has(prop.name) \
+	var ok := prop != null and avatar != null and carried.size() < ResourceProp.MAX_PLAYER_CARRY \
+			and not carried.has(prop.name) \
 			and prop.can_be_grabbed() and avatar.net_position.distance_to(prop.global_position) <= GRAB_RANGE
 	if ok:
 		prop.grab()
@@ -853,12 +994,12 @@ func _req_pick_bush(bush_path: String) -> void:
 	if Builder.flat_distance(avatar.net_position, bush.global_position) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
 	var carried: Array = _held_by.get(sender, [])
-	if carried.size() >= ResourceProp.MAX_CARRY:
+	if carried.size() >= ResourceProp.MAX_PLAYER_CARRY:
 		return
 	var fruit: ResourceProp = builder.pick_bush_fruit(bush)
 	if fruit == null:
 		return
-	if _has_room_for(carried, fruit) and not carried.has(fruit.name) and fruit.can_be_grabbed():
+	if not carried.has(fruit.name) and fruit.can_be_grabbed():
 		fruit.grab()
 		carried.append(fruit.name)
 		_held_by[sender] = carried
@@ -913,7 +1054,7 @@ func _req_attack_player(target_peer_id: int) -> void:
 	if absf(attacker.net_position.y - target.net_position.y) > 2.5:
 		return
 	if Builder.flat_distance(attacker.net_position, target.net_position) <= PlayerScript.ATTACK_REACH + REACH_SLACK:
-		GDSync.call_func_on(target_peer_id, target.apply_damage, PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK)
+		GDSync.call_func_on(target_peer_id, target.apply_damage, PlayerScript.ATTACK_DAMAGE, attacker.net_position, PlayerScript.ATTACK_KNOCKBACK, true)
 
 
 func _req_attack_citizen(citizen_id: String) -> void:
@@ -941,7 +1082,7 @@ func _req_ignite(id: String) -> void:
 	var avatar := _avatar(sender)
 	if avatar == null or avatar.net_position == Vector3.ZERO:
 		return
-	var target_pos := builder.get_fire_position(id)
+	var target_pos := builder.get_target_position(id)
 	if target_pos == Vector3.INF or Builder.flat_distance(avatar.net_position, target_pos) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
 	builder.ignite_target(id)
@@ -956,7 +1097,7 @@ func _req_extinguish(id: String) -> void:
 	var avatar := _avatar(sender)
 	if avatar == null or avatar.net_position == Vector3.ZERO:
 		return
-	var target_pos := builder.get_fire_position(id)
+	var target_pos := builder.get_target_position(id)
 	if target_pos == Vector3.INF or Builder.flat_distance(avatar.net_position, target_pos) > Builder.PLAYER_WORK_REACH + REACH_SLACK:
 		return
 	builder.extinguish_target(id)
@@ -969,13 +1110,61 @@ func _find_citizen(citizen_id: String):
 	return null
 
 
-func _has_room_for(carried: Array, prop: ResourceProp) -> bool:
-	var props: Array = []
-	for held_name in carried:
-		var held := builder.get_node_or_null(NodePath(String(held_name))) as ResourceProp
-		if held != null:
-			props.append(held)
-	return ResourceProp.has_room_for(props, prop)
+var _asked_for_torch := false
+var _torch_given := {} # host: peer id -> true once a competitive player has had their torch
+var _torch_pending := {} # host: peer id -> true while waiting for their avatar to report in
+
+## Competitive client: ask (once) for a torch where we landed, after the host's world has arrived
+func _ask_for_start_torch() -> void:
+	if _asked_for_torch or Globals.game_mode != "competitive" or Globals.player == null or Globals.network == null:
+		return
+	if builder == null or not builder.world_physics_ready or Globals.network.get("_snapshot_received") != true:
+		return
+	_asked_for_torch = true
+	var landing: Vector3 = Globals.player.get("spawn_point")
+	GDSync.call_func_on(GDSync.get_host(), _req_start_torch, landing)
+
+
+func _req_start_torch(landing: Vector3) -> void:
+	if not GDSync.is_host() or Globals.game_mode != "competitive" or not _pos_in_bounds(landing) or builder == null:
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0) or _torch_given.has(sender) or _torch_pending.has(sender):
+		return
+	_torch_pending[sender] = true
+	# The request can arrive before the sender's avatar has reported where it is, and the client only asks once: wait for it
+	for attempt in 40: # 20 s
+		var avatar := _avatar(sender)
+		if avatar != null and avatar.net_position != Vector3.ZERO and Builder.flat_distance(avatar.net_position, landing) <= Builder.ARRIVAL_BOAT_DISTANCE + GRAB_RANGE: # may still be in the boat
+			_torch_pending.erase(sender)
+			_torch_given[sender] = true
+			builder.spawn_single_prop(landing + Vector3(1.0, 1.5, 0.0), "torch", 1, true)
+			return
+		await get_tree().create_timer(0.5).timeout
+		if not is_inside_tree() or not GDSync.is_host() or not is_instance_valid(builder):
+			_torch_pending.erase(sender)
+			return
+	_torch_pending.erase(sender)
+
+
+## Holder's client: the ignite key went down / up, or the torch went into water
+func req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
+	if _online() and GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_torch, prop_name, reaching, douse)
+
+
+func _req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var torch := builder.get_node_or_null(NodePath(prop_name)) as PlayerTorch
+	if torch == null or not (_held_by.get(sender, []) as Array).has(torch.name):
+		return # not carrying it
+	torch.reaching = reaching
+	if douse:
+		torch.set_lit(false)
 
 
 func _drop_held(peer_id: int, prop_name: String = "") -> void:
@@ -1014,8 +1203,11 @@ func _carry_held_props() -> void:
 			if prop == null or prop.collected:
 				carried.erase(prop_name)
 				continue
-			prop.carry_to(avatar.net_position + ResourceProp.carry_offset(slot, forward), forward)
-			slot += 1
+			if prop is PlayerTorch:
+				(prop as PlayerTorch).carry_beside(avatar.net_position, forward)
+			else:
+				prop.carry_to(avatar.net_position + ResourceProp.carry_offset(slot, forward), forward)
+				slot += 1
 
 		if carried.is_empty():
 			_held_by.erase(peer_id)
@@ -1023,3 +1215,135 @@ func _carry_held_props() -> void:
 			_carry_last_pos.erase(peer_id)
 		else:
 			_held_by[peer_id] = carried
+
+
+# =====================================================================================================
+# Competitive arrival boats
+# =====================================================================================================
+
+func _sync_local_boat(delta: float) -> void:
+	if builder == null or not is_instance_valid(builder._local_arrival_boat):
+		return
+	_boat_send_timer -= delta
+	if _boat_send_timer > 0.0:
+		return
+	_boat_send_timer = BOAT_SEND_INTERVAL
+	var boat := builder._local_arrival_boat
+	var pos := boat.global_position
+	var rot := boat.rotation
+	if not _pos_in_bounds(pos) or not rot.is_finite():
+		return
+	if _last_local_boat_pos != Vector3.INF and _last_local_boat_pos.distance_squared_to(pos) < 0.0004 and _last_local_boat_rot.distance_squared_to(rot) < 0.0004:
+		return
+	_last_local_boat_pos = pos
+	_last_local_boat_rot = rot
+	if GDSync.is_host():
+		var own_id := GDSync.get_client_id()
+		_boats[own_id] = [pos, rot]
+		if _has_other_peers():
+			GDSync.call_func(boat_state, own_id, pos, rot)
+	elif GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_boat_state, pos, rot)
+
+
+func notify_local_boat_despawned() -> void:
+	_last_local_boat_pos = Vector3.INF
+	_last_local_boat_rot = Vector3.INF
+	if not _online():
+		return
+	if GDSync.is_host():
+		var own_id := GDSync.get_client_id()
+		_boats.erase(own_id)
+		if _has_other_peers():
+			GDSync.call_func(boat_despawn, own_id)
+	elif GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_boat_despawn)
+
+
+func _req_boat_state(pos: Vector3, rot: Vector3) -> void:
+	if not GDSync.is_host() or not _pos_in_bounds(pos) or not rot.is_finite():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "boat", 30.0, 20.0):
+		return
+	_boats[sender] = [pos, rot]
+	boat_state(sender, pos, rot)
+	if _has_other_peers():
+		GDSync.call_func(boat_state, sender, pos, rot)
+
+
+func _req_boat_despawn() -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if _boats.erase(sender) and _has_other_peers():
+		GDSync.call_func(boat_despawn, sender)
+
+
+func boat_state(peer_id: int, pos: Vector3, rot: Vector3) -> void:
+	if peer_id == GDSync.get_client_id():
+		return
+	if not _pos_in_bounds(pos) or not rot.is_finite() or builder == null or builder.arrival_boat_scene == null:
+		return
+	var entry = _boat_puppets.get(peer_id)
+	if entry == null or not is_instance_valid(entry["node"]):
+		if not peer_id in GDSync.lobby_get_all_clients():
+			return
+		if not _boat_puppets.has(peer_id) and _boat_puppets.size() >= Network.MAX_LOBBY_PLAYERS:
+			_flag_host("too many boats", 1)
+			return
+		var boat := builder.arrival_boat_scene.instantiate() as Boat
+		if boat == null:
+			return
+		boat.freeze = true
+		boat.collision_layer = 0
+		boat.collision_mask = 0
+		boat.drift_target = Vector3.INF
+		boat.set_physics_process(false)
+		boat.add_to_group("arrival_boat")
+		builder.get_parent().add_child(boat)
+		boat.global_position = pos
+		boat.rotation = rot
+		_boat_puppets[peer_id] = {"node": boat, "pos": pos, "rot": rot}
+	else:
+		entry["pos"] = pos
+		entry["rot"] = rot
+
+
+func boat_despawn(peer_id: int) -> void:
+	var entry = _boat_puppets.get(peer_id)
+	if entry == null:
+		return
+	_boat_puppets.erase(peer_id)
+	if is_instance_valid(entry["node"]):
+		entry["node"].queue_free()
+
+
+func _smooth_boat_puppets(delta: float) -> void:
+	if _boat_puppets.is_empty():
+		return
+	var weight := minf(delta * BOAT_LERP_SPEED, 1.0)
+	for peer_id in _boat_puppets.keys():
+		var entry: Dictionary = _boat_puppets[peer_id]
+		var boat: Boat = entry["node"]
+		if not is_instance_valid(boat):
+			_boat_puppets.erase(peer_id)
+			continue
+		var target_pos: Vector3 = entry["pos"]
+		var target_rot: Vector3 = entry["rot"]
+		boat.global_position = boat.global_position.lerp(target_pos, weight)
+		boat.rotation = Vector3(
+			lerp_angle(boat.rotation.x, target_rot.x, weight),
+			lerp_angle(boat.rotation.y, target_rot.y, weight),
+			lerp_angle(boat.rotation.z, target_rot.z, weight)
+		)
+
+
+func _clear_all_boat_puppets() -> void:
+	for peer_id in _boat_puppets.keys():
+		var entry: Dictionary = _boat_puppets[peer_id]
+		if is_instance_valid(entry["node"]):
+			entry["node"].queue_free()
+	_boat_puppets.clear()

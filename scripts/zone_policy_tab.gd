@@ -350,15 +350,4 @@ func set_read_only(ro: bool) -> void:
 	_clear_button.disabled = ro or not has_tiles
 	_apply_button.disabled = ro
 	_override_check.disabled = ro
-	_set_controls_disabled(_condition_holder, ro)
-
-
-func _set_controls_disabled(node: Node, disabled: bool) -> void:
-	for child in node.get_children():
-		if child is BaseButton:
-			(child as BaseButton).disabled = disabled
-		elif child is LineEdit:
-			(child as LineEdit).editable = not disabled
-		elif child is SpinBox:
-			(child as SpinBox).editable = not disabled
-		_set_controls_disabled(child, disabled)
+	PolicyCatalog.set_controls_disabled(_condition_holder, ro)

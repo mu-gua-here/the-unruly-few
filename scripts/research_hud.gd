@@ -28,6 +28,21 @@ func _process(delta: float) -> void:
 		_toast_left -= delta
 		if _toast_left <= 0.0:
 			toast_panel.visible = false
+	_update_tooltip()
+
+func _update_tooltip() -> void:
+	if icon_button == null or innovation == null:
+		return
+	var unlocked := innovation.get_known_ids().size()
+	var total := innovation.discoveries.size()
+	var text := "Tribal Wisdom [G] — %d/%d discovered" % [unlocked, total]
+	if innovation.researching != null:
+		var pct := roundi(innovation.get_progress() * 100.0)
+		text += "\nResearching: %s (%d%%)" % [innovation.researching.get_display_name(), pct]
+	elif total > 0 and unlocked < total:
+		text += "\nUnlocks new buildings, zones & jobs"
+	if icon_button.tooltip_text != text:
+		icon_button.tooltip_text = text
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or not event.is_action_pressed(OPEN_ACTION):

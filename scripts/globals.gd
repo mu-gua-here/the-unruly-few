@@ -23,6 +23,16 @@ var innovation: Innovation = null # the society's insight pool and known discove
 var came_from_menu := false
 var menu_player_name := ""
 var menu_offline := false
+## Set by the competitive waiting room: GD-Sync is already connected and inside the lobby when the game scene loads
+var menu_in_lobby := false
+## The colour chosen in the competitive waiting room (null otherwise); Network keeps it for the game
+var menu_player_color = null
+## "coop", "peaceful" or "competitive", chosen on the menu (offline play is always peaceful)
+var game_mode := "coop"
+
+## Each mode has its own set of lobbies, so players of different modes never meet
+func lobby_prefix() -> String:
+	return "TheUnrulyFew" + String({"peaceful": "P", "competitive": "C"}.get(game_mode, ""))
 var menu_backdrop_angle := deg_to_rad(20.0)
 var menu_backdrop_time := 0.0
 ## The world picked on the lobby page (scripts/lobby_browser.gd): join this lobby, or open a new one. Both unset = Network picks one itself.

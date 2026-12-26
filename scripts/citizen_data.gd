@@ -17,5 +17,6 @@ extends Node
 @export_range(0.0, 1.0) var resilience: float = randf_range(0.0, 1.0) # how well they absorb shocks (deaths, assaults): 0 = takes them hard, 1 = shrugs them off
 @export_range(0.0, 1.0) var temper: float = randf_range(0.0, 1.0) # how short their fuse is: raises the happiness at which they turn on the player (see revolt_happiness() in citizen.gd)
 @export var housing_satisfaction: float = 50.0 # 50 = neutral (no home assigned yet); a home raises it towards 100
+@export var is_diseased: bool = false # caught from overcrowded shelters; reduces health over time
 @export var approval: float = 50.0 # what they think of whoever runs the settlement (0-100); follows happiness slowly
 @export var known_policy_version: int = 0 # the newest version of the rule book they have heard of (see PolicyEngine.announce); learned at the notice board

@@ -10,7 +10,6 @@ extends Node
 ##   returning to the menu or quitting.
 
 signal auth_changed(logged_in: bool, username: String)
-signal profile_loaded(profile: Dictionary)
 
 const PROFILE_DOC_PATH := "player/profile"
 const SESSION_VALID_SECONDS := 86400.0 * 7.0 # 7 days
@@ -22,6 +21,7 @@ var email := ""
 var cached_profile: Dictionary = {}
 var _busy := false
 var _session_checked := false
+var _restore_cancelled := false
 var _starting := false # start_multiplayer() was called and the connection is still being made
 
 
@@ -33,13 +33,21 @@ func is_busy() -> bool:
 	return _busy
 
 
+func cancel_session_restore() -> void:
+	_restore_cancelled = true
+
+
 ## Attempts to restore a previously saved GD-Sync login session on startup.
 func try_restore_session() -> bool:
 	if _session_checked:
 		return is_logged_in()
 	_session_checked = true
+	_restore_cancelled = false
 	if is_logged_in():
+		username = _read_account_username()
+		email = _read_account_email()
 		await load_player_data()
+		auth_changed.emit(true, username)
 		return true
 	if not FileAccess.file_exists("user://GD-Sync/DataController.conf") and not GDSync.is_active():
 		return false
@@ -48,8 +56,21 @@ func try_restore_session() -> bool:
 		_busy = false
 		_session_checked = false # no connection yet: the next visit to the menu may try again (the saved session is kept)
 		return false
+	if _restore_cancelled:
+		_busy = false
+		return false
 	var code: int = await GDSync.account_login_from_session(SESSION_VALID_SECONDS)
 	_busy = false
+	if _restore_cancelled:
+		if code == ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS:
+			var data_controller = GDSync._data_controller
+			if data_controller != null:
+				data_controller.previous_token = data_controller.login_token
+				data_controller.logged_in = false
+				data_controller.safe_quit = true
+				get_tree().set_auto_accept_quit(true)
+			_session_checked = false
+		return false
 	if code == ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS:
 		username = _read_account_username()
 		email = _read_account_email()
@@ -164,7 +185,6 @@ func load_player_data() -> Dictionary:
 			cached_profile = doc.duplicate(true)
 			if cached_profile.has("account_name") and String(cached_profile["account_name"]) != "":
 				username = String(cached_profile["account_name"])
-			profile_loaded.emit(cached_profile)
 			return cached_profile
 	elif code == ENUMS.ACCOUNT_GET_DOCUMENT_RESPONSE_CODE.DOESNT_EXIST:
 		cached_profile = {}
@@ -262,6 +282,9 @@ func apply_to_player(player_node: Node) -> void:
 		var max_hu := float(player_node.get("max_hunger"))
 		var max_en := float(player_node.get("max_energy"))
 		if stats.has("health"):
+			var hud := player_node.get_tree().get_first_node_in_group("player_hud") if player_node.is_inside_tree() else null
+			if hud != null and hud.has_method("suppress_next_hit_flash"):
+				hud.suppress_next_hit_flash()
 			player_node.set("health", clampf(float(stats["health"]), 20.0, max_hp))
 		if stats.has("hunger"):
 			player_node.set("hunger", clampf(float(stats["hunger"]), 10.0, max_hu))
@@ -273,16 +296,23 @@ func apply_to_player(player_node: Node) -> void:
 		var inv = cached_profile.get("inventory", [])
 		var b := Globals.builder as Builder
 		if inv is Array and b != null:
+			if not b.world_physics_ready:
+				await b.physics_ready
+				if not is_instance_valid(player_node) or not is_instance_valid(b) or Globals.online_client:
+					return
 			var held: Array = player_node.get("_held_props")
-			if held is Array and held.is_empty():
+			if held is Array:
+				for existing in held:
+					if is_instance_valid(existing):
+						(existing as ResourceProp).consume()
+				held.clear()
 				for rtype_var in inv:
-					if held.size() >= ResourceProp.MAX_CARRY:
+					if held.size() >= ResourceProp.MAX_PLAYER_CARRY:
 						break
 					var rtype := String(rtype_var)
 					if rtype.is_empty():
 						continue
-					b.spawn_resource_prop(player_node.global_position, rtype, 1, true)
-					var prop := b.get_node_or_null(NodePath("Prop_%d" % b._prop_counter)) as ResourceProp
+					var prop := b.spawn_single_prop(player_node.global_position, rtype, 1, true)
 					if prop != null:
 						prop.grab()
 						held.append(prop)

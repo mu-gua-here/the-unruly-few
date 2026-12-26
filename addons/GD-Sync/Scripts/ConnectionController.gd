@@ -782,6 +782,7 @@ func set_client_id(client_id : int) -> void:
 	logger.register_profiler_data("client_id", client_id)
 	self.client_id = client_id
 	GDSync.client_id_changed.emit(client_id)
+	last_poll = Time.get_unix_time_from_system()
 	status = ENUMS.CONNECTION_STATUS.CONNECTED
 	request_processor.validate_public_key()
 

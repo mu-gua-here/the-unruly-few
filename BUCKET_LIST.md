@@ -11,7 +11,9 @@ Major things that have yet to be added to the game
 
 ### HIGH PRIORITY
 
-1. Add up hay mesh + icon
+1. Action-oriented tutorial asking player to actually do the things instead of just telling
+2. Tutorial menu allowing player to replay tutorial at each specific step (list of steps allowing player to start anywhere)
+3. Change capsules into actual player meshes
 
 ### MID PRIORITY
 
@@ -42,13 +44,13 @@ Major unexpected errors when completing certain tasks
 
 1.
 
-## ISSUES
+## IMPROVEMENTS
 
-Structural problems that prevent dev from adding new features
+Quality-of-life additions, gameplay, minor issues and aesthetic improvements
 
 ### HIGH PRIORITY
 
-1.
+1. Update the game ambient audio bro it's so repetitive
 
 ### MID PRIORITY
 
@@ -74,9 +76,9 @@ Performance issues that hinder players from enjoying the game smoothly
 
 1.
 
-## IMPROVEMENTS
+## ISSUES
 
-Quality-of-life additions, gameplay, minor issues and aesthetic improvements
+Structural problems that prevent dev from adding new features
 
 ### HIGH PRIORITY
 

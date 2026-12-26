@@ -1,4 +1,4 @@
-extends Node
+extends ModalWindow
 class_name FeedbackWindow
 
 ## The citizens' feedback window: opened from the Feedback Board in the settlement. Tabs: Not Working / Working Well (what the citizens
@@ -30,9 +30,7 @@ const BUBBLE_FILL := {
 ## The little citizen picture beside each speech bubble (scenes/ui/citizen_portrait.tscn)
 @export var portrait_scene: PackedScene
 
-@onready var _layer: CanvasLayer = %Layer
 @onready var _dim: ColorRect = %Dim
-@onready var _center: Control = $Layer/Center
 @onready var _title: Label = %Title
 @onready var _close_button: Button = %CloseButton
 @onready var _online_note: Label = %OnlineNote
@@ -89,18 +87,6 @@ func _ready() -> void:
 	_body.tab_changed.connect(_on_tab_changed)
 
 
-func _update_center_pivot() -> void:
-	_center.pivot_offset = _center.size * 0.5
-
-
-func _view() -> Node:
-	return get_tree().get_first_node_in_group("view")
-
-
-func is_open() -> bool:
-	return _layer.visible
-
-
 ## Called by the Feedback Board
 func open() -> void:
 	if is_open():
@@ -149,11 +135,6 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(_event: InputEvent) -> void:
 	if is_open():
 		get_viewport().set_input_as_handled()
-
-
-func _on_dim_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		close()
 
 
 func _process(delta: float) -> void:

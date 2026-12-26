@@ -103,6 +103,10 @@ func create_replication_requests(client_id : int, instantiator_path : String, no
 	var excluded_properties : PackedStringArray = settings[ENUMS.NODE_REPLICATION_SETTINGS.EXCLUDED_PROPERTIES]
 	
 	var replication_data : Array = []
+	var wire_settings : Array = settings.duplicate()
+	wire_settings[ENUMS.NODE_REPLICATION_SETTINGS.ORIGINAL_PROPERTIES] = {}
+	var batch_bytes : int = var_to_bytes(wire_settings).size()
+	const MAX_REPLICATION_BATCH_BYTES : int = 8192
 	
 	var replication_counter : int = 0
 	while nodes_to_replicate.size() > 0 and replication_counter < 32:
@@ -136,10 +140,19 @@ func create_replication_requests(client_id : int, instantiator_path : String, no
 					if root_instantiator._contains_object(new_value): continue
 					changed_properties[property_name] = new_value
 		
-		replication_data.append([id, changed_properties])
+		var entry : Array = [id, changed_properties]
+		var entry_bytes : int = var_to_bytes(entry).size()
+		if replication_data.size() > 0 and batch_bytes + entry_bytes > MAX_REPLICATION_BATCH_BYTES:
+			nodes_to_replicate.push_front(node)
+			break
+		batch_bytes += entry_bytes
+		replication_data.append(entry)
+	
+	if replication_data.is_empty():
+		return
 	
 	GDSync.call_func_on(client_id, replicate_remote,
-		settings,
+		wire_settings,
 		replication_data
 	)
 
@@ -152,15 +165,15 @@ func replicate_remote(settings : Array, replication_data : Array) -> void:
 	while target == null:
 		tries += 1
 		await get_tree().create_timer(0.6).timeout
+		if current_lobby_i != lobby_i:
+			return
 		logger.write_error("Remote replication failed, target Node was not found. Trying again. <"+str(settings)+">", "[NodeTracker]")
 		target = get_node_or_null(settings[ENUMS.NODE_REPLICATION_SETTINGS.TARGET])
+		instantiator = get_node_or_null(settings[ENUMS.NODE_REPLICATION_SETTINGS.INSTANTIATOR])
 		
 		if tries >= 100:
 			logger.write_error("Remote replication failed, target Node was not found. <"+str(settings)+">", "[NodeTracker]")
 			return
-	
-	if current_lobby_i != lobby_i:
-		return
 	
 	if instantiator == null:
 		logger.write_log("Remote replication did not find the target Instantiator, falling back to the root Instantiator. <"+str(settings)+">", "[NodeTracker]")
@@ -258,14 +271,14 @@ func create_instantiator_remote(
 	while parent == null:
 		tries += 1
 		await get_tree().create_timer(0.6).timeout
+		if current_lobby_i != lobby_i:
+			return
 		logger.write_error("Failed to create remote Instantiator, parent Node not found. Trying again. <"+str(parent_path)+">", "[NodeTracker]")
+		parent = get_node_or_null(parent_path)
 		
 		if tries >= 100:
 			logger.write_error("Failed to create remote Instantiator, parent Node not found. <"+str(parent_path)+">", "[NodeTracker]")
 			return
-	
-	if current_lobby_i != lobby_i:
-		return
 	
 	var settings_key : StringName = StringName(
 		str(scene_path, sync_starting_changes, excluded_properties, replicate_on_join

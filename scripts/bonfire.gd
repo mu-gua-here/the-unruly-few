@@ -22,6 +22,9 @@ var _builder: Builder
 var _time := 0.0
 var _dirty := true # the gathering zone changed (or was never read yet): re-place the bonfire on the next frame
 
+func _ready() -> void:
+	add_to_group("bonfire")
+
 func _process(delta: float) -> void:
 	if _builder == null:
 		_builder = Globals.builder as Builder

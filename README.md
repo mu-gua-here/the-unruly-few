@@ -21,35 +21,36 @@ The long-term goal is a society that changes as it grows, with you shaping the r
 
 ## Default Controls
 
-All actions below can be rebound in **Pause Menu → Settings → Keybinds**.
+All actions below can be rebound in **Pause Menu → Settings → Keybinds**. If a key you pick is already used by another action, the two actions swap bindings.
 
 | Key | Action |
 | --- | --- |
 | `W` `A` `S` `D` | Move |
 | `Space` | Jump / swim up |
-| `C` | Swim down |
+| `C` | Swim down (in water) / hold to eat carried fruit |
 | `Shift` | Run |
-| `Left Click` | Gather, chop, build, grab/pick items, or select citizens |
+| `Left Click` | Grab/pick items, pick fruit, harvest hay, put out fires, help build (hold), clear stumps (hold), or select citizens |
 | `Right` / `Middle Drag` / `Arrow Keys` | Orbit camera |
 | `Scroll` / `-` `=` | Zoom camera |
 | `Ctrl` | Lock / free mouse pointer (shift lock) |
 | `V` | Toggle 1st / 3rd person POV |
 | `Q` (tap / hold) | Drop carried item / hold to drop all carried items |
-| `F` (hold) | Eat carried fruit |
-| `J` | Attack citizens or other players |
+| `R` | Attack citizens or other players |
+| `F` | Chop, damage, or demolish structures, trees, bushes, and entities |
+| `I` (hold) | Light torch near fire / ignite structures, trees, and bushes (also toggles citizen details when a citizen is selected) |
 | `H` (hold) | Bury a fallen citizen |
 | `U` (hold) | Sleep anywhere (at night, or under 80% energy during the day) |
-| `E` | Sleep / wake at a shelter |
-| `R` | Open / close Build Menu |
+| `E` | Sleep / wake at a shelter, put out a fire, or read notice/feedback boards |
+| `J` | Open / close Build Menu |
 | `B` | Quick build mode |
 | `Y` | Toggle zone painting |
 | `X` | Demolish mode (in build mode) |
 | `N` | Rotate building |
-| `0`–`9` | Select hotbar / inventory slot |
+| `1`–`9`, `0` | Select hotbar / inventory slot |
 | `,` / `.` | Previous / next hotbar page |
 | `Tab` | Open Policy Editor |
 | `G` | Open Research window |
-| `T` | Show / hide clock |
+| `T` | Show / hide clock (dev mode) |
 | `[` / `]` / `Backslash` | Game speed slower / faster / normal (offline) |
 | `F1` / `F2` | Quick save / quick load (offline) |
 | `Esc` / `M` | Open / close Pause Menu |

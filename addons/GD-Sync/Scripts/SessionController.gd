@@ -107,10 +107,11 @@ func handle_events(delta : float) -> void:
 	synced_time += delta
 	remote_time += delta
 	
-	for event in events:
+	for i in range(events.size() - 1, -1, -1):
+		var event : Dictionary = events[i]
 		if synced_time >= event["Time"]:
+			events.remove_at(i)
 			GDSync.synced_event_triggered.emit(event["Name"], event["Parameters"])
-			events.erase(event)
 	
 	if !GDSync.is_active() || !GDSync.is_host(): return
 	

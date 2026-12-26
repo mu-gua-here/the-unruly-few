@@ -1,0 +1,236 @@
+[gd_scene format=3 uid="uid://dopvjrgkcyxjx"]
+
+[ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="1_font"]
+[ext_resource type="Texture2D" uid="uid://dwoluxlvcxwlc" path="res://sprites/hud_population.svg" id="2_pop"]
+[ext_resource type="Texture2D" uid="uid://82h2myeop3p0" path="res://sprites/hud_health.svg" id="3_health"]
+[ext_resource type="Texture2D" uid="uid://ce52fu08jtouu" path="res://sprites/hud_hunger.svg" id="4_hunger"]
+[ext_resource type="Texture2D" uid="uid://b52ic7e4xfpog" path="res://sprites/hud_energy.svg" id="5_energy"]
+[ext_resource type="Texture2D" uid="uid://cf20uhalgpamt" path="res://sprites/hud_happiness.svg" id="6_happiness"]
+[ext_resource type="Texture2D" uid="uid://c48n47tv7qirp" path="res://sprites/hud_approval.svg" id="7_approval"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_citizen_stats"]
+content_margin_left = 9.0
+content_margin_top = 4.0
+content_margin_right = 9.0
+content_margin_bottom = 4.0
+bg_color = Color(0.05, 0.05, 0.07, 0.72)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 1, 1, 0.2)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="CitizenStatsBar" type="HBoxContainer" unique_id=912345600]
+offset_left = 20.0
+offset_top = 12.0
+offset_right = 900.0
+offset_bottom = 50.0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="ColonyTag" type="PanelContainer" parent="." unique_id=912345692]
+layout_mode = 2
+tooltip_text = "Settlement-wide averages across all living citizens"
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="Label" type="Label" parent="ColonyTag" unique_id=912345693]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.82, 0.45, 1)
+theme_override_fonts/font = ExtResource("1_font")
+theme_override_font_sizes/font_size = 12
+text = "CITIZENS"
+vertical_alignment = 1
+
+[node name="Population" type="PanelContainer" parent="." unique_id=912345610]
+layout_mode = 2
+tooltip_text = "Colony Population
+Living citizens in your settlement.
+Hover or click citizens to inspect them."
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="HBox" type="HBoxContainer" parent="Population" unique_id=912345611]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="TextureRect" parent="Population/HBox" unique_id=912345612]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("2_pop")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Population/HBox" unique_id=912345613]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "Pop"
+
+[node name="Value" type="Label" parent="Population/HBox" unique_id=912345614]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "0"
+
+[node name="Health" type="PanelContainer" parent="." unique_id=912345620]
+layout_mode = 2
+tooltip_text = "Colony Avg. Health
+Drops from starvation, exhaustion, disease or violence.
+Keep food stocked and shelters uncrowded."
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="HBox" type="HBoxContainer" parent="Health" unique_id=912345621]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="TextureRect" parent="Health/HBox" unique_id=912345622]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("3_health")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Health/HBox" unique_id=912345623]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "Health"
+
+[node name="Value" type="Label" parent="Health/HBox" unique_id=912345624]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "—"
+
+[node name="Hunger" type="PanelContainer" parent="." unique_id=912345630]
+layout_mode = 2
+tooltip_text = "Colony Avg. Hunger
+Citizens eat from the Food Stockpile automatically.
+Low hunger drains mood and Approval."
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="HBox" type="HBoxContainer" parent="Hunger" unique_id=912345631]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="TextureRect" parent="Hunger/HBox" unique_id=912345632]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("4_hunger")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Hunger/HBox" unique_id=912345633]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "Hunger"
+
+[node name="Value" type="Label" parent="Hunger/HBox" unique_id=912345634]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "—"
+
+[node name="Energy" type="PanelContainer" parent="." unique_id=912345640]
+layout_mode = 2
+tooltip_text = "Colony Avg. Energy
+Recharges fastest while sleeping in shelters at night.
+Working and walking drain energy."
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="HBox" type="HBoxContainer" parent="Energy" unique_id=912345641]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="TextureRect" parent="Energy/HBox" unique_id=912345642]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("5_energy")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Energy/HBox" unique_id=912345643]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "Energy"
+
+[node name="Value" type="Label" parent="Energy/HBox" unique_id=912345644]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "—"
+
+[node name="Happiness" type="PanelContainer" parent="." unique_id=912345650]
+layout_mode = 2
+tooltip_text = "Colony Avg. Happiness
+Driven by Hunger, Energy, Health, Housing & Jobs.
+Grief from deaths and unburied bodies lowers it.
+Read VOICES [E] to see what citizens want."
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="HBox" type="HBoxContainer" parent="Happiness" unique_id=912345651]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="TextureRect" parent="Happiness/HBox" unique_id=912345652]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("6_happiness")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Happiness/HBox" unique_id=912345653]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "Happiness"
+
+[node name="Value" type="Label" parent="Happiness/HBox" unique_id=912345654]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "—"
+
+[node name="Approval" type="PanelContainer" parent="." unique_id=912345660]
+layout_mode = 2
+tooltip_text = "Colony Avg. Approval
+What citizens think of your leadership.
+Follows Happiness slowly; drops sharply when
+hungry with no food, exhausted with no shelter,
+or after preventable deaths. Set rules at NOTICES [E]."
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_citizen_stats")
+
+[node name="HBox" type="HBoxContainer" parent="Approval" unique_id=912345661]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+
+[node name="Icon" type="TextureRect" parent="Approval/HBox" unique_id=912345662]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+mouse_filter = 2
+texture = ExtResource("7_approval")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Title" type="Label" parent="Approval/HBox" unique_id=912345663]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "Approval"
+
+[node name="Value" type="Label" parent="Approval/HBox" unique_id=912345664]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("1_font")
+text = "—"

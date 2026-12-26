@@ -1,7 +1,7 @@
 class_name WorldScene
 extends NavigationRegion3D
 
-@onready var base: GridMap = get_node_or_null("NavigationRegion3D") as GridMap
+@onready var base: GridMap = get_node_or_null("Terrain") as GridMap
 @onready var structures: GridMap = get_node_or_null("Structures") as GridMap
 
 func get_base() -> GridMap:

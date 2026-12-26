@@ -1,4 +1,4 @@
-extends Node
+extends ModalWindow
 class_name PolicyEditor
 
 ## The policy editor (prototype): the player's rule book for the settlement, reached through the NoticeBoard.
@@ -25,8 +25,6 @@ const REFRESH_EVERY := 0.5 # seconds between live-preview / Data Hub refreshes
 const MAX_NAMES_SHOWN := 6
 const HUB_COLUMNS := ["Track", "Name", "Age", "Health", "Hunger", "Energy", "Happiness", "Approval", "Informed", "Task", "Job"]
 const EYE_TRACK_ICON := preload("res://sprites/eye_track_icon.svg")
-const STAT_WARN_BELOW := 60.0
-const STAT_BAD_BELOW := 30.0
 ## The whole editor window is drawn at this fraction of its authored size (on top of the game's UI scale)
 const EDITOR_SCALE := 0.75
 ## How fast the word of a passed rule spreads (PolicyEngine.Urgency, in the same order): what the picker beside PASS POLICY offers
@@ -44,9 +42,7 @@ const URGENCY_TIPS := [
 ## One action of the THEN list (policy_action_row.tscn)
 @export var action_row_scene: PackedScene
 
-@onready var _layer: CanvasLayer = %Layer
 @onready var _dim: ColorRect = %Dim
-@onready var _center: Control = $Layer/Center # full-screen holder of the panel; scaled (a container would reset its child's scale)
 @onready var _title: Label = %Title
 @onready var _close_button: Button = %CloseButton
 @onready var _online_note: Label = %OnlineNote
@@ -174,15 +170,6 @@ func _ready() -> void:
 
 # --- Opening and closing -----------------------------------------------------------------------------------------
 
-func _update_center_pivot() -> void:
-	_center.pivot_offset = _center.size * 0.5 # scale about the middle of the screen, so the panel stays centred
-
-func _view() -> Node:
-	return get_tree().get_first_node_in_group("view")
-
-func is_open() -> bool:
-	return _layer.visible
-
 ## Called by the NoticeBoard when the player reads the notices
 func open() -> void:
 	if is_open():
@@ -199,7 +186,6 @@ func open() -> void:
 	_tabs.visible = true
 	_apply_read_only(Globals.online_client)
 	_layer.visible = true
-	_set_paused(true)
 	# Back on the rule that was open last time (if it still exists), otherwise the first
 	var start: Policy = _source if PolicyEngine.policies.has(_source) else null
 	if start == null and not PolicyEngine.policies.is_empty():
@@ -229,7 +215,6 @@ func close() -> void:
 	_new_draft = false
 	_dirty = false
 	_layer.visible = false
-	_set_paused(false)
 	# The camera drops its pointer lock on its own as soon as the cursor is freed (view._sync_shift_lock_state), so putting
 	# the mouse mode back alone leaves the game thinking it isn't locked: restore it through the camera instead
 	var view := _view()
@@ -237,9 +222,6 @@ func close() -> void:
 		view.call("set_shift_lock", true)
 	else:
 		Input.mouse_mode = _prev_mouse_mode
-
-func _set_paused(_on: bool) -> void:
-	pass # menus disable gameplay input without pausing player/world physics
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
@@ -268,16 +250,6 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _tab_index_for_key(event: InputEventKey) -> int:
-	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
-		return -1
-	match event.keycode:
-		KEY_1, KEY_KP_1:
-			return 0
-		KEY_2, KEY_KP_2:
-			return 1
-	return -1
-
 ## Opens or closes the editor like the toggle key (Tab) does. The mobile HUD's Policy button calls this: it cannot send a key event.
 func toggle() -> void:
 	if is_open():
@@ -298,9 +270,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	open()
 
-func _on_dim_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		request_close()
+func _close_from_dim() -> void:
+	request_close()
 
 func _process(delta: float) -> void:
 	if not is_open():
@@ -615,18 +586,8 @@ func _apply_read_only(ro: bool) -> void:
 	_survival_check.disabled = ro
 	_update_buttons()
 	if ro:
-		_set_controls_disabled(_condition_holder, true)
-		_set_controls_disabled(_action_holder, true)
-
-func _set_controls_disabled(node: Node, disabled: bool) -> void:
-	for child in node.get_children():
-		if child is BaseButton:
-			(child as BaseButton).disabled = disabled
-		elif child is LineEdit:
-			(child as LineEdit).editable = not disabled
-		elif child is SpinBox:
-			(child as SpinBox).editable = not disabled
-		_set_controls_disabled(child, disabled)
+		PolicyCatalog.set_controls_disabled(_condition_holder, true)
+		PolicyCatalog.set_controls_disabled(_action_holder, true)
 
 ## The urgency picker only ever holds the choice for the pass in hand: it goes back to Routine whenever a rule is opened or passed
 func _set_urgency(urgency: int) -> void:
@@ -705,14 +666,6 @@ func _refresh_preview() -> void:
 	if not _policy.enabled:
 		text += " " + PolicyCatalog.paint("(The rule is switched off.)", PolicyCatalog.COLOR_MUTED, true)
 	_preview.text = text
-
-## Red when a stat is low, amber when middling, green when healthy
-func _stat_color(value: float) -> Color:
-	if value < STAT_BAD_BELOW:
-		return PolicyCatalog.COLOR_BAD
-	if value < STAT_WARN_BELOW:
-		return PolicyCatalog.COLOR_WARN
-	return PolicyCatalog.COLOR_GOOD
 
 func _setup_hub_subnav() -> void:
 	_hub_tab_root = _hub_tree.get_parent()
@@ -813,7 +766,7 @@ func _refresh_hub() -> void:
 			var field: String = HUB_COLUMNS[i].to_lower()
 			var value := float(PolicyEngine.get_field(citizen, field))
 			item.set_text(i, str(roundi(value)))
-			item.set_custom_color(i, _stat_color(value))
+			item.set_custom_color(i, PolicyCatalog.stat_color(value))
 		var informed: bool = not bool(citizen.get("net_uninformed")) if bool(citizen.get("is_puppet")) else citizen.data.known_policy_version >= PolicyEngine.board_version
 		item.set_text(8, "Yes" if informed else "No")
 		item.set_custom_color(8, PolicyCatalog.COLOR_GOOD if informed else PolicyCatalog.COLOR_WARN)
@@ -837,7 +790,7 @@ func _update_hub_summary(citizens: Array) -> void:
 	var parts: Array[String] = []
 	for stat in ["health", "hunger", "energy", "happiness", "approval"]:
 		var average: float = totals[stat] / n
-		parts.append("%s %s" % [stat, PolicyCatalog.paint(str(roundi(average)), _stat_color(average), true)])
+		parts.append("%s %s" % [stat, PolicyCatalog.paint(str(roundi(average)), PolicyCatalog.stat_color(average), true)])
 	_hub_summary.text = "Population %s  |  average %s" % [
 		PolicyCatalog.paint(str(citizens.size()), PolicyCatalog.COLOR_VALUE, true), ", ".join(parts)]
 

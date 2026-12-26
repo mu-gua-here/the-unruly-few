@@ -217,7 +217,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.84, 0.9, 1)
 theme_override_font_sizes/font_size = 14
-text = "Land  •  ≤5 tiles"
+text = "Land  •  up to 5 tiles"
 horizontal_alignment = 1
 
 [node name="PlacementBars" type="VBoxContainer" parent="Layer/Center/Panel/Margin/Root/Tabs/Buildings/Right/DetailsScroll/DetailsBox/PlacementRow" unique_id=666499642]

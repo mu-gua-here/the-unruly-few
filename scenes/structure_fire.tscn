@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/structure_fire.gd" id="1_fire"]
+[ext_resource type="Script" path="res://scripts/fire_damage.gd" id="2_firedamage"]
 
 [sub_resource type="Gradient" id="Gradient_flame"]
 offsets = PackedFloat32Array(0, 0.35, 0.75, 1)
@@ -81,12 +82,13 @@ color_ramp = SubResource("GradTex_ember")
 material = SubResource("Mat_flame")
 size = Vector2(0.09, 0.09)
 
-[node name="StructureFire" type="Node3D" node_paths=PackedStringArray("light", "flame", "smoke", "embers")]
+[node name="StructureFire" type="Node3D" node_paths=PackedStringArray("light", "flame", "smoke", "embers", "damage")]
 script = ExtResource("1_fire")
 light = NodePath("Light")
 flame = NodePath("Flame")
 smoke = NodePath("Smoke")
 embers = NodePath("Embers")
+damage = NodePath("FireDamage")
 
 [node name="Flame" type="GPUParticles3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
@@ -114,3 +116,9 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
 light_color = Color(1, 0.55, 0.2, 1)
 light_energy = 4.5
 omni_range = 14.0
+
+[node name="FireDamage" type="Node" parent="."]
+script = ExtResource("2_firedamage")
+radius = 2.0
+entity_dps = 5.0
+ignite_seconds = 2.0

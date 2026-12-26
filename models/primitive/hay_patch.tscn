@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://c6q30rsp41fyg" path="res://scripts/hay_grass.gd" id="1_hay_grass"]
 [ext_resource type="Script" uid="uid://b4i7dfy6u3e8w" path="res://scripts/structure.gd" id="2_structure"]
+[ext_resource type="Shader" uid="uid://dlor74sl5b4uh" path="res://shaders/hay_grass.gdshader" id="3_kdauc"]
 
 [sub_resource type="Resource" id="Structure_hay"]
 script = ExtResource("2_structure")
@@ -13,15 +14,75 @@ gather_time = 2.5
 energy_required = 0.7
 food_chance = 0.0
 
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_67iy6"]
+render_priority = 0
+shader = ExtResource("3_kdauc")
+shader_parameter/albedo_color = Color(0.86, 0.72, 0.28, 1)
+shader_parameter/wind_speed = 2.2
+shader_parameter/sway_strength = 0.16
+shader_parameter/wind_dir = Vector2(0.85, 0.52)
+
+[sub_resource type="ArrayMesh" id="ArrayMesh_6ttot"]
+_surfaces = [{
+"aabb": AABB(-0.42348126, -0.028959053, -0.3786831, 0.8902031, 1.2370226, 0.7155019),
+"attribute_data": PackedByteArray("AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/"),
+"format": 34359738391,
+"material": SubResource("ShaderMaterial_67iy6"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 54,
+"vertex_data": PackedByteArray("SYpdvqVdzLyDzmU+RMz0vZjniz+Fc6w+jGpVvQAAAAD26ok9bAiLvqVdzDxg8wY8RMz0vZjniz+Fc6w+SYpdvqVdzLyDzmU+jGpVvQAAAAD26ok9RMz0vZjniz+Fc6w+bAiLvqVdzDxg8wY8lniWPgma3ryIzQ48KvbuPh/7jj987aS8F2dqPgAAAAB8zlW+RhyePQma3jyugyO9KvbuPh/7jj987aS8lniWPgma3ryIzQ48F2dqPgAAAAB8zlW+KvbuPh/7jj987aS8RhyePQma3jyugyO93EwcPok77bw8mio++oxePou6aT8g69E7yp9JvQAAAAAAN/I99OKHPIk77TxWWKE++oxePou6aT8g69E73EwcPok77bw8mio+yp9JvQAAAAAAN/I9+oxePou6aT8g69E79OKHPIk77TxWWKE+paiFvUyLqry+9aK+URkhvg7hdT/A4sG+KqJDvgAAAAB+lxu+bJ+FPEyLqjxu4wS+URkhvg7hdT/A4sG+paiFvUyLqry+9aK+KqJDvgAAAAB+lxu+URkhvg7hdT/A4sG+bJ+FPEyLqjxu4wS+E1D5vWeRjbw9iJW9p1AuvtShmj8COQq7PjXougAAAAC3axI+5/D8PWeRjTwxT4+9p1AuvtShmj8COQq7E1D5vWeRjbw9iJW9PjXougAAAAC3axI+p1AuvtShmj8COQq75/D8PWeRjTwxT4+9KravvjKf5ry5iAy9idLYvtw3Vz9ujv49eO8lvgAAAACqQZA84utbvjKf5jzyNye+idLYvtw3Vz9ujv49KravvjKf5ry5iAy9eO8lvgAAAACqQZA8idLYvtw3Vz9ujv494utbvjKf5jzyNye+ELoKdU5Uo6YQugp1TlSjphC6CnVOVKOmqB+8hQuYBbqoH7yFC5gFuqgfvIULmAW6UOp+5xOnEYtQ6n7nE6cRi1DqfucTpxGLN/KeVmWXmrU38p5WZZeatTfynlZll5q1xGrAhRCU7o7EasCFEJTujsRqwIUQlO6OjxQkyZ9Rs6SPFCTJn1GzpI8UJMmfUbOkFO+AE82PEZIU74ATzY8RkhTvgBPNjxGSG8FRhS5VLK8bwVGFLlUsrxvBUYUuVSyvpzDxmaSNb7CnMPGZpI1vsKcw8ZmkjW+wfgknRDNVhrR+CSdEM1WGtH4JJ0QzVYa0ZPpvq6Wkdbpk+m+rpaR1umT6b6ulpHW6xHN0lt6Gi4/Ec3SW3oaLj8RzdJbehouPnzFZeneoKLefMVl6d6got58xWXp3qCi3APl9/x2HDIAA+X3/HYcMgAD5ff8dhwyAasbwju5U4rpqxvCO7lTiumrG8I7uVOK6sGnwbcSib4qwafBtxKJvirBp8G3Eom+KLwVRwTRVx6kvBVHBNFXHqS8FUcE0VcepWOT2rsWLvM1Y5PauxYu8zVjk9q7Fi7zN")
+}]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_1h0ln"]
+render_priority = 0
+shader = ExtResource("3_kdauc")
+shader_parameter/albedo_color = Color(0.84, 0.7, 0.28, 1)
+shader_parameter/wind_speed = 2.2
+shader_parameter/sway_strength = 0.08
+shader_parameter/wind_dir = Vector2(0.85, 0.52)
+
+[sub_resource type="ArrayMesh" id="ArrayMesh_n6huo"]
+_surfaces = [{
+"aabb": AABB(-0.24412557, -0.020818375, -0.2689014, 0.53767717, 0.58925694, 0.5362971),
+"attribute_data": PackedByteArray("AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/"),
+"format": 34359738391,
+"material": SubResource("ShaderMaterial_1h0ln"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 36,
+"vertex_data": PackedByteArray("Xr9FvkuvmbweiUc+2nAKvjkLDT8lZDU+yCYvvQAAAAAIEE09Dvx5vkuvmTwgUqG72nAKvjkLDT8lZDU+Xr9FvkuvmbweiUc+yCYvvQAAAAAIEE092nAKvjkLDT8lZDU+Dvx5vkuvmTwgUqG7araKPkyLqryu4Ys8ZkyWPjGFET8wiiW9L2FNPgAAAACKije+hE+MPUyLqjy6HJK8ZkyWPjGFET8wiiW9araKPkyLqryu4Ys8L2FNPgAAAACKije+ZkyWPjGFET8wiiW9hE+MPUyLqjy6HJK8vCX1PQlOqry4jvI9almpPSjW7z7Zz5s9ioWLvQAAAAAw28A9pAgKPAlOqjwV6Ig+almpPSjW7z7Zz5s9vCX1PQlOqry4jvI9ioWLvQAAAAAw28A9almpPSjW7z7Zz5s9pAgKPAlOqjwV6Ig+WGaBvV2peLxyrYm+hlHRve26/D4yBWm+UfgcvgAAAACJUdC9RWYVPV2peDzoAuC9hlHRve26/D4yBWm+WGaBvV2peLxyrYm+UfgcvgAAAACJUdC9hlHRve26/D4yBWm+RWYVPV2peDzoAuC9+rzAey5Vn6j6vMB7LlWfqPq8wHsuVZ+oqiMtis+W8LeqIy2Kz5bwt6ojLYrPlvC3PunB57Cnnoo+6cHnsKeeij7pweewp56KaPndWO2cpbdo+d1Y7Zylt2j53VjtnKW3knCLigaOT42ScIuKBo5PjZJwi4oGjk+NbBXmxhVSVaZsFebGFVJVpmwV5sYVUlWmuPfjDBCM34q49+MMEIzfirj34wwQjN+KWMV/iXlVUrVYxX+JeVVStVjFf4l5VVK1YzbWmCaTZK9jNtaYJpNkr2M21pgmk2SvtAKSUf9ZAbe0ApJR/1kBt7QCklH/WQG3rvYKuPyr1rWu9gq4/KvWta72Crj8q9a1BoJrmet3NJAGgmuZ63c0kAaCa5nrdzSQ")
+}]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_18x76"]
+render_priority = 0
+shader = ExtResource("3_kdauc")
+shader_parameter/albedo_color = Color(0.68, 0.56, 0.24, 1)
+shader_parameter/wind_speed = 2.2
+shader_parameter/sway_strength = 0.02
+shader_parameter/wind_dir = Vector2(0.85, 0.52)
+
+[sub_resource type="ArrayMesh" id="ArrayMesh_o6uut"]
+_surfaces = [{
+"aabb": AABB(-0.21244383, -0.010263707, -0.15895778, 0.45897287, 0.20882544, 0.39344853),
+"attribute_data": PackedByteArray("AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAA/AAAAAAAAgD8AAIA/"),
+"format": 34359738391,
+"material": SubResource("ShaderMaterial_18x76"),
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 27,
+"vertex_data": PackedByteArray("lgYmvhspKLxOKzQ+Xh0IvsRTSz4gr9I9GAw6vQAAAABq2E894IpZvhspKDxoElo8Xh0IvsRTSz4gr9I9lgYmvhspKLxOKzQ+GAw6vQAAAABq2E89Xh0IvsRTSz4gr9I94IpZvhspKDxoElo8G3J8PhspKLyEGVW8u1g8PsRTSz6gn3i9P+EgPgAAAADUxSK+iGOcPRspKDzspwO8u1g8PsRTSz6gn3i9G3J8PhspKLyEGVW8P+EgPgAAAADUxSK+u1g8PsRTSz6gn3i9iGOcPRspKDzspwO8YBm1PRspKLwSto09rRLOPJf+Nj713vM9WuebvQAAAAA1Nu49gF5DPRspKDxYHnA+rRLOPJf+Nj713vM9YBm1PRspKLwSto09WuebvQAAAAA1Nu49rRLOPJf+Nj713vM9gF5DPRspKDxYHnA+0bt5iyFUQbDRu3mLIVRBsNG7eYshVEGwFTC+lDSUJbIVML6UNJQlshUwvpQ0lCWyn+J27G6oQIWf4nbsbqhAhZ/iduxuqECFNfRst+SrZbg19Gy35KtluDX0bLfkq2W4xoUhmLZ0bpHGhSGYtnRukcaFIZi2dG6RyhpAv+NVCqvKGkC/41UKq8oaQL/jVQqrLg+e55Jce40uD57nklx7jS4PnueSXHuN3NXyl5Rodsnc1fKXlGh2ydzV8peUaHbJ002om3OX3KXTTaibc5fcpdNNqJtzl9yl")
+}]
+
 [sub_resource type="CylinderShape3D" id="Hay_collision"]
 height = 1.2
 radius = 0.7
 
 [sub_resource type="Gradient" id="Gradient_hint"]
-offsets = PackedFloat32Array(0.14150943, 0.6650943, 1)
+offsets = PackedFloat32Array(0.20467836, 0.38011697, 1)
 colors = PackedColorArray(1, 0.85, 0.1, 1, 1, 0.85, 0.1, 1, 1, 0.85, 0.1, 0)
 
-[sub_resource type="GradientTexture2D" id="GradientTexture2D_6jspq"]
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_vp4bf"]
 gradient = SubResource("Gradient_hint")
 fill = 1
 fill_from = Vector2(0.5, 0.5)
@@ -38,13 +99,16 @@ fallback_bar_height = 1.4
 interact_hint = NodePath("InteractHint")
 
 [node name="Full" type="MeshInstance3D" parent="." unique_id=1922520824]
+mesh = SubResource("ArrayMesh_6ttot")
 
 [node name="Half" type="MeshInstance3D" parent="." unique_id=1922520830]
 visible = false
+mesh = SubResource("ArrayMesh_n6huo")
 
 [node name="Stubble" type="MeshInstance3D" parent="." unique_id=1922520840]
 visible = false
 cast_shadow = 0
+mesh = SubResource("ArrayMesh_o6uut")
 
 [node name="PickBody" type="StaticBody3D" parent="." unique_id=728830477]
 collision_layer = 16
@@ -62,4 +126,4 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 visible = false
 billboard = 1
 no_depth_test = true
-texture = SubResource("GradientTexture2D_6jspq")
+texture = SubResource("GradientTexture2D_vp4bf")

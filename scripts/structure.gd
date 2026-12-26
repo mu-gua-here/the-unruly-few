@@ -24,7 +24,7 @@ enum JobTask { NONE, GATHER, BUILD, HAUL, FORAGE }
 	set(value):
 		type = value
 		notify_property_list_changed()
-@export var capacity: int = 0 # Job slots if WORKPLACE (unused for HOUSE — see residential_floors below)
+@export var capacity: int = 0 # Max occupancy (residents for HOUSE/SHOP, job slots for WORKPLACE)
 @export var job_title: String = "" # WORKPLACE: title given to employees (e.g. "Woodcutter"). Falls back to the display name
 @export var job_task: JobTask = JobTask.NONE # What employees automatically do (GATHER = chop the nearest tree and push its logs, BUILD = work construction sites, HAUL = push loose logs to the stockpile, FORAGE = pick fruit from bushes and carry it to the food stockpile)
 @export var happiness_bonus: float = 0.0 # Passive happiness boost for nearby citizens (decorative structures)
@@ -100,7 +100,9 @@ func _validate_property(property: Dictionary) -> void:
 		hide = gatherable
 	elif n == "residential_floors":
 		hide = gatherable or not (type == Type.HOUSE or type == Type.SHOP)
-	elif n == "capacity" or n == "job_title" or n == "job_task":
+	elif n == "capacity":
+		hide = gatherable or not (type == Type.HOUSE or type == Type.SHOP or type == Type.WORKPLACE)
+	elif n == "job_title" or n == "job_task":
 		hide = gatherable or type != Type.WORKPLACE
 	if hide:
 		property.usage &= ~PROPERTY_USAGE_EDITOR

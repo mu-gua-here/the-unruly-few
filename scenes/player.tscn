@@ -3,7 +3,6 @@
 [ext_resource type="Script" uid="uid://c1x2k2iiyluhs" path="res://scripts/player.gd" id="1_3vyb7"]
 [ext_resource type="PackedScene" uid="uid://bkgvgs6dkcy8o" path="res://scenes/nameplate.tscn" id="2_nameplate"]
 [ext_resource type="FontFile" uid="uid://d0cxd77jybrcn" path="res://fonts/lilita_one_regular.ttf" id="3_lilita"]
-[ext_resource type="PackedScene" path="res://scenes/torch.tscn" id="4_torch"]
 
 [sub_resource type="ORMMaterial3D" id="ORMMaterial3D_2wyq8"]
 albedo_color = Color(0.48235294, 1, 1, 1)
@@ -75,8 +74,7 @@ horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="NavigationObstacle3D" type="NavigationObstacle3D" parent="." unique_id=1507434275]
-radius = 0.7
+radius = 0.45
 height = 2.0
+avoidance_enabled = false
 avoidance_layers = 2
-
-[node name="Torch" parent="." unique_id=700001100 instance=ExtResource("4_torch")]

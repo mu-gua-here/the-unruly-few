@@ -29,8 +29,8 @@ enum Shape {
 ## Used when Builder.pile_styles has no entry for a type. Add a type here (or in the inspector) to give it a pile.
 const BUILTIN := {
 	"wood": {"shape": Shape.TRIANGLE, "spacing": Vector3(1.5, 0.6, 0.7), "lift": 0.25, "rotation_degrees": Vector3(0, 90, 0), "rows": 3},
-	"food": {"shape": Shape.PYRAMID, "spacing": Vector3(0.34, 0.34 * 0.82, 0.34), "lift": 0.2, "columns": 4},
-	"hay": {"shape": Shape.GRID, "spacing": Vector3(0.82, 0.52, 0.82), "lift": 0.25, "rotation_degrees": Vector3(0, 90, 0), "max_layers": 3},
+	"food": {"shape": Shape.PYRAMID, "spacing": Vector3(0.34, 0.34 * 0.82, 0.34), "lift": 0.1, "columns": 4},
+	"hay": {"shape": Shape.GRID, "spacing": Vector3(0.82, 0.52, 0.82), "lift": 0.0, "rotation_degrees": Vector3(0, 90, 0), "max_layers": 3},
 }
 
 static var _builtin_cache: Dictionary = {}

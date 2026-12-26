@@ -324,9 +324,6 @@ func _requests_from_message_dict(d : Dictionary) -> Array:
 		var v : Variant = d[ENUMS.PACKET_VALUE.CLIENT_REQUESTS]
 		if v is Array:
 			for r in v:
-				if OS.is_debug_build() and r is Array and r.size() > ENUMS.MESSAGE_DATA.TYPE and r[ENUMS.DATA.REQUEST_TYPE] == ENUMS.REQUEST_TYPE.MESSAGE and r[ENUMS.MESSAGE_DATA.TYPE] is int:
-					var msg_type : int = r[ENUMS.MESSAGE_DATA.TYPE]
-					print("[DEBUG CLIENT_REQUESTS MESSAGE] type=", ENUMS.MESSAGE_TYPE.keys()[msg_type] if msg_type >= 0 and msg_type < ENUMS.MESSAGE_TYPE.keys().size() else msg_type, " request=", r)
 				if r is Array and is_allowed_client_request(r):
 					out.append(r)
 				elif r is Array:
@@ -651,7 +648,7 @@ func process_message(request : Array) -> void:
 			session_controller.cache_name(request[ENUMS.MESSAGE_DATA.VALUE], request[ENUMS.MESSAGE_DATA.VALUE2])
 		ENUMS.MESSAGE_TYPE.ERASE_NAME_CACHE:
 			if request.size() <= ENUMS.MESSAGE_DATA.VALUE: return
-			session_controller.erase_nodepath_cache(request[ENUMS.MESSAGE_DATA.VALUE])
+			session_controller.erase_name_cache(request[ENUMS.MESSAGE_DATA.VALUE])
 		ENUMS.MESSAGE_TYPE.SET_GDSYNC_OWNER:
 			if request.size() <= ENUMS.MESSAGE_DATA.VALUE: return
 			set_gdsync_owner_remote(request[ENUMS.MESSAGE_DATA.VALUE], request[ENUMS.MESSAGE_DATA.VALUE2] if request.size() > ENUMS.MESSAGE_DATA.VALUE2 else null)
@@ -884,7 +881,9 @@ func call_function(request : Array) -> void:
 	if !session_controller.object_is_exposed(object):
 		if !session_controller.is_caller_permitted(session_controller.get_function_permission(object, function_name)):
 			if OS.is_debug_build():
-				logger.write_error("Call function rejected by permission check. <"+id+"><"+function_name+"><caller="+str(caller_id)+"><host="+str(connection_controller.host)+">")
+				var msg := "Call function rejected by permission check. <"+id+"><"+function_name+"><caller="+str(caller_id)+"><sender="+str(session_controller.sender_id)+"><host="+str(connection_controller.host)+">"
+				logger.write_error(msg)
+				push_warning(msg)
 			session_controller.end_incoming_request()
 			return
 	if !object.has_method(function_name):

@@ -90,7 +90,6 @@ custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 horizontal_alignment = 1
-autowrap_mode = 3
 
 [node name="CancelButton" type="Button" parent="Root/Center/VBox" unique_id=2047615849]
 unique_name_in_owner = true

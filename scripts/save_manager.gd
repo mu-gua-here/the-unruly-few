@@ -515,13 +515,20 @@ func _apply_saved_game() -> void:
 		_end()
 		_notice("Load failed", "The save file is missing or damaged.", 3.0)
 		return
-	# Let the Builder finish its start-up (starter citizens, tree scan, stockpile) before changing things
-	for i in 8:
+	# Let the Builder finish its start-up (GridMap physics, navmesh, starter citizens, tree scan) before changing things
+	var waits := 0
+	while Globals.builder == null and waits < 180:
 		await get_tree().physics_frame
+		waits += 1
 	var b := Globals.builder as Builder
 	if b == null:
 		_end()
 		return
+	if not b.world_physics_ready:
+		await b.physics_ready
+		if not is_inside_tree() or not is_instance_valid(b):
+			_end()
+			return
 
 	if await _step(0.1, "Buildings..."):
 		_end()
