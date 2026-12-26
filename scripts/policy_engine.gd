@@ -1030,9 +1030,38 @@ func _execute_assign_build_task(b, citizen, resolved_target = null, target_item_
 						existing += 1
 			if existing >= max_count:
 				return false
-		site_id = b.get_nearest_construction_site(citizen.global_position, citizen, target_item_name)
-		if site_id == b.NO_ID:
-			return false # nothing under construction right now
+			var reserved_sites: Dictionary = {}
+			for id in b.construction_sites.keys():
+				var site: ConstructionSite = b.construction_sites[id]
+				if site == null or site.assigned_builders.is_empty():
+					continue
+				if target_item_name != "":
+					if site.structure_index < 0 or site.structure_index >= b.structures.size():
+						continue
+					if b.structures[site.structure_index].item_name != target_item_name:
+						continue
+				reserved_sites[id] = true
+			if existing + reserved_sites.size() >= max_count:
+				site_id = b.NO_ID
+				var nearest_dist := INF
+				for id in reserved_sites.keys():
+					var site: ConstructionSite = b.construction_sites[id]
+					if not is_permitted(citizen, Action.Activity.BUILD, site.position):
+						continue
+					var dist: float = citizen.global_position.distance_squared_to(site.position)
+					if dist < nearest_dist:
+						nearest_dist = dist
+						site_id = id
+				if site_id == b.NO_ID:
+					return false
+			else:
+				site_id = b.get_nearest_construction_site(citizen.global_position, citizen, target_item_name)
+				if site_id == b.NO_ID:
+					return false # nothing under construction right now
+		else:
+			site_id = b.get_nearest_construction_site(citizen.global_position, citizen, target_item_name)
+			if site_id == b.NO_ID:
+				return false # nothing under construction right now
 
 	if not b.assign_builder_to_site(citizen.data.id, site_id):
 		return false

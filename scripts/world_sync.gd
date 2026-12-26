@@ -1267,6 +1267,7 @@ func _req_boat_state(pos: Vector3, rot: Vector3) -> void:
 	if not _allow_rpc(sender, "boat", 30.0, 20.0):
 		return
 	_boats[sender] = [pos, rot]
+	boat_state(sender, pos, rot)
 	if _has_other_peers():
 		GDSync.call_func(boat_state, sender, pos, rot)
 
@@ -1288,6 +1289,11 @@ func boat_state(peer_id: int, pos: Vector3, rot: Vector3) -> void:
 		return
 	var entry = _boat_puppets.get(peer_id)
 	if entry == null or not is_instance_valid(entry["node"]):
+		if not peer_id in GDSync.lobby_get_all_clients():
+			return
+		if not _boat_puppets.has(peer_id) and _boat_puppets.size() >= Network.MAX_LOBBY_PLAYERS:
+			_flag_host("too many boats", 1)
+			return
 		var boat := builder.arrival_boat_scene.instantiate() as Boat
 		if boat == null:
 			return

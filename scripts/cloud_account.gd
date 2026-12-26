@@ -63,7 +63,13 @@ func try_restore_session() -> bool:
 	_busy = false
 	if _restore_cancelled:
 		if code == ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS:
-			await GDSync.account_logout()
+			var data_controller = GDSync._data_controller
+			if data_controller != null:
+				data_controller.previous_token = data_controller.login_token
+				data_controller.logged_in = false
+				data_controller.safe_quit = true
+				get_tree().set_auto_accept_quit(true)
+			_session_checked = false
 		return false
 	if code == ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS:
 		username = _read_account_username()

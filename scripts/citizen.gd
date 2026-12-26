@@ -1615,7 +1615,8 @@ func _swim_wanted(delta: float) -> Vector3:
 	var map_rid: RID = nav_agent.get_navigation_map()
 	if NavigationServer3D.map_get_iteration_id(map_rid) != 0:
 		var shore := NavigationServer3D.map_get_closest_point(map_rid, global_position)
-		if shore.distance_squared_to(global_position) > 0.25:
+		var fluid_y := _water_level_at(shore)
+		if (is_nan(fluid_y) or shore.y > fluid_y + 0.35) and shore.distance_squared_to(global_position) > 0.25:
 			_swim_goal = shore
 	var to_goal := Vector3(_swim_goal.x - global_position.x, 0.0, _swim_goal.z - global_position.z)
 	if to_goal.length() < 1.0:
