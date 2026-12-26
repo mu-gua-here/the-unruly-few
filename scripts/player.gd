@@ -436,11 +436,13 @@ func _update_torch() -> void:
 ## The grab-hint text for the carried torch, or "" when there is nothing to say
 func _torch_hint() -> String:
 	if _ignite_hold_t > 0.0:
-		return "Igniting... %d%%" % int(minf(_ignite_hold_t / maxf(_torch_ignite_seconds(), 0.05), 1.0) * 100.0)
+		_set_progress_arc(_ignite_hold_t / maxf(_torch_ignite_seconds(), 0.05))
+		return "Igniting..."
 	if not is_instance_valid(_torch) or _torch.lit or _torch.nearby_flame() == null:
 		return ""
 	if _torch.light_progress > 0.0:
-		return "Lighting torch... %d%%" % mini(int(_torch.light_progress * 100.0), 99)
+		_set_progress_arc(_torch.light_progress)
+		return "Lighting torch..."
 	return "Hold [I] to light torch"
 
 func _torch_ignite_seconds() -> float:
@@ -468,7 +470,8 @@ func _tick_ignite_hold(delta: float) -> void:
 		_ignite_hold_t = 0.0
 	var need := _torch_ignite_seconds()
 	_ignite_hold_t += delta
-	_set_grab_hint("Igniting... %d%%" % int(minf(_ignite_hold_t / maxf(need, 0.05), 1.0) * 100.0))
+	_set_progress_arc(_ignite_hold_t / maxf(need, 0.05))
+	_set_grab_hint("Igniting...")
 	_ignite_hold_hint_shown = true
 	if _ignite_hold_t >= need:
 		_clear_ignite_hold()
@@ -480,6 +483,7 @@ func _clear_ignite_hold() -> void:
 	_ignite_hold_t = 0.0
 	if _ignite_hold_hint_shown:
 		_ignite_hold_hint_shown = false
+		_set_progress_arc(0.0)
 		_set_grab_hint("")
 
 func _try_destroy(_direction: Vector3) -> void:
@@ -1062,12 +1066,58 @@ func _on_grab_result(prop_name: String, ok: bool) -> void:
 	else:
 		_held_prop_names.erase(prop_name)
 
+class _ProgressArc extends Control:
+	var progress := 0.0:
+		set(v):
+			progress = clampf(v, 0.0, 1.0)
+			visible = progress > 0.005
+			queue_redraw()
+	func _init() -> void:
+		custom_minimum_size = Vector2(36, 36)
+		size = Vector2(36, 36)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := maxf(minf(size.x, size.y) * 0.4, 12.0)
+		draw_arc(c, r, 0.0, TAU, 32, Color(0.12, 0.1, 0.08, 0.8), 5.0, true)
+		if progress > 0.005:
+			draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, Color(1.0, 0.82, 0.32, 1.0), 5.0, true)
+
+var _progress_arc: _ProgressArc = null
+
+func _set_progress_arc(ratio: float) -> void:
+	if _progress_arc == null and grab_hint != null and grab_hint.get_parent() != null:
+		_progress_arc = _ProgressArc.new()
+		_progress_arc.name = "TaskProgressArc"
+		_progress_arc.z_index = 10
+		var parent_node := grab_hint.get_parent()
+		while parent_node is Container and parent_node.get_parent() != null:
+			parent_node = parent_node.get_parent()
+		parent_node.add_child(_progress_arc)
+	if _progress_arc != null:
+		if grab_hint != null and ratio > 0.005:
+			var panel_top_margin := 0.0
+			var panel_style := grab_hint.get_theme_stylebox("panel") as StyleBoxFlat
+			if panel_style != null:
+				panel_top_margin = maxf(0.0, panel_style.expand_margin_top)
+			var arc_size := Vector2(36, 36)
+			_progress_arc.size = arc_size
+			_progress_arc.position = Vector2(
+				grab_hint.global_position.x + (grab_hint.size.x - arc_size.x) * 0.5,
+				grab_hint.global_position.y - panel_top_margin - arc_size.y - 8.0
+			)
+		_progress_arc.progress = ratio
+
 func _set_grab_hint(text: String) -> void:
 	if grab_hint == null or grab_hint_label == null:
 		return
 	grab_hint.modulate.a = 1.0
 	grab_hint.visible = text != ""
 	grab_hint_label.text = text
+	var is_active_progress := text.contains("Igniting...") or text.contains("Lighting torch...") or text.contains("Burying...") or (text.contains("to sleep...") and _sleep_holding)
+	if text == "" or (not is_active_progress and _progress_arc != null and _progress_arc.progress > 0.0):
+		_set_progress_arc(0.0)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if Globals.is_gameplay_input_blocked():
@@ -1212,14 +1262,18 @@ func _update_burying(delta: float) -> void:
 		return
 	if Input.is_key_pressed(BURY_KEY) or mobile_bury_held:
 		_bury_progress += delta
-		_set_grab_hint("Burying... %d%%" % int(minf(_bury_progress / BURY_TIME, 1.0) * 100.0))
+		_set_progress_arc(_bury_progress / maxf(BURY_TIME, 0.05))
+		_set_grab_hint("Burying...")
 		if _bury_progress >= BURY_TIME:
 			_bury_progress = 0.0
+			_set_progress_arc(0.0)
 			for citizen in get_tree().get_nodes_in_group("citizen"): # laying a body to rest eases everyone nearby (see Citizen.comfort_from_burial)
 				if citizen.has_method("comfort_from_burial") and citizen.global_position.distance_to(corpse.global_position) <= 15.0:
 					citizen.comfort_from_burial()
 			corpse.queue_free()
 	else:
+		if _bury_progress > 0.0:
+			_set_progress_arc(0.0)
 		_bury_progress = 0.0
 		_set_grab_hint("Hold [H] to bury")
 
@@ -1266,7 +1320,13 @@ func _update_hut_sleep() -> void:
 		return
 	var holding := not (_held_prop_names.is_empty() if Globals.online_client else _held_props.is_empty())
 	var shelter_id: String = builder.nearby_shelter_id(global_position)
-	if holding or shelter_id == NO_ID:
+	if shelter_id == NO_ID:
+		return
+	if holding:
+		if _sleep_msg_timer <= 0.0 and not _sleep_holding and _hover_prop == null and _hover_bush == null:
+			var ch := grab_hint_label.text if (grab_hint != null and grab_hint.visible and grab_hint_label != null) else ""
+			if ch == "":
+				_set_grab_hint("Drop item [Q] to sleep")
 		return
 	if Input.is_action_just_pressed("grab"):
 		_toggle_sleep()
@@ -1328,6 +1388,7 @@ func _begin_sleep_hold() -> void:
 func _cancel_sleep_hold() -> void:
 	_sleep_holding = false
 	_sleep_hold = 0.0
+	_set_progress_arc(0.0)
 
 func mobile_attack() -> void:
 	if not Globals.is_gameplay_input_blocked() and not collapsed and not is_resting:
@@ -1397,6 +1458,7 @@ func _update_sleep_hold(delta: float) -> void:
 		_cancel_sleep_hold()
 		_toggle_sleep() # re-checks everything, and refuses with a message if it no longer works
 	else:
+		_set_progress_arc(_sleep_hold / maxf(SLEEP_HOLD_TIME, 0.05))
 		_set_grab_hint("Hold [%s] to sleep... %d%%" % [_sleep_key_name(), int(100.0 * _sleep_hold / SLEEP_HOLD_TIME)])
 
 ## Why you can't lie down right now ("" = you can)
@@ -1588,9 +1650,6 @@ func _try_deliver_build_material(site_id: String) -> void:
 			_held_props.remove_at(i)
 			_held_prop_names.erase(String(prop.name))
 			return
-
-func _flat_distance_to(pos: Vector3) -> float:
-	return global_position.distance_to(Vector3(pos.x, global_position.y, pos.z))
 
 # True 3D distance (height counts): a gatherable's reach is a sphere around it, same as its interact_hint.
 func _distance_to(pos: Vector3) -> float:

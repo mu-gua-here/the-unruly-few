@@ -54,13 +54,6 @@ func unguide(node: Node3D) -> void:
 		_clear(_guides[node], _guide_material)
 		_guides.erase(node)
 
-func clear_guides() -> void:
-	for node in _guides.keys():
-		unguide(node)
-
-func is_guided(node: Node3D) -> bool:
-	return _guides.has(node)
-
 # --- Hover ------------------------------------------------------------------------------------------------------------
 
 func _set_hover(target: Node3D) -> void:

@@ -1,9 +1,10 @@
 extends Control
 
 ## Competitive waiting room (scenes/waiting_room.tscn): UI over a small decorative diorama, the game world is not loaded yet.
-## It connects to GD-Sync, picks a random competitive lobby (or opens one), and shows who is in. The lobby's host (the first
-## player in) can press Start once there are MIN_PLAYERS; that closes the lobby and sets a tag every player is watching, and
-## everybody then loads scenes/main.tscn. Network (in main.tscn) sees Globals.menu_in_lobby and carries on from the joined lobby.
+## It connects to GD-Sync, picks the fullest open competitive lobby (or opens one), and shows who is in. Once there are
+## MIN_PLAYERS the lobby's host starts the match automatically while keeping the lobby open and visible for late joiners
+## until it reaches Network.MAX_LOBBY_PLAYERS; everybody then loads scenes/main.tscn. Network (in main.tscn) sees
+## Globals.menu_in_lobby and carries on from the joined lobby.
 
 const MIN_PLAYERS := 2
 const STARTED_TAG := "started"
@@ -168,7 +169,8 @@ func _on_lobbies_received(lobbies: Array) -> void:
 	if _state != State.LISTING:
 		return
 	var prefix := Globals.lobby_prefix() + "-"
-	var open: Array[String] = []
+	var best_lobby := ""
+	var best_count := 0
 	for entry in lobbies:
 		if not entry is Dictionary:
 			continue
@@ -180,11 +182,13 @@ func _on_lobbies_received(lobbies: Array) -> void:
 		var count := int(Network.lobby_field(entry, ["PlayerCount", "player_count"], 0))
 		if count <= 0 or count >= Network.MAX_LOBBY_PLAYERS:
 			continue # skip empty/closing lobbies and full ones
-		open.append(lobby_name)
-	if open.is_empty():
+		if count > best_count:
+			best_count = count
+			best_lobby = lobby_name
+	if best_lobby.is_empty():
 		_create_lobby()
 	else:
-		_join_lobby(open[randi() % open.size()]) # competitive lobbies are picked at random
+		_join_lobby(best_lobby) # join the active match; if all are full (4 players), open a new one as host
 
 
 func _create_lobby() -> void:
@@ -241,6 +245,8 @@ func _on_lobby_joined(_lobby_name: String) -> void:
 	GDSync.player_set_data(Network.LOADED_KEY, "0") # our own data outlives a lobby: clear the last match's flag
 	GDSync.player_set_data("name", _player_name)
 	GDSync.player_set_data("color", _own_color.to_html(false))
+	_room_poll_left = 0.0
+	_update_room()
 
 
 # --- The room ---
@@ -251,14 +257,14 @@ func _update_room() -> void:
 		return
 	var count: int = GDSync.lobby_get_all_clients().size()
 	_refresh_list()
-	var host := GDSync.is_host()
 	_count.text = "%d / %d players" % [count, Network.MAX_LOBBY_PLAYERS]
-	_start.visible = host
-	_start.disabled = count < MIN_PLAYERS
+	_start.visible = false
 	if count < MIN_PLAYERS:
 		_hint.text = "Waiting for at least %d players ..." % MIN_PLAYERS
 	else:
-		_hint.text = "Ready to start." if host else "Waiting for the host to start ..."
+		_hint.text = "Starting ..."
+		if GDSync.is_host():
+			_start_match()
 
 
 # One grey box per player, the host first and bigger, your own in gold. Rebuilt only when something in it changes.
@@ -384,10 +390,13 @@ func _parse_color(raw: String) -> Color:
 
 
 func _on_start_pressed() -> void:
-	if _state != State.IN_LOBBY or not GDSync.is_host() or GDSync.lobby_get_all_clients().size() < MIN_PLAYERS:
+	_start_match()
+
+
+func _start_match() -> void:
+	if _launching or _state != State.IN_LOBBY or not GDSync.is_host() or GDSync.lobby_get_all_clients().size() < MIN_PLAYERS:
 		return
-	GDSync.lobby_close()
-	GDSync.lobby_set_visibility(false)
+	# Keep the lobby open and visible so late joiners can join the active match until it hits MAX_LOBBY_PLAYERS.
 	GDSync.lobby_set_tag(STARTED_TAG, "1")
 	_launch()
 

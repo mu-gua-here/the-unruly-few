@@ -23,7 +23,6 @@ class_name Carrier
 signal health_changed(current: float, max: float)
 signal hunger_changed(current: float, max: float)
 signal energy_changed(current: float, max: float)
-signal died
 
 @export_category("Movement")
 @export var SPEED := 4.0
@@ -107,15 +106,15 @@ signal died
 		energy_changed.emit(energy, 100.0)
 
 ## Energy spent per second walking on land / swimming
-@export var idle_energy := 0.01
-@export var move_energy := 0.05
-@export var swim_energy := 0.1
+@export var idle_energy := 0.1
+@export var move_energy := 0.1
+@export var swim_energy := 0.2
 ## Running costs this many times the walking energy (and hunger)
 @export var run_energy_mult := 2.0
 ## Energy spent per jump
 @export var jump_energy := 0.3
 ## Hunger burned per second just by being alive
-@export var metabolism := 0.1
+@export var metabolism := 0.05
 ## Energy regained per second while asleep in a shelter (is_resting)
 @export var rest_recharge := 0.3
 @export_range(0.0, 1.0) var indoor_sleep_mult := 5.0
@@ -191,7 +190,6 @@ func _die() -> void:
 	if is_dead:
 		return
 	is_dead = true
-	died.emit()
 	_on_death()
 
 # What dying does. Default: gone for good (citizens). Player overrides this to respawn.

@@ -10,7 +10,6 @@ extends Node
 ##   returning to the menu or quitting.
 
 signal auth_changed(logged_in: bool, username: String)
-signal profile_loaded(profile: Dictionary)
 
 const PROFILE_DOC_PATH := "player/profile"
 const SESSION_VALID_SECONDS := 86400.0 * 7.0 # 7 days
@@ -22,6 +21,7 @@ var email := ""
 var cached_profile: Dictionary = {}
 var _busy := false
 var _session_checked := false
+var _restore_cancelled := false
 var _starting := false # start_multiplayer() was called and the connection is still being made
 
 
@@ -33,13 +33,21 @@ func is_busy() -> bool:
 	return _busy
 
 
+func cancel_session_restore() -> void:
+	_restore_cancelled = true
+
+
 ## Attempts to restore a previously saved GD-Sync login session on startup.
 func try_restore_session() -> bool:
 	if _session_checked:
 		return is_logged_in()
 	_session_checked = true
+	_restore_cancelled = false
 	if is_logged_in():
+		username = _read_account_username()
+		email = _read_account_email()
 		await load_player_data()
+		auth_changed.emit(true, username)
 		return true
 	if not FileAccess.file_exists("user://GD-Sync/DataController.conf") and not GDSync.is_active():
 		return false
@@ -48,8 +56,15 @@ func try_restore_session() -> bool:
 		_busy = false
 		_session_checked = false # no connection yet: the next visit to the menu may try again (the saved session is kept)
 		return false
+	if _restore_cancelled:
+		_busy = false
+		return false
 	var code: int = await GDSync.account_login_from_session(SESSION_VALID_SECONDS)
 	_busy = false
+	if _restore_cancelled:
+		if code == ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS:
+			await GDSync.account_logout()
+		return false
 	if code == ENUMS.ACCOUNT_LOGIN_RESPONSE_CODE.SUCCESS:
 		username = _read_account_username()
 		email = _read_account_email()
@@ -164,7 +179,6 @@ func load_player_data() -> Dictionary:
 			cached_profile = doc.duplicate(true)
 			if cached_profile.has("account_name") and String(cached_profile["account_name"]) != "":
 				username = String(cached_profile["account_name"])
-			profile_loaded.emit(cached_profile)
 			return cached_profile
 	elif code == ENUMS.ACCOUNT_GET_DOCUMENT_RESPONSE_CODE.DOESNT_EXIST:
 		cached_profile = {}

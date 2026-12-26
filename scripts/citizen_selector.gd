@@ -408,6 +408,10 @@ func _activity(c: Node3D) -> String:
 		return "Gathering"
 	if c.get("is_pushing") == true:
 		return "Hauling"
+	if c.get("is_going_to_position") == true:
+		return "Walking"
+	if c.get("is_going_to_zone") == true:
+		return "Walking to zone"
 	return "Idle"
 
 # Stat bars are real ProgressBar controls, not text (the game font has no block-character glyphs,

@@ -40,6 +40,8 @@ const SNAPSHOT_STALL_SEC := 6.0 # seconds with no snapshot traffic before a clie
 const MAX_REL_POS := 10.0
 const MAX_CLIENT_EVENTS_PER_SEC := 250.0
 const MAX_CLIENT_EVENT_BURST := 1500.0
+const BOAT_SEND_INTERVAL := 0.1
+const BOAT_LERP_SPEED := 10.0
 
 signal assign_result(ok: bool, reason: String)
 signal grab_result(prop_name: String, ok: bool)
@@ -67,6 +69,11 @@ var _carry_facing := {}
 var _carry_last_pos := {}
 var _held_by := {}
 var _rate_buckets := {}
+var _boats := {} # host: peer_id -> [pos: Vector3, rot: Vector3]
+var _boat_puppets := {} # all peers: peer_id -> {"node": Boat, "pos": Vector3, "rot": Vector3}
+var _boat_send_timer := 0.0
+var _last_local_boat_pos := Vector3.INF
+var _last_local_boat_rot := Vector3.INF
 
 # Client state
 var _chop_pending := {}
@@ -122,6 +129,10 @@ func _ready() -> void:
 	GDSync.expose_func(_req_torch)
 	GDSync.expose_func(_req_start_torch)
 	GDSync.expose_func(_req_extinguish)
+	GDSync.expose_func(boat_state, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(boat_despawn, ENUMS.EXPOSE_PERMISSION.HOST)
+	GDSync.expose_func(_req_boat_state)
+	GDSync.expose_func(_req_boat_despawn)
 
 
 func _exit_tree() -> void:
@@ -135,6 +146,7 @@ func _exit_tree() -> void:
 	]:
 		if pair[0].is_connected(pair[1]):
 			pair[0].disconnect(pair[1])
+	_clear_all_boat_puppets()
 	if Globals.world_sync == self:
 		Globals.world_sync = null
 
@@ -148,6 +160,9 @@ func enter_lobby(_n: String) -> void:
 	_snapshot_bytes = 0
 	_host_strikes = 0
 	_snapshot_wait = 0.0
+	_asked_for_torch = false
+	_torch_given.clear()
+	_torch_pending.clear()
 	_refresh_peers.call_deferred()
 
 
@@ -158,11 +173,20 @@ func _on_host_changed(is_host: bool, _id: int) -> void:
 	else:
 		_snapshot_receiving = false # the old host's snapshot will never finish: ask the new one
 		_snapshot_last_rx_msec = 0
+		_snapshot_events = 0
+		_snapshot_bytes = 0
 	_refresh_peers.call_deferred()
 
 
 func _on_disconnected() -> void:
 	others_present = false
+	_asked_for_torch = false
+	_torch_given.clear()
+	_torch_pending.clear()
+	_last_local_boat_pos = Vector3.INF
+	_last_local_boat_rot = Vector3.INF
+	_boats.clear()
+	_clear_all_boat_puppets()
 
 
 func _process(delta: float) -> void:
@@ -171,7 +195,13 @@ func _process(delta: float) -> void:
 		_chop_pending.clear()
 		_demolish_pending.clear()
 		_prop_pending.clear()
+		_last_local_boat_pos = Vector3.INF
+		_last_local_boat_rot = Vector3.INF
+		_boats.clear()
+		_clear_all_boat_puppets()
 		return
+	_sync_local_boat(delta)
+	_smooth_boat_puppets(delta)
 	if GDSync.is_host():
 		_carry_held_props()
 		_server_tick(delta)
@@ -392,7 +422,8 @@ func snapshot_complete() -> void:
 		_snapshot_receiving = false
 		_snapshot_last_rx_msec = 0
 		_snapshot_wait = -1.0
-		print("WorldSync: snapshot_complete received")
+		if OS.is_debug_build():
+			print("WorldSync: snapshot_complete received")
 		snapshot_loaded.emit()
 
 
@@ -479,6 +510,9 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 		"stump_clear":
 			if a.size() >= 2:
 				builder.apply_stump_clear(String(a[0]), String(a[1]))
+		"stump_timer":
+			if a.size() >= 5 and a[2] is Transform3D and is_finite(float(a[4])):
+				builder.apply_stump_timer(String(a[0]), String(a[1]), a[2], bool(a[3]), float(a[4]))
 		"ignite":
 			if a.size() >= 1:
 				builder._start_fire(String(a[0]))
@@ -501,19 +535,25 @@ func _on_peer_connected(peer_id: int) -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	_refresh_peers.call_deferred()
+	boat_despawn(peer_id)
 	if GDSync.is_host():
 		builder.release_builder("player_%d" % peer_id)
 		_drop_held(peer_id)
 		_carry_facing.erase(peer_id)
 		_carry_last_pos.erase(peer_id)
 		_rate_buckets.erase(peer_id)
+		_torch_given.erase(peer_id)
+		_torch_pending.erase(peer_id)
+		if _boats.erase(peer_id) and _has_other_peers():
+			GDSync.call_func(boat_despawn, peer_id)
 
 
 func _send_snapshot(peer_id: int) -> void:
 	if builder == null or builder.map == null:
 		return
 	var all_props := _moved_props(true)
-	print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
+	if OS.is_debug_build():
+		print("WorldSync: sending snapshot to peer %d (%d log entries, %d props)" % [peer_id, _log.size(), all_props.size()])
 	GDSync.call_func_on(peer_id, snapshot_begin)
 	for i in range(0, _log.size(), SNAPSHOT_CHUNK):
 		GDSync.call_func_on(peer_id, snapshot_batch, _log.slice(i, i + SNAPSHOT_CHUNK))
@@ -524,6 +564,8 @@ func _send_snapshot(peer_id: int) -> void:
 		var hay := node as HayGrass
 		if hay != null and hay.get_stage() < 2:
 			extra_events.append(["hay_stage", [String(hay.get_path()), hay.get_stage()]])
+	for entry in builder._stumps:
+		extra_events.append(["stump_timer", [entry["name"], entry["scene_path"], entry["xform"], entry["planted"], entry["due_day"]]])
 	for i in range(0, extra_events.size(), SNAPSHOT_CHUNK):
 		GDSync.call_func_on(peer_id, snapshot_batch, extra_events.slice(i, i + SNAPSHOT_CHUNK))
 	GDSync.call_func_on(peer_id, state, "stock", [builder.map.stockpile.duplicate(), builder.map.lifetime_gathered.duplicate()])
@@ -540,6 +582,9 @@ func _send_snapshot(peer_id: int) -> void:
 		GDSync.call_func_on(peer_id, state, "site_state", [id, site.progress, builder.is_site_resourced(id), site.resources_committed.duplicate()])
 	for i in range(0, all_props.size(), SNAPSHOT_PROP_CHUNK):
 		GDSync.call_func_on(peer_id, props_state, all_props.slice(i, i + SNAPSHOT_PROP_CHUNK))
+	for boat_peer_id in _boats:
+		var entry: Array = _boats[boat_peer_id]
+		GDSync.call_func_on(peer_id, boat_state, int(boat_peer_id), entry[0], entry[1])
 	GDSync.call_func_on(peer_id, snapshot_complete) # last, so the joining client knows it has the whole world
 
 
@@ -884,6 +929,8 @@ func _req_assign_builder(site_id: String) -> void:
 	var sender: int = GDSync.get_sender_id()
 	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
 		return
+	if _avatar(sender) == null or not builder.construction_sites.has(site_id):
+		return
 	builder.assign_builder_to_site("player_%d" % sender, site_id)
 
 
@@ -903,7 +950,7 @@ func _req_go_to(citizen_id: String, world_position: Vector3) -> void:
 	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
 		return
 	var ok := false
-	if _pos_in_bounds(world_position):
+	if not citizen_id.is_empty() and _avatar(sender) != null and _pos_in_bounds(world_position):
 		var citizen = _find_citizen(citizen_id)
 		if citizen != null:
 			ok = PolicyEngine.execute(Action.new_go_to_position(), citizen, world_position)
@@ -1065,6 +1112,7 @@ func _find_citizen(citizen_id: String):
 
 var _asked_for_torch := false
 var _torch_given := {} # host: peer id -> true once a competitive player has had their torch
+var _torch_pending := {} # host: peer id -> true while waiting for their avatar to report in
 
 ## Competitive client: ask (once) for a torch where we landed, after the host's world has arrived
 func _ask_for_start_torch() -> void:
@@ -1078,26 +1126,31 @@ func _ask_for_start_torch() -> void:
 
 
 func _req_start_torch(landing: Vector3) -> void:
-	if not GDSync.is_host() or Globals.game_mode != "competitive" or not _pos_in_bounds(landing):
+	if not GDSync.is_host() or Globals.game_mode != "competitive" or not _pos_in_bounds(landing) or builder == null:
 		return
 	var sender: int = GDSync.get_sender_id()
-	if not _allow_rpc(sender, "mutate", 20.0, 10.0) or _torch_given.has(sender):
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0) or _torch_given.has(sender) or _torch_pending.has(sender):
 		return
-	_torch_given[sender] = true
+	_torch_pending[sender] = true
 	# The request can arrive before the sender's avatar has reported where it is, and the client only asks once: wait for it
 	for attempt in 40: # 20 s
 		var avatar := _avatar(sender)
 		if avatar != null and avatar.net_position != Vector3.ZERO and Builder.flat_distance(avatar.net_position, landing) <= Builder.ARRIVAL_BOAT_DISTANCE + GRAB_RANGE: # may still be in the boat
+			_torch_pending.erase(sender)
+			_torch_given[sender] = true
 			builder.spawn_single_prop(landing + Vector3(1.0, 1.5, 0.0), "torch", 1, true)
 			return
 		await get_tree().create_timer(0.5).timeout
-		if not is_inside_tree() or not GDSync.is_host():
+		if not is_inside_tree() or not GDSync.is_host() or not is_instance_valid(builder):
+			_torch_pending.erase(sender)
 			return
+	_torch_pending.erase(sender)
 
 
 ## Holder's client: the ignite key went down / up, or the torch went into water
 func req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
-	GDSync.call_func_on(GDSync.get_host(), _req_torch, prop_name, reaching, douse)
+	if _online() and GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_torch, prop_name, reaching, douse)
 
 
 func _req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
@@ -1162,3 +1215,129 @@ func _carry_held_props() -> void:
 			_carry_last_pos.erase(peer_id)
 		else:
 			_held_by[peer_id] = carried
+
+
+# =====================================================================================================
+# Competitive arrival boats
+# =====================================================================================================
+
+func _sync_local_boat(delta: float) -> void:
+	if builder == null or not is_instance_valid(builder._local_arrival_boat):
+		return
+	_boat_send_timer -= delta
+	if _boat_send_timer > 0.0:
+		return
+	_boat_send_timer = BOAT_SEND_INTERVAL
+	var boat := builder._local_arrival_boat
+	var pos := boat.global_position
+	var rot := boat.rotation
+	if not _pos_in_bounds(pos) or not rot.is_finite():
+		return
+	if _last_local_boat_pos != Vector3.INF and _last_local_boat_pos.distance_squared_to(pos) < 0.0004 and _last_local_boat_rot.distance_squared_to(rot) < 0.0004:
+		return
+	_last_local_boat_pos = pos
+	_last_local_boat_rot = rot
+	if GDSync.is_host():
+		var own_id := GDSync.get_client_id()
+		_boats[own_id] = [pos, rot]
+		if _has_other_peers():
+			GDSync.call_func(boat_state, own_id, pos, rot)
+	elif GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_boat_state, pos, rot)
+
+
+func notify_local_boat_despawned() -> void:
+	_last_local_boat_pos = Vector3.INF
+	_last_local_boat_rot = Vector3.INF
+	if not _online():
+		return
+	if GDSync.is_host():
+		var own_id := GDSync.get_client_id()
+		_boats.erase(own_id)
+		if _has_other_peers():
+			GDSync.call_func(boat_despawn, own_id)
+	elif GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_boat_despawn)
+
+
+func _req_boat_state(pos: Vector3, rot: Vector3) -> void:
+	if not GDSync.is_host() or not _pos_in_bounds(pos) or not rot.is_finite():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "boat", 30.0, 20.0):
+		return
+	_boats[sender] = [pos, rot]
+	if _has_other_peers():
+		GDSync.call_func(boat_state, sender, pos, rot)
+
+
+func _req_boat_despawn() -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	if _boats.erase(sender) and _has_other_peers():
+		GDSync.call_func(boat_despawn, sender)
+
+
+func boat_state(peer_id: int, pos: Vector3, rot: Vector3) -> void:
+	if peer_id == GDSync.get_client_id():
+		return
+	if not _pos_in_bounds(pos) or not rot.is_finite() or builder == null or builder.arrival_boat_scene == null:
+		return
+	var entry = _boat_puppets.get(peer_id)
+	if entry == null or not is_instance_valid(entry["node"]):
+		var boat := builder.arrival_boat_scene.instantiate() as Boat
+		if boat == null:
+			return
+		boat.freeze = true
+		boat.collision_layer = 0
+		boat.collision_mask = 0
+		boat.drift_target = Vector3.INF
+		boat.set_physics_process(false)
+		boat.add_to_group("arrival_boat")
+		builder.get_parent().add_child(boat)
+		boat.global_position = pos
+		boat.rotation = rot
+		_boat_puppets[peer_id] = {"node": boat, "pos": pos, "rot": rot}
+	else:
+		entry["pos"] = pos
+		entry["rot"] = rot
+
+
+func boat_despawn(peer_id: int) -> void:
+	var entry = _boat_puppets.get(peer_id)
+	if entry == null:
+		return
+	_boat_puppets.erase(peer_id)
+	if is_instance_valid(entry["node"]):
+		entry["node"].queue_free()
+
+
+func _smooth_boat_puppets(delta: float) -> void:
+	if _boat_puppets.is_empty():
+		return
+	var weight := minf(delta * BOAT_LERP_SPEED, 1.0)
+	for peer_id in _boat_puppets.keys():
+		var entry: Dictionary = _boat_puppets[peer_id]
+		var boat: Boat = entry["node"]
+		if not is_instance_valid(boat):
+			_boat_puppets.erase(peer_id)
+			continue
+		var target_pos: Vector3 = entry["pos"]
+		var target_rot: Vector3 = entry["rot"]
+		boat.global_position = boat.global_position.lerp(target_pos, weight)
+		boat.rotation = Vector3(
+			lerp_angle(boat.rotation.x, target_rot.x, weight),
+			lerp_angle(boat.rotation.y, target_rot.y, weight),
+			lerp_angle(boat.rotation.z, target_rot.z, weight)
+		)
+
+
+func _clear_all_boat_puppets() -> void:
+	for peer_id in _boat_puppets.keys():
+		var entry: Dictionary = _boat_puppets[peer_id]
+		if is_instance_valid(entry["node"]):
+			entry["node"].queue_free()
+	_boat_puppets.clear()

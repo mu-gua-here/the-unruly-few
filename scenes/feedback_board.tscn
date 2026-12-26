@@ -247,7 +247,7 @@ modulate = Color(0.97, 0.95, 0.85, 1)
 outline_modulate = Color(0.3, 0.09, 0.05, 1)
 text = "VOICES"
 font = ExtResource("2_font")
-font_size = 72
+font_size = 60
 outline_size = 14
 
 [node name="FrontIconRight" type="Sprite3D" parent="." unique_id=1698104713]
@@ -314,21 +314,6 @@ mesh = SubResource("Mesh_line_b")
 [node name="LineC" type="MeshInstance3D" parent="BadNote" unique_id=1643856591]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.03, -0.21, 0.012)
 mesh = SubResource("Mesh_line_c")
-
-[node name="BackTitle" type="Label3D" parent="." unique_id=1346671594]
-transform = Transform3D(-0.62, 0, -5.420212e-08, 0, 0.62, 0, 5.420212e-08, 0, -0.62, 0.28701693, 2.45, -0.1)
-pixel_size = 0.009
-modulate = Color(0.97, 0.95, 0.85, 1)
-outline_modulate = Color(0.3, 0.09, 0.05, 1)
-text = "VOICES"
-font = ExtResource("2_font")
-font_size = 72
-outline_size = 14
-
-[node name="BackIconRight" type="Sprite3D" parent="." unique_id=1284583340]
-transform = Transform3D(-1, 0, -8.74228e-08, 0, 1, 0, 8.74228e-08, 0, -1, -0.5629831, 2.45, -0.095)
-pixel_size = 0.0016
-texture = ExtResource("3_icon")
 
 [node name="Hint" type="Label3D" parent="." unique_id=2029385868]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.3, 0)

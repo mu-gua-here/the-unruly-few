@@ -24,9 +24,6 @@ class_name PlayerHUD
 @export var clock_label: Label ## top-left in-game clock (12h). Show/hide it with the toggle_clock action (T)
 @export var day_night: DayNightCycle ## where the in-game time of day is read from
 
-const STAT_WARN_BELOW := 60.0
-const STAT_BAD_BELOW := 30.0
-
 @export_group("Low-health warning")
 ## Below this much health (in HP) the red edge stays on screen permanently.
 @export var low_health_threshold := 30.0
@@ -206,7 +203,7 @@ func _update_citizen_stats() -> void:
 	for stat in stats:
 		var chip_name: String = stat[0]
 		var value := "—" if citizen_count == 0 else str(roundi(float(stat[1]) / citizen_count))
-		var color := PolicyCatalog.COLOR_MUTED if citizen_count == 0 else _stat_color(float(stat[1]) / citizen_count)
+		var color := PolicyCatalog.COLOR_MUTED if citizen_count == 0 else PolicyCatalog.stat_color(float(stat[1]) / citizen_count)
 		_set_stat_chip(chip_name, value, color)
 
 
@@ -257,14 +254,6 @@ func _set_stat_chip(chip_name: String, value_text: String, color: Color) -> void
 	if value_label != null:
 		value_label.text = value_text
 		value_label.add_theme_color_override("font_color", color)
-
-
-func _stat_color(value: float) -> Color:
-	if value < STAT_BAD_BELOW:
-		return PolicyCatalog.COLOR_BAD
-	if value < STAT_WARN_BELOW:
-		return PolicyCatalog.COLOR_WARN
-	return PolicyCatalog.COLOR_GOOD
 
 
 # 0 at/above low_health_threshold; below it, always at least low_health_floor, rising linearly to 1 at 0 HP.

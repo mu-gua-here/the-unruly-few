@@ -622,9 +622,29 @@ func apply_stump_clear(tree_name: String, stump_path: String) -> void:
 		stump = get_node_or_null(NodePath(stump_path)) as Node3D
 	if tree_name != "":
 		_stump_nodes.erase(tree_name)
+		_erase_stump_timer(tree_name)
 	if stump != null and is_instance_valid(stump):
 		clear_stump_progress(stump)
 		stump.queue_free()
+
+func _erase_stump_timer(tree_name: String) -> void:
+	for i in range(_stumps.size() - 1, -1, -1):
+		if _stumps[i]["name"] == tree_name:
+			_stumps.remove_at(i)
+
+## Replicated from the host so a client promoted to host keeps pending tree regrowth timers.
+func apply_stump_timer(tree_name: String, scene_path: String, xform: Transform3D, planted: bool, due_day: float) -> void:
+	if tree_name == "" or scene_path == "" or not is_finite(due_day):
+		return
+	_erase_stump_timer(tree_name)
+	if _stumps.size() < MAX_PLANTED_OBJECTS:
+		_stumps.append({
+			"name": tree_name,
+			"scene_path": scene_path,
+			"xform": xform,
+			"planted": planted,
+			"due_day": due_day,
+		})
 
 ## Clears a felled tree's stump by tree node name (used when restoring cleared stumps from a save).
 func clear_stump_by_name(tree_name: String) -> void:
@@ -659,6 +679,7 @@ const ARRIVAL_RIDE_PROTECTION := 40.0 # spawn protection covers the whole ride; 
 ## Boat each arriving player rides in on (models/primitive/boat.tscn; scripts/boat.gd carries the drift). Without it the player is
 ## set down on the shore directly.
 @export var arrival_boat_scene: PackedScene
+var _local_arrival_boat: Boat = null
 
 const START_POSITION := Vector3(0.0, 7.0, -2.5) # where co-op and peaceful players start
 const START_TORCH_POSITION := Vector3(0.0, 7.0, -3.0) # where the starting torch (and one per joining player) spawns
@@ -715,6 +736,7 @@ func _place_player_at_arrival() -> void:
 	var boat := arrival_boat_scene.instantiate() as Boat
 	get_parent().add_child(boat)
 	boat.add_to_group("arrival_boat")
+	_local_arrival_boat = boat
 	var toward_shore := -seaward # the bow points along +Z
 	boat.global_transform = Transform3D(Basis(Vector3.UP, atan2(toward_shore.x, toward_shore.z)), start)
 	boat.drift_target = landing
@@ -728,6 +750,10 @@ func _on_arrival_boat_arrived(boat: Boat) -> void:
 		Globals.player.set("invuln_timer", ARRIVAL_PROTECTION) # the protection window starts again from landing
 	if is_instance_valid(boat):
 		get_tree().create_timer(ARRIVAL_BOAT_LINGER).timeout.connect(func() -> void:
+			if _local_arrival_boat == boat:
+				_local_arrival_boat = null
+				if Globals.world_sync != null:
+					Globals.world_sync.notify_local_boat_despawned()
 			if is_instance_valid(boat):
 				boat.queue_free())
 
@@ -836,6 +862,10 @@ func _spawn_on_navmesh(ground_pos: Vector3) -> bool:
 ## Height of the terrain under a world position, or NAN when there is none (used to stand camps and huts on the ground)
 func ground_height_at(pos: Vector3) -> float:
 	return _ground_height_or_nan(pos)
+
+## Like ground_height_at, but terrain only: props and signs on the ground layer are looked through. NAN when there is none.
+func terrain_height_at(pos: Vector3) -> float:
+	return _terrain_height_or_nan(pos)
 
 # The base tile type ("grass", "dirt", "stone", "sand", see TileInfo) under a world position; "" where there is no ground tile.
 # Looks at the Base GridMap cell holding the position, then the one below it (a position resting on a tile's surface).
@@ -1439,14 +1469,17 @@ func _leave_depleted_model(node: Node3D) -> void:
 		return
 	var tree_name := String(node.name)
 	_stump_nodes[tree_name] = leftover
-	if not Globals.online_client: # the server decides when it grows back (clients are told, see WorldSync "regrow")
+	if not Globals.online_client: # the server decides when it grows back (clients mirror the timer in case of host change)
+		var due_day := Globals.game_days() + tree_regrow_days
+		_erase_stump_timer(tree_name)
 		_stumps.append({
 			"name": tree_name,
 			"scene_path": node.scene_file_path,
 			"xform": node.global_transform,
 			"planted": node.has_meta("planted"),
-			"due_day": Globals.game_days() + tree_regrow_days,
+			"due_day": due_day,
 		})
+		_net("stump_timer", [tree_name, node.scene_file_path, node.global_transform, node.has_meta("planted"), due_day])
 
 # --- Regrowth ---------------------------------------------------------------
 
@@ -1505,6 +1538,7 @@ func _regrow_tree(tree_name: String, scene_path: String, xform: Transform3D, pla
 	var parent: Node = objects_root if objects_root != null else self
 	var stump: Node = _stump_nodes.get(tree_name)
 	_stump_nodes.erase(tree_name)
+	_erase_stump_timer(tree_name)
 	if stump != null and is_instance_valid(stump):
 		parent = stump.get_parent()
 		stump.queue_free()
@@ -2307,7 +2341,7 @@ func notify_stockpile_full(pos: Vector3, resource_type: String) -> void:
 	var popup: PickupPopup = popup_scene.instantiate()
 	add_child(popup)
 	var stock_name := "Food" if resource_type == "food" else ("Hay" if resource_type == "hay" else "Log")
-	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Y (or R -> Zones) to paint more tiles" % stock_name)
+	popup.pop(pos + Vector3(0.0, 1.5, 0.0), "%s stockpile full! Press Y (or J -> Zones) to paint more tiles" % stock_name)
 
 func has_food() -> bool:
 	return int(map.stockpile.get("food", 0)) > 0
@@ -2967,7 +3001,10 @@ func nearby_shelter_id(pos: Vector3) -> String:
 	var best_id := NO_ID
 	var best_dist := shelter_reach
 	for id in shelter_ids():
-		var d := pos.distance_to(get_structure_position(id))
+		var s_pos := get_structure_position(id)
+		if absf(pos.y - s_pos.y) > 4.0:
+			continue
+		var d := flat_distance(pos, s_pos)
 		if d <= best_dist:
 			best_dist = d
 			best_id = id
@@ -3876,14 +3913,21 @@ func _restore_ground(visual: Dictionary) -> void:
 
 # Finds the nearest active construction site to a world position.
 # `citizen` (optional): sites the policies forbid that citizen to build on are skipped
-func get_nearest_construction_site(pos: Vector3, citizen: Node = null) -> String:
+# `target_item_name` (optional): only consider construction sites matching this structure item_name
+func get_nearest_construction_site(pos: Vector3, citizen: Node = null, target_item_name: String = "") -> String:
 	var nearest_id := NO_ID
 	var nearest_dist := INF
 
 	for id in construction_sites.keys():
-		if citizen != null and not PolicyEngine.is_permitted(citizen, Action.Activity.BUILD, construction_sites[id].position):
+		var site: ConstructionSite = construction_sites[id]
+		if target_item_name != "":
+			if site.structure_index < 0 or site.structure_index >= structures.size():
+				continue
+			if structures[site.structure_index].item_name != target_item_name:
+				continue
+		if citizen != null and not PolicyEngine.is_permitted(citizen, Action.Activity.BUILD, site.position):
 			continue
-		var dist = pos.distance_squared_to(construction_sites[id].position)
+		var dist = pos.distance_squared_to(site.position)
 		if dist < nearest_dist:
 			nearest_dist = dist
 			nearest_id = id

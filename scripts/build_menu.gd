@@ -195,17 +195,6 @@ func _process(delta: float) -> void:
 		_update_building_details()
 
 
-func _tab_index_for_key(event: InputEventKey) -> int:
-	if event.alt_pressed or event.ctrl_pressed or event.meta_pressed:
-		return -1
-	match event.keycode:
-		KEY_1, KEY_KP_1:
-			return 0
-		KEY_2, KEY_KP_2:
-			return 1
-	return -1
-
-
 func _rebuild_buildings() -> void:
 	for child in _building_grid.get_children():
 		child.queue_free()

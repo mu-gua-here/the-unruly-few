@@ -48,6 +48,10 @@ const _CITIZEN_FIELDS := {
 	"sky": "_get_citizen_sky", # where the sun and moon are: "dawn", "day", "dusk" or "night" (citizens read the sky, not a clock)
 	"task": "_get_citizen_task",                 # "idle", "gathering", "building", "pushing", "hauling", "eating", "resting"
 	"zone": "_get_citizen_zone",                 # the zone the citizen stands in: a ZoneMap item name ("restricted", "gathering"...) or "none"
+	# Settlement stockpile counts (global, so any citizen rule can say "WHEN [Fruit] is below [5] THEN [Gather] [Fruit]")
+	"stockpile_food": "_get_stockpile_food",
+	"stockpile_wood": "_get_stockpile_wood",
+	"stockpile_hay": "_get_stockpile_hay",
 }
 
 const _BUILDING_FIELDS := {
@@ -189,6 +193,15 @@ func _get_citizen_zone(citizen):
 		return null
 	var item := ZoneMap.item_name(b.zone_at(citizen.global_position))
 	return item if item != "" else "none"
+func _get_stockpile_food(_citizen):
+	var b = _builder()
+	return int(b.map.stockpile.get("food", 0)) if b != null else 0
+func _get_stockpile_wood(_citizen):
+	var b = _builder()
+	return int(b.map.stockpile.get("wood", 0)) if b != null else 0
+func _get_stockpile_hay(_citizen):
+	var b = _builder()
+	return int(b.map.stockpile.get("hay", 0)) if b != null else 0
 
 # BuildingInstance doesn't carry a back-reference to its Structure, so these
 # getters need the owning Builder to resolve structure_index -> Structure.
@@ -278,7 +291,7 @@ func _dispatch(action: Action, subject, resolved_target = null) -> bool:
 			return _execute_assign_gather(b, subject, resolved_target, Action.gather_resource_type(action.kind))
 
 		Action.Kind.ASSIGN_BUILD_TASK:
-			return _execute_assign_build_task(b, subject, resolved_target)
+			return _execute_assign_build_task(b, subject, resolved_target, action.target, action.count)
 
 		Action.Kind.ASSIGN_HAUL:
 			return _execute_assign_haul(b, subject, resolved_target)
@@ -469,8 +482,6 @@ enum Urgency {
 
 ## Emitted when somebody learns the rules, or a rule is passed (the notice board and the editor refresh from it)
 signal awareness_changed
-## Emitted when passing a rule calls an assembly
-signal assembly_called(urgency: int)
 
 const ASSEMBLY_SECONDS := 60.0 # how long an assembly keeps calling citizens to the board (ends early once everyone has heard); ~4 m/s walking = 240 m of reach, 7 retries
 const SUMMON_RETRY := 8.0 # seconds before a citizen who got distracted on the way is called again
@@ -519,7 +530,6 @@ func announce(policy: Policy, before: Policy = null, urgency: int = Urgency.ROUT
 		assembly_urgency = maxi(urgency, assembly_urgency if assembly_left > 0.0 else Urgency.ROUTINE)
 		assembly_left = ASSEMBLY_SECONDS
 		_summoned.clear()
-		assembly_called.emit(assembly_urgency)
 	awareness_changed.emit()
 
 ## The newest rule-book version this citizen has heard of (anything that is not a citizen, the player included, knows everything)
@@ -795,7 +805,7 @@ func _serialize_policy(p: Policy) -> Dictionary:
 	var acts: Array = []
 	for a in p.actions:
 		if a != null:
-			acts.append({"kind": int(a.kind), "activity": int(a.activity), "zone": int(a.zone)})
+			acts.append({"kind": int(a.kind), "activity": int(a.activity), "zone": int(a.zone), "target": a.target, "count": a.count})
 	return {
 		"policy_name": p.policy_name,
 		"priority": p.priority,
@@ -833,6 +843,8 @@ func _deserialize_policy(d: Dictionary) -> Policy:
 			a.kind = int(a_dict.get("kind", Action.Kind.ASSIGN_GATHER)) as Action.Kind
 			a.activity = int(a_dict.get("activity", Action.Activity.ENTER)) as Action.Activity
 			a.zone = int(a_dict.get("zone", ZoneMap.Type.RESTRICTED))
+			a.target = String(a_dict.get("target", ""))
+			a.count = int(a_dict.get("count", 0))
 			acts.append(a)
 	p.actions = acts
 	return p
@@ -993,7 +1005,7 @@ func is_permitted(citizen, activity: int, pos: Vector3) -> bool:
 ## -- A.3). With no resolved_target, searches via
 ## b.get_nearest_construction_site() from the citizen's current position,
 ## which is what a Milestone B policy with no specific target_query will use.
-func _execute_assign_build_task(b, citizen, resolved_target = null) -> bool:
+func _execute_assign_build_task(b, citizen, resolved_target = null, target_item_name: String = "", max_count: int = 0) -> bool:
 	if not _is_citizen(citizen):
 		return false
 
@@ -1006,7 +1018,19 @@ func _execute_assign_build_task(b, citizen, resolved_target = null) -> bool:
 		if not is_permitted(citizen, Action.Activity.BUILD, b.construction_sites[site_id].position):
 			return false
 	else:
-		site_id = b.get_nearest_construction_site(citizen.global_position, citizen)
+		if max_count > 0:
+			var existing := 0
+			for instance in b.buildings.values():
+				if instance == null:
+					continue
+				if target_item_name == "":
+					existing += 1
+				elif instance.structure_index >= 0 and instance.structure_index < b.structures.size():
+					if b.structures[instance.structure_index].item_name == target_item_name:
+						existing += 1
+			if existing >= max_count:
+				return false
+		site_id = b.get_nearest_construction_site(citizen.global_position, citizen, target_item_name)
 		if site_id == b.NO_ID:
 			return false # nothing under construction right now
 

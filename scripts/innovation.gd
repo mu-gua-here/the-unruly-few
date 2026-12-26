@@ -16,11 +16,8 @@ class_name Innovation
 ## Runs where the world is simulated (offline / host). Rates are per IN-GAME day, so they follow the day length
 ## and stand still when the clock is stopped, like regrowth and births.
 
-signal insight_changed(current: float, cost: float)
 signal research_changed(discovery: Discovery)
 signal discovery_completed(discovery: Discovery)
-## Fired every tick with the numbers behind the rate, for the HUD's breakdown.
-signal stats_changed
 
 ## Every discovery in the game (drag the .tres files in, in the Inspector). Order matters: with nothing chosen by the
 ## player, the first one whose prerequisites are met gets researched.
@@ -91,15 +88,12 @@ func _update(days_passed: float) -> void:
 	_measure_society(days_passed)
 	if researching == null:
 		insight_rate = 0.0
-		stats_changed.emit()
 		return
 	need_mult = _need_multiplier(researching)
 	insight_rate = base_insight_per_day * sqrt(population) * avg_leisure * avg_wellbeing * knowledge_mult * need_mult
-	stats_changed.emit()
 	if days_passed <= 0.0:
 		return
 	insight += insight_rate * days_passed
-	insight_changed.emit(insight, researching.cost)
 	if insight >= researching.cost:
 		_complete(researching)
 
@@ -210,7 +204,6 @@ func set_research(d: Discovery) -> void:
 		return
 	researching = d
 	research_changed.emit(d)
-	insight_changed.emit(insight, d.cost)
 
 func _pick_default_research() -> void:
 	var options := get_available()

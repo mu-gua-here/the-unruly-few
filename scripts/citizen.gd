@@ -170,7 +170,7 @@ var _policy_timer := randf() * POLICY_INTERVAL # staggered so the whole village 
 ## finished (their innate needs, like eating, still run). Set by PolicyEngine.execute(), cleared in _update_policies().
 var manual_task: bool = false
 @warning_ignore("unused_private_class_variable")
-var _policy_refuse_until := 0.0 # seconds (ticks_msec / 1000) until which this citizen ignores non-survival policies after refusing
+var _policy_refuse_until := 0.0 # accessed dynamically by PolicyEngine._will_obey() via get()/set()
 var _eat_retry_timer := 0.0
 var _eat_bite_timer := 0.0
 var _eat_elapsed := 0.0
@@ -1592,7 +1592,7 @@ func _goal_reachable(goal: Vector3) -> bool:
 		_reach_fail_streak = 0
 	else:
 		_reach_fail_streak += 1
-		if _reach_debug_prints < 6:
+		if OS.is_debug_build() and _reach_debug_prints < 6:
 			_reach_debug_prints += 1
 			print("[nav] %s cannot reach a good goal: pos=%s on-mesh=%s goal=%s" % [name, global_position, NavigationServer3D.map_get_closest_point(nav_agent.get_navigation_map(), global_position), goal])
 		if _reach_fail_streak >= 3:
@@ -1608,10 +1608,15 @@ var _swim_sample_pos := Vector3.ZERO
 var _swim_detour_time := 0.0
 var _swim_detour_sign := 1.0
 
-## Heading while swimming: straight at the goal. If that gets nowhere for ~0.8 s (a wall, a pier, the bank) it swings 70 degrees
-## to one side for a moment, the other side the next time -- enough to get round a corner without a second pathfinder. (Carrier
-## applies WATER_RESISTANCE to whatever is asked of it here.)
+## Heading while swimming: straight at the goal, or straight back to the nearest dry navmesh point if the goal is out in water.
+## If that gets nowhere for ~0.8 s (a wall, a pier, the bank) it swings 70 degrees to one side for a moment, the other side the next time.
 func _swim_wanted(delta: float) -> Vector3:
+	# Always prioritize getting out of the ocean back onto dry land!
+	var map_rid: RID = nav_agent.get_navigation_map()
+	if NavigationServer3D.map_get_iteration_id(map_rid) != 0:
+		var shore := NavigationServer3D.map_get_closest_point(map_rid, global_position)
+		if shore.distance_squared_to(global_position) > 0.25:
+			_swim_goal = shore
 	var to_goal := Vector3(_swim_goal.x - global_position.x, 0.0, _swim_goal.z - global_position.z)
 	if to_goal.length() < 1.0:
 		_swim_sample_time = 0.0
@@ -2239,6 +2244,12 @@ func start_go_to_position(pos: Vector3) -> bool:
 	if is_resting or is_heading_to_rest:
 		_stop_resting(0.0)
 	_nav_cooldown_until_ms = 0
+	_stranded_until_ms = 0
+	_reach_fail_streak = 0
+	_reach_cache_until_ms = 0
+	_reach_goal = Vector3.INF
+	_reach_ok = true
+	_dest_unreachable = false
 	_unreachable_general = 0.0
 	_unstick_detour_time = 0.0
 	_stuck_fail_count = 0
@@ -2248,7 +2259,14 @@ func start_go_to_position(pos: Vector3) -> bool:
 	_go_target = NavigationServer3D.map_get_closest_point(nav_agent.get_navigation_map(), pos)
 	_go_elapsed = 0.0
 	is_going_to_position = true
-	set_new_destination(_go_target)
+	# can_reach(pos) already verified a live path from this citizen's position; assign directly so a stale
+	# _cell_on_main cache in Builder.goal_on_main_island() cannot reject it and leave the citizen stuck.
+	if _navigation_ready() and not _off_navmesh:
+		_swim_goal = _go_target
+		_has_nav_target = true
+		nav_agent.target_position = _agent_target(_go_target)
+	else:
+		set_new_destination(_go_target)
 	return true
 
 func _update_going_to_position(delta: float) -> void:
@@ -2907,12 +2925,26 @@ const WANDER_RANGE := 40.0 # a stroll stays within this many metres: a +-100 m b
 
 func _pick_wander_point(nav_range: float) -> Vector3:
 	nav_range = minf(nav_range, WANDER_RANGE)
-	var raw = global_position + Vector3(randf_range(-nav_range, nav_range), 0, randf_range(-nav_range, nav_range))
 	var map_rid = nav_agent.get_navigation_map()
-	# If map not synced yet, return raw (unsnapped) point
-	if NavigationServer3D.map_get_iteration_id(map_rid) == 0:
-		return raw
-	return NavigationServer3D.map_get_closest_point(map_rid, raw)
+	for _i in 8:
+		var raw = global_position + Vector3(randf_range(-nav_range, nav_range), 0, randf_range(-nav_range, nav_range))
+		if NavigationServer3D.map_get_iteration_id(map_rid) == 0:
+			return raw
+		var pt: Vector3 = NavigationServer3D.map_get_closest_point(map_rid, raw)
+		# Avoid wandering into the ocean / below water level
+		var fluid_y := _water_level_at(pt)
+		if is_nan(fluid_y) or pt.y > fluid_y + 0.35:
+			return pt
+	return global_position
+
+func _water_level_at(pos: Vector3) -> float:
+	if _water_probe != null and get_tree() != null:
+		for node in get_tree().get_nodes_in_group("water"):
+			if node.has_method("get_surface_height"):
+				return float(node.get_surface_height(pos))
+	if builder != null and "water_level" in builder:
+		return float(builder.water_level)
+	return NAN
 
 var _shown_name := "\n" # impossible name, so the first update always draws
 var _shown_health := -1
@@ -3386,9 +3418,6 @@ func _puppet_process(delta: float) -> void:
 	data.id = net_id
 	data.age = net_age
 	data.job = net_job
-	if net_health <= 0.0:
-		_show_dead_puppet(delta)
-		return
 	data.happiness = net_happiness
 	data.approval = net_approval
 	hunger = net_hunger
@@ -3401,15 +3430,6 @@ func _puppet_process(delta: float) -> void:
 	update_happiness_color()
 	_update_nameplate()
 	_push_rpc_cooldown -= delta
-
-# Client: the host says this one has died, so lie down here too (the death logic itself already ran on the host)
-func _show_dead_puppet(delta: float) -> void:
-	if not is_dead:
-		_adopt_corpse()
-		_death_anim_t = 0.0
-	if _death_anim_t < DEATH_ANIM_DURATION:
-		_death_anim_t = minf(_death_anim_t + delta, DEATH_ANIM_DURATION)
-		rotation.x = lerpf(0.0, -PI / 2.0, 1.0 - pow(1.0 - _death_anim_t / DEATH_ANIM_DURATION, 2.0))
 
 # A shove (see Carrier._push_colliding_bodies). On a client the real citizen is on the host, so pass it on.
 func receive_push(dv: Vector3) -> void:

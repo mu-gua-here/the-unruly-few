@@ -279,6 +279,8 @@ func _on_quit_pressed() -> void:
 func _start(offline: bool) -> void:
 	if _loading_scene:
 		return
+	if not CloudAccount.is_logged_in():
+		CloudAccount.cancel_session_restore()
 	var clean := Network.effective_name()
 	Globals.came_from_menu = true
 	Globals.menu_player_name = clean

@@ -115,12 +115,6 @@ func _editor_open() -> bool:
 	var editor = get_tree().get_first_node_in_group("policy_editor")
 	return editor != null and editor.is_open()
 
-func _player_in_reach() -> bool:
-	var player = Globals.player
-	if player == null:
-		return false
-	return player.global_position.distance_to(global_position) <= reach
-
 func _is_closest_board_in_reach() -> bool:
 	var player = Globals.player
 	if player == null:
@@ -176,7 +170,7 @@ func _refresh_awareness() -> void:
 func _assembly_on() -> bool:
 	return PolicyEngine.assembly_left > 0.0 and PolicyEngine.assembly_urgency != PolicyEngine.Urgency.ROUTINE
 
-## Over the board, while some citizens have not yet heard the latest rules
+## Over the board, only shown while an assembly is actively called
 func _update_status() -> void:
 	if _status == null:
 		return
@@ -184,7 +178,7 @@ func _update_status() -> void:
 	var near := false
 	if player != null:
 		near = player.global_position.distance_to(global_position) <= status_range
-	var _show := near and _uninformed > 0 and not _editor_open()
+	var _show := near and _assembly_on() and _uninformed > 0 and not _editor_open()
 	_status.visible = _show
 	if _status_back != null:
 		_status_back.visible = _show
@@ -196,10 +190,7 @@ func _update_status() -> void:
 	_place(_status, y)
 	_place(_status_back, y)
 	_place(_status_frame, y)
-	if _assembly_on():
-		_status.text = "Assembly: %d of %d to arrive" % [_uninformed, _total]
-	else:
-		_status.text = "%d unread  ·  [E] Notices" % [_uninformed]
+	_status.text = "Assembly: %d of %d to arrive" % [_uninformed, _total]
 
 ## The beam eases towards what the board needs right now
 func _update_beam(delta: float) -> void:

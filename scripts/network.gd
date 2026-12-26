@@ -520,13 +520,16 @@ func _connect() -> void:
 	_awaiting_snapshot = false
 	_snapshot_received = false
 	if GDSync.is_active() and GDSync.get_client_id() >= 0:
-		print("Network: GD-Sync already connected (client_id=%d), joining lobby..." % GDSync.get_client_id())
+		if OS.is_debug_build():
+			print("Network: GD-Sync already connected (client_id=%d), joining lobby..." % GDSync.get_client_id())
 		_on_gdsync_connected.call_deferred()
 		return
 	if GDSync.is_active() or CloudAccount.is_starting():
-		print("Network: GD-Sync connection already in progress...")
+		if OS.is_debug_build():
+			print("Network: GD-Sync connection already in progress...")
 	else:
-		print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
+		if OS.is_debug_build():
+			print("Network: starting GD-Sync multiplayer (timeout=%.1fs)..." % connect_timeout)
 		GDSync.start_multiplayer()
 	_set_status("Connecting to GD-Sync ...")
 	_loading_stage("Connecting to the server ...", 0.5)
@@ -598,11 +601,13 @@ func _go_standalone() -> void:
 	if Globals.player != null and Globals.player.has_method("_place_start_torch"):
 		Globals.player.call_deferred("_place_start_torch")
 	if Globals.menu_offline:
-		print("Network: playing offline")
+		if OS.is_debug_build():
+			print("Network: playing offline")
 		_set_status("Offline")
 		_finish_loading()
 	else:
-		print("Network: GD-Sync unreachable, playing offline")
+		if OS.is_debug_build():
+			print("Network: GD-Sync unreachable, playing offline")
 		_set_status("Offline (GD-Sync unreachable)")
 		_loading_stage("Could not reach the server.\nStarting an offline game ...", 0.9)
 		_finish_loading_after(1.5)
@@ -682,7 +687,8 @@ func _remove_avatar(peer_id: int) -> void:
 func _on_gdsync_connected() -> void:
 	if _ignoring_gdsync():
 		return
-	print("Network: GD-Sync connected (client_id=%d), looking for a lobby..." % GDSync.get_client_id())
+	if OS.is_debug_build():
+		print("Network: GD-Sync connected (client_id=%d), looking for a lobby..." % GDSync.get_client_id())
 	if Globals.menu_in_lobby:
 		# Competitive: the waiting room already joined the lobby and the match was started from there
 		Globals.menu_in_lobby = false
@@ -758,7 +764,8 @@ static func lobby_field(entry: Dictionary, keys: Array, fallback: Variant) -> Va
 
 func _join_lobby(target: String) -> void:
 	_current_lobby = target
-	print("Network: joining lobby '%s' ..." % target)
+	if OS.is_debug_build():
+		print("Network: joining lobby '%s' ..." % target)
 	_set_status("Joining lobby ...")
 	_loading_stage("Joining the world ...", 0.65)
 	GDSync.lobby_join(target)
@@ -769,7 +776,8 @@ func _create_lobby(target := "") -> void:
 	if target.is_empty():
 		target = "%s-%s" % [lobby_name, _random_lobby_id()]
 	_current_lobby = target
-	print("Network: opening new lobby '%s' (max %d players)..." % [target, MAX_LOBBY_PLAYERS])
+	if OS.is_debug_build():
+		print("Network: opening new lobby '%s' (max %d players)..." % [target, MAX_LOBBY_PLAYERS])
 	_set_status("Creating a new world ...")
 	_loading_stage("Creating a new world ...", 0.65)
 	GDSync.lobby_create(target, "", true, MAX_LOBBY_PLAYERS, {PLAYERS_TAG: player_name, TITLE_TAG: _new_world_title()})
@@ -835,7 +843,8 @@ func _on_lobby_join_failed(_name: String, _error: int) -> void:
 	if _creating_chosen_lobby and (full or missing or duplicate_name or closed):
 		if _lobby_create_retries < MAX_LOBBY_CREATE_RETRIES:
 			_lobby_create_retries += 1
-			print("Network: newly created lobby '%s' join failed (error=%d), retrying create..." % [_name, _error])
+			if OS.is_debug_build():
+				print("Network: newly created lobby '%s' join failed (error=%d), retrying create..." % [_name, _error])
 			_create_lobby.call_deferred()
 			return
 		push_warning("Network: newly created lobby '%s' join failed after retries (error=%d)" % [_name, _error])
@@ -856,7 +865,8 @@ func _on_lobby_join_failed(_name: String, _error: int) -> void:
 	elif full or missing or duplicate_name or closed:
 		# Somebody else took the last place (or the lobby just emptied) between listing and joining: look again, and
 		# after a few rounds simply open a new world
-		print("Network: lobby '%s' join failed (error=%d), looking again..." % [_name, _error])
+		if OS.is_debug_build():
+			print("Network: lobby '%s' join failed (error=%d), looking again..." % [_name, _error])
 		if _lobby_attempts < MAX_LOBBY_ATTEMPTS:
 			_find_lobby.call_deferred()
 		else:
@@ -869,7 +879,8 @@ func _on_lobby_join_failed(_name: String, _error: int) -> void:
 func _on_lobby_created(_name: String) -> void:
 	if _ignoring_gdsync():
 		return
-	print("Network: lobby '%s' created, joining..." % _name)
+	if OS.is_debug_build():
+		print("Network: lobby '%s' created, joining..." % _name)
 	_join_lobby(_current_lobby if not _current_lobby.is_empty() else _name)
 
 
@@ -920,7 +931,7 @@ func _on_lobby_joined(_name: String) -> void:
 		_awaiting_snapshot = not _snapshot_received
 		if _awaiting_snapshot:
 			_snapshot_left = SNAPSHOT_TIMEOUT
-			_snapshot_retry_left = 0.5
+			_snapshot_retry_left = 4.0
 			_loading_stage("Receiving the world ...", 0.85)
 		else:
 			_finish_loading()
@@ -1021,14 +1032,16 @@ func _print_gdsync_log() -> void:
 			newest_time = modified
 			newest = file_name
 	if newest.is_empty():
-		print("Network: no GD-Sync log found in ", ProjectSettings.globalize_path(dir))
+		if OS.is_debug_build():
+			print("Network: no GD-Sync log found in ", ProjectSettings.globalize_path(dir))
 		return
 	var path := dir + "/" + newest
 	var lines := FileAccess.get_file_as_string(path).split("\n")
 	var tail := lines.slice(maxi(0, lines.size() - 25))
-	print("Network: tail of GD-Sync log ", ProjectSettings.globalize_path(path))
-	for line in tail:
-		print("    ", line)
+	if OS.is_debug_build():
+		print("Network: tail of GD-Sync log ", ProjectSettings.globalize_path(path))
+		for line in tail:
+			print("    ", line)
 	var err_lines: Array[String] = []
 	for line in tail:
 		if "[ERROR]" in line:

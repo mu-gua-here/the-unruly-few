@@ -104,7 +104,7 @@ func _place_at_zone() -> void:
 		target.z = (min_z - edge_margin) if front.z >= 0.0 else (max_z + edge_margin)
 	else:
 		target.x = (min_x - edge_margin) if front.x >= 0.0 else (max_x + edge_margin)
-	var ground_y := _builder.ground_height_at(target)
+	var ground_y := _builder.terrain_height_at(target) # terrain only, or the ray would land on the sign itself
 	if is_nan(ground_y):
 		_dirty = true # ground collision may not be registered yet on frame 1
 		return

@@ -25,6 +25,10 @@ enum Activity { ENTER, CHOP, PICK_FRUIT, BUILD }
 @export var activity: Activity = Activity.ENTER
 ## ALLOW / FORBID / GO_TO_ZONE: the zone type (ZoneMap.Type) it concerns
 @export var zone: int = ZoneMap.Type.RESTRICTED
+## Optional sub-target identifier (e.g. structure item_name like "hut" or "hay_shelter" for ASSIGN_BUILD_TASK; "" = any)
+@export var target: String = ""
+## Optional numerical count for actions that support it (e.g. how many to build; 0 = no limit)
+@export var count: int = 0
 
 func is_permission() -> bool:
 	return kind == Kind.ALLOW or kind == Kind.FORBID
@@ -43,38 +47,22 @@ static func gather_resource_type(action_kind: int) -> String:
 	return ""
 
 
-static func new_assign_job() -> Action:
-	var a := Action.new()
-	a.kind = Kind.ASSIGN_JOB
-	return a
-
-static func new_assign_housing() -> Action:
-	var a := Action.new()
-	a.kind = Kind.ASSIGN_HOUSING
-	return a
-
 static func new_assign_gather() -> Action:
 	var a := Action.new()
 	a.kind = Kind.ASSIGN_GATHER
 	return a
 
-static func new_assign_build_task() -> Action:
+static func new_assign_build_task(p_target: String = "", p_count: int = 0) -> Action:
 	var a := Action.new()
 	a.kind = Kind.ASSIGN_BUILD_TASK
+	a.target = p_target
+	a.count = p_count
 	return a
 
 ## Push loose logs to the stockpile (a standing task, see Citizen._start_hauling)
 static func new_assign_haul() -> Action:
 	var a := Action.new()
 	a.kind = Kind.ASSIGN_HAUL
-	return a
-
-## Permission: `p_activity` is allowed in zones of type `p_zone`
-static func new_allow(p_activity: Activity, p_zone: int) -> Action:
-	var a := Action.new()
-	a.kind = Kind.ALLOW
-	a.activity = p_activity
-	a.zone = p_zone
 	return a
 
 ## Permission: `p_activity` is forbidden in zones of type `p_zone`
@@ -89,12 +77,6 @@ static func new_forbid(p_activity: Activity, p_zone: int) -> Action:
 static func new_go_to_position() -> Action:
 	var a := Action.new()
 	a.kind = Kind.GO_TO_POSITION
-	return a
-
-## Dig out the nearest reachable stump (see Citizen.start_clearing_nearest_stump). A standing task: a citizen that is free again goes for the next one.
-static func new_clear_stumps() -> Action:
-	var a := Action.new()
-	a.kind = Kind.CLEAR_STUMPS
 	return a
 
 ## Chop down the nearest bush with strikes (see Citizen.start_clearing_nearest_bush). A standing task: a free citizen goes for the next bush.

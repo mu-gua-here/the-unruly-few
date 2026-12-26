@@ -203,5 +203,5 @@ height = 1.5
 
 [node name="FireDamage" type="Node" parent="." unique_id=700002030]
 script = ExtResource("2_firedamage")
-radius = 1.0
+radius = 0.5
 entity_dps = 8.0

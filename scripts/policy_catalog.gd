@@ -49,13 +49,32 @@ const COLOR_NOT := COLOR_NO
 const COLOR_GOOD := COLOR_YES # stat colours in the Data Hub: healthy / middling / low
 const COLOR_WARN := COLOR_KEYWORD
 const COLOR_BAD := COLOR_NO
+const STAT_WARN_BELOW := 60.0
+const STAT_BAD_BELOW := 30.0
+
+static func stat_color(value: float) -> Color:
+	if value < STAT_BAD_BELOW:
+		return COLOR_BAD
+	if value < STAT_WARN_BELOW:
+		return COLOR_WARN
+	return COLOR_GOOD
+
+static func set_controls_disabled(node: Node, disabled: bool) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).disabled = disabled
+		elif child is LineEdit:
+			(child as LineEdit).editable = not disabled
+		elif child is SpinBox:
+			(child as SpinBox).editable = not disabled
+		set_controls_disabled(child, disabled)
 ## Bar colour of a condition group by how deeply it is nested
 const GROUP_COLORS := [COLOR_LOGIC, COLOR_FIELD, COLOR_ACTION, COLOR_NAME]
 ## Groups nest at most this deep (the root group is depth 0)
 const MAX_GROUP_DEPTH := 3
 
 ## The order the field dropdown lists its categories in; each field names its category in "cat"
-const FIELD_CATEGORIES := ["Body", "Food", "Rest & shelter", "Sky", "Activity", "Location", "Mood", "Work & home"]
+const FIELD_CATEGORIES := ["Resources", "Body", "Food", "Rest & shelter", "Sky", "Activity", "Location", "Mood", "Work & home"]
 
 ## What PolicyEngine's "sky" field can be (see DayNightCycle.sky_phase): citizens have no clock, they read the sun and moon
 const SKY_PHASES := ["dawn", "day", "dusk", "night"]
@@ -64,6 +83,9 @@ const SKY_PHASES := ["dawn", "day", "dusk", "night"]
 const ZONES := ["none", "log_stockpile", "food_stockpile", "gathering", "build_area", "restricted"]
 
 const FIELDS := {
+	"stockpile_food": {"label": "Fruit", "cat": "Resources", "type": ValueType.NUMBER, "tier": TIER_SITUATION, "min": 0, "max": 9999, "default": 5, "integer": true, "hint": "How much fruit is in the food stockpile"},
+	"stockpile_wood": {"label": "Logs", "cat": "Resources", "type": ValueType.NUMBER, "tier": TIER_SITUATION, "min": 0, "max": 9999, "default": 5, "integer": true, "hint": "How many logs are in the stockpile"},
+	"stockpile_hay": {"label": "Hay", "cat": "Resources", "type": ValueType.NUMBER, "tier": TIER_SITUATION, "min": 0, "max": 9999, "default": 5, "integer": true, "hint": "How much hay is in the stockpile"},
 	"age": {"label": "Age", "cat": "Body", "type": ValueType.NUMBER, "tier": TIER_PHYSICAL, "min": 0, "max": 120, "default": 16, "integer": true, "hint": "Years old"},
 	"health": {"label": "Health", "cat": "Body", "type": ValueType.NUMBER, "tier": TIER_PHYSICAL, "min": 0, "max": 100, "default": 50, "hint": "100 = perfectly healthy"},
 	"hunger": {"label": "Hunger", "cat": "Body", "type": ValueType.NUMBER, "tier": TIER_PHYSICAL, "min": 0, "max": 100, "default": 50, "hint": "100 = well fed, 0 = starving"},
@@ -106,6 +128,119 @@ const ACTIONS := [
 	{"kind": Action.Kind.ALLOW, "label": "Allow", "cat": "Zones"},
 	{"kind": Action.Kind.FORBID, "label": "Forbid", "cat": "Zones"},
 ]
+
+## Two-level action groups for PolicyActionRow:
+## First dropdown picks the general verb (Build, Gather, Clear, ...);
+## second dropdown picks what it applies to (Hut, Hay shelter, Fruit, Logs, Stumps, ...);
+## optional count SpinBox shows for groups with "has_count": true (0 = no limit).
+const ACTION_GROUPS := [
+	{"id": "gather", "label": "Gather", "cat": "Work", "has_count": false},
+	{"id": "build", "label": "Build", "cat": "Work", "has_count": true},
+	{"id": "haul", "label": "Haul logs", "cat": "Work", "has_count": false},
+	{"id": "clear", "label": "Clear", "cat": "Work", "has_count": false},
+	{"id": "demolish", "label": "Demolish", "cat": "Work", "has_count": false},
+	{"id": "take_job", "label": "Take a job", "cat": "Work", "has_count": false},
+	{"id": "move_in", "label": "Move into a house", "cat": "Home & leisure", "has_count": false},
+	{"id": "go_to", "label": "Go to", "cat": "Zones", "has_count": false},
+	{"id": "allow", "label": "Allow", "cat": "Zones", "has_count": false},
+	{"id": "forbid", "label": "Forbid", "cat": "Zones", "has_count": false},
+]
+
+const FALLBACK_BUILD_TARGETS := [
+	{"target": "hut", "label": "Hut"},
+	{"target": "hay_shelter", "label": "Hay shelter"},
+]
+
+## Which action group id an Action.Kind belongs to
+static func action_group_for(kind: int) -> String:
+	match kind:
+		Action.Kind.ASSIGN_GATHER, Action.Kind.ASSIGN_GATHER_LOGS, Action.Kind.ASSIGN_GATHER_FRUIT, Action.Kind.ASSIGN_GATHER_HAY:
+			return "gather"
+		Action.Kind.ASSIGN_BUILD_TASK:
+			return "build"
+		Action.Kind.ASSIGN_HAUL:
+			return "haul"
+		Action.Kind.CLEAR_STUMPS, Action.Kind.CLEAR_BUSHES:
+			return "clear"
+		Action.Kind.DEMOLISH_HOMES:
+			return "demolish"
+		Action.Kind.ASSIGN_JOB:
+			return "take_job"
+		Action.Kind.ASSIGN_HOUSING:
+			return "move_in"
+		Action.Kind.GO_TO_ZONE:
+			return "go_to"
+		Action.Kind.ALLOW:
+			return "allow"
+		Action.Kind.FORBID:
+			return "forbid"
+	return "gather"
+
+static func group_has_count(group_id: String) -> bool:
+	for entry in ACTION_GROUPS:
+		if entry["id"] == group_id:
+			return bool(entry.get("has_count", false))
+	return false
+
+## Sub-options for the second dropdown of an action group.
+## Each entry has: { "label": String, "kind": int, "target": String }
+## Returns an empty array when the group has no specifier dropdown (or uses Activity/Zone dropdowns instead).
+static func action_targets_for(group_id: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	match group_id:
+		"gather":
+			out.append({"label": "Fruit", "kind": Action.Kind.ASSIGN_GATHER_FRUIT, "target": ""})
+			out.append({"label": "Logs", "kind": Action.Kind.ASSIGN_GATHER_LOGS, "target": ""})
+			out.append({"label": "Hay", "kind": Action.Kind.ASSIGN_GATHER_HAY, "target": ""})
+			out.append({"label": "Any resource", "kind": Action.Kind.ASSIGN_GATHER, "target": ""})
+		"build":
+			out.append({"label": "Any site", "kind": Action.Kind.ASSIGN_BUILD_TASK, "target": ""})
+			var seen: Dictionary = {}
+			var b = Globals.builder
+			if b != null:
+				for s in b.structures:
+					if s == null or s.item_name == "":
+						continue
+					if s.type == Structure.Type.HOUSE or s.type == Structure.Type.WORKPLACE:
+						if not seen.has(s.item_name):
+							seen[s.item_name] = true
+							out.append({"label": s.get_display_name().capitalize(), "kind": Action.Kind.ASSIGN_BUILD_TASK, "target": s.item_name})
+			for fb in FALLBACK_BUILD_TARGETS:
+				if not seen.has(fb["target"]):
+					out.append({"label": fb["label"], "kind": Action.Kind.ASSIGN_BUILD_TASK, "target": fb["target"]})
+		"clear":
+			out.append({"label": "Stumps", "kind": Action.Kind.CLEAR_STUMPS, "target": ""})
+			out.append({"label": "Bushes", "kind": Action.Kind.CLEAR_BUSHES, "target": ""})
+		"demolish":
+			out.append({"label": "Homes", "kind": Action.Kind.DEMOLISH_HOMES, "target": ""})
+	return out
+
+static func default_kind_for_group(group_id: String) -> int:
+	match group_id:
+		"gather": return Action.Kind.ASSIGN_GATHER_FRUIT
+		"build": return Action.Kind.ASSIGN_BUILD_TASK
+		"haul": return Action.Kind.ASSIGN_HAUL
+		"clear": return Action.Kind.CLEAR_STUMPS
+		"demolish": return Action.Kind.DEMOLISH_HOMES
+		"take_job": return Action.Kind.ASSIGN_JOB
+		"move_in": return Action.Kind.ASSIGN_HOUSING
+		"go_to": return Action.Kind.GO_TO_ZONE
+		"allow": return Action.Kind.ALLOW
+		"forbid": return Action.Kind.FORBID
+	return Action.Kind.ASSIGN_GATHER_FRUIT
+
+static func build_target_label(target_id: String) -> String:
+	if target_id == "":
+		return "any site"
+	var b = Globals.builder
+	if b != null:
+		for s in b.structures:
+			if s != null and s.item_name == target_id:
+				return s.get_display_name()
+	for fb in FALLBACK_BUILD_TARGETS:
+		if fb["target"] == target_id:
+			return String(fb["label"]).to_lower()
+	return target_id.replace("_", " ")
 
 
 ## Field ids of one category, in table order
@@ -171,7 +306,7 @@ static func action_label(kind: int) -> String:
 
 const ACTIVITY_LABELS := {Action.Activity.ENTER: "entering", Action.Activity.CHOP: "chopping", Action.Activity.PICK_FRUIT: "picking fruit", Action.Activity.BUILD: "building"}
 
-## One action as words: "Eat", "Forbid entering in Restricted area", "Go to Gathering area"
+## One action as words: "Eat", "Forbid entering in Restricted area", "Go to Gathering area", "Build 3 hut"
 static func action_text(a: Action) -> String:
 	if a == null:
 		return "do nothing"
@@ -180,6 +315,11 @@ static func action_text(a: Action) -> String:
 			return "%s %s in %s" % [action_label(a.kind), ACTIVITY_LABELS.get(a.activity, "?"), ZoneMap.label(a.zone)]
 		Action.Kind.GO_TO_ZONE:
 			return "%s %s" % [action_label(a.kind), ZoneMap.label(a.zone)]
+		Action.Kind.ASSIGN_BUILD_TASK:
+			var what := build_target_label(a.target)
+			if a.count > 0:
+				return "Build %d %s" % [a.count, what]
+			return "Build %s" % what
 	return action_label(a.kind)
 
 
@@ -192,6 +332,8 @@ static func tint(control: Control, color: Color) -> void:
 			control.add_theme_color_override(state, color)
 		if control is OptionButton:
 			control.get_popup().add_theme_color_override("font_color", color)
+		elif control.has_method("set_popup_text_color"):
+			control.call("set_popup_text_color", color)
 	elif control is SpinBox:
 		control.get_line_edit().add_theme_color_override("font_color", color)
 	else:

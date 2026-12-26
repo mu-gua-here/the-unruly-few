@@ -84,7 +84,8 @@ const REBIND_ROWS := [
 	["Drop all carried items", &"drop_all_display"],
 	["Attack", &"attack"],
 	["Destroy / damage (huts, bushes, entities)", &"destroy"],
-	["Sleep in shelter", &"grab"],
+	["Light torch / ignite (hold)", &"ignite"],
+	["Sleep in shelter / put out fire", &"grab"],
 	["Sleep", &"sleep"],
 	["Build menu", &"build_toggle"],
 	["Build mode on / off (Esc also leaves)", &"quick_build"],
@@ -114,6 +115,8 @@ const REBIND_ROWS := [
 	["Pause menu", &"pause_menu"],
 ]
 const DEFAULT_KEYBINDS_HINT := "Click a button to rebind (Esc cancels)"
+const SETTINGS_TABS_DEFAULT_HEIGHT := 340.0
+const SETTINGS_TABS_KEYBINDS_HEIGHT := 580.0
 
 const TUTORIAL_CARDS := [
 	{
@@ -192,6 +195,8 @@ var _tutorial_index := 0
 static var _project_default_keybinds := {} # StringName action -> Array[InputEvent], captured once before settings load
 var _keybind_buttons := {} # StringName action -> Button
 var _listening_action: StringName = &""
+var _keybinds_status := ""
+@onready var _settings_tabs: TabContainer = _settings_page.get_node("Tabs") as TabContainer
 
 # Auto quality bookkeeping (msec timestamps, so the game-speed control can't skew it)
 var _auto_window_start := 0
@@ -365,7 +370,9 @@ func _show_page(page: Control) -> void:
 	_quit_button.text = "Quit to menu"
 	if page == _settings_page:
 		_sync_widgets(true) # e.g. fullscreen can change outside the menu
+		_keybinds_status = ""
 		_refresh_keybinds_ui()
+		_update_settings_tab_height()
 
 # --- Wiring --------------------------------------------------------------------
 
@@ -403,6 +410,7 @@ func _connect_widgets() -> void:
 	%FpsCheck.toggled.connect(func(on: bool): _change(func(): _show_fps = on, _apply_interface))
 	%FullscreenCheck.toggled.connect(_on_fullscreen_toggled)
 	_reset_keybinds_button.pressed.connect(_reset_all_keybinds)
+	_settings_tabs.tab_changed.connect(func(_idx: int): _update_settings_tab_height())
 
 ## Runs a settings change (a lambda that sets the variable), then applies everything and refreshes the labels
 func _change(setter: Callable, apply: Callable) -> void:
@@ -653,6 +661,16 @@ func _build_keybinds_ui() -> void:
 		_keybind_buttons[action] = btn
 	_refresh_keybinds_ui()
 
+func _update_settings_tab_height() -> void:
+	var current := _settings_tabs.get_current_tab_control()
+	var is_keybinds := current != null and current.name == "Keybinds"
+	var target_h := SETTINGS_TABS_DEFAULT_HEIGHT
+	if is_keybinds:
+		var vp_h := get_viewport().get_visible_rect().size.y
+		target_h = minf(SETTINGS_TABS_KEYBINDS_HEIGHT, maxf(SETTINGS_TABS_DEFAULT_HEIGHT, vp_h - 220.0))
+	_settings_tabs.custom_minimum_size.y = target_h
+	call_deferred("_update_pause_menu_scale_pivot")
+
 func _refresh_keybinds_ui() -> void:
 	for action in _keybind_buttons:
 		var btn := _keybind_buttons[action] as Button
@@ -665,10 +683,11 @@ func _refresh_keybinds_ui() -> void:
 			var txt := _key_texts(action, false)
 			btn.text = txt if txt != "" else "(unbound)"
 	if _listening_action == &"":
-		_keybinds_hint.text = DEFAULT_KEYBINDS_HINT
+		_keybinds_hint.text = _keybinds_status if _keybinds_status != "" else DEFAULT_KEYBINDS_HINT
 
 func _start_rebind(action: StringName) -> void:
 	_listening_action = action
+	_keybinds_status = ""
 	_keybinds_hint.text = "Press a key or mouse button (Esc cancels)..."
 	_refresh_keybinds_ui()
 
@@ -695,15 +714,73 @@ func _handle_rebind_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_apply_rebind(_listening_action, event.duplicate())
 
+func _event_matches(a: InputEvent, b: InputEvent) -> bool:
+	if a is InputEventKey and b is InputEventKey:
+		var key_a := a as InputEventKey
+		var key_b := b as InputEventKey
+		var ka: Key = key_a.physical_keycode if key_a.physical_keycode != KEY_NONE else key_a.keycode
+		var kb: Key = key_b.physical_keycode if key_b.physical_keycode != KEY_NONE else key_b.keycode
+		return ka != KEY_NONE and ka == kb and key_a.shift_pressed == key_b.shift_pressed and key_a.ctrl_pressed == key_b.ctrl_pressed and key_a.alt_pressed == key_b.alt_pressed and key_a.meta_pressed == key_b.meta_pressed
+	if a is InputEventMouseButton and b is InputEventMouseButton:
+		return a.button_index == b.button_index
+	return false
+
+func _action_label(action: StringName) -> String:
+	for row in REBIND_ROWS:
+		if row[1] == action:
+			return String(row[0])
+	return String(action)
+
+func _event_text(event: InputEvent) -> String:
+	var key_name := ""
+	if event is InputEventKey:
+		key_name = event.as_text_physical_keycode() if event.physical_keycode != KEY_NONE else event.as_text_keycode()
+		key_name = "`" if key_name == "QuoteLeft" else key_name
+	elif event is InputEventMouseButton:
+		key_name = event.as_text()
+	return key_name
+
 func _apply_rebind(action: StringName, new_event: InputEvent) -> void:
+	var old_non_joypad: Array[InputEvent] = []
 	var kept_joypad: Array[InputEvent] = []
 	for ev in InputMap.action_get_events(action):
 		if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
 			kept_joypad.append(ev)
+		else:
+			old_non_joypad.append(ev.duplicate())
+
+	var swapped_labels: PackedStringArray = []
+	for row in REBIND_ROWS:
+		var other_action: StringName = row[1]
+		if other_action == action or other_action == &"drop_all_display" or not InputMap.has_action(other_action):
+			continue
+		var other_events := InputMap.action_get_events(other_action)
+		var has_clash := false
+		var other_kept: Array[InputEvent] = []
+		for ev in other_events:
+			if not (ev is InputEventJoypadButton or ev is InputEventJoypadMotion) and _event_matches(ev, new_event):
+				has_clash = true
+			else:
+				other_kept.append(ev)
+		if has_clash:
+			InputMap.action_erase_events(other_action)
+			for ev in other_kept:
+				InputMap.action_add_event(other_action, ev)
+			for ev in old_non_joypad:
+				InputMap.action_add_event(other_action, ev.duplicate())
+			swapped_labels.append(_action_label(other_action))
+
 	InputMap.action_erase_events(action)
 	InputMap.action_add_event(action, new_event)
 	for ev in kept_joypad:
 		InputMap.action_add_event(action, ev)
+
+	if not swapped_labels.is_empty():
+		var key_name := _event_text(new_event)
+		_keybinds_status = "%s clashed with %s — swapped them around." % [key_name, ", ".join(swapped_labels)]
+	else:
+		_keybinds_status = ""
+
 	_listening_action = &""
 	_dirty = true
 	_save_settings()
@@ -711,6 +788,7 @@ func _apply_rebind(action: StringName, new_event: InputEvent) -> void:
 
 func _reset_all_keybinds() -> void:
 	_listening_action = &""
+	_keybinds_status = ""
 	for action in _project_default_keybinds:
 		if not InputMap.has_action(action):
 			continue

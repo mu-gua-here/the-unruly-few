@@ -22,9 +22,8 @@ class_name FireDamage
 ## Clients may ask the server to ignite things (a carried torch). Fixed flames (the bonfire) leave it to the server.
 @export var ignite_from_clients := false
 
-const TICK := 0.5
+const TICK := 0.25
 const HEIGHT_REACH := 3.0 # an entity this far above / below the flame is not in contact
-const TOUCH_FALLBACK_RADIUS := 0.8 # used only if the burning source has no colliding body hit by slide collision
 const CONTACT_REACH := 3.5 # a body bumping into the burning thing still has to be this close (flat) to the flame
 
 var _timer := randf() * TICK
@@ -129,10 +128,10 @@ func _touch(builder: Builder, id: String, origin: Vector3, reach: float, touchin
 
 func _is_touching_fire(body: Node3D, origin: Vector3) -> bool:
 	var distance := _flat_distance(body.global_position, origin)
-	if distance <= minf(radius, TOUCH_FALLBACK_RADIUS):
+	if distance <= radius:
 		return true
 	var cb := body as CharacterBody3D
-	if cb == null or source == null or distance > CONTACT_REACH:
+	if cb == null or source == null or source is Bonfire or distance > CONTACT_REACH:
 		return false
 	for i in cb.get_slide_collision_count():
 		var col := cb.get_slide_collision(i)

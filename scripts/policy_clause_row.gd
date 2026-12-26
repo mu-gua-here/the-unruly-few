@@ -9,10 +9,10 @@ signal changed
 signal removed
 
 @onready var _not_toggle: Button = %NotToggle
-@onready var _field_option: OptionButton = %FieldOption
-@onready var _op_option: OptionButton = %OpOption
+@onready var _field_option = %FieldOption
+@onready var _op_option = %OpOption
 @onready var _value_spin: SpinBox = %ValueSpin
-@onready var _value_choice: OptionButton = %ValueChoice
+@onready var _value_choice = %ValueChoice
 @onready var _value_text: LineEdit = %ValueText
 @onready var _remove_button: Button = %RemoveButton
 
@@ -165,7 +165,7 @@ func _update_value_tint() -> void:
 	if PolicyCatalog.field_type(field) == PolicyCatalog.ValueType.BOOL:
 		color = PolicyCatalog.value_color(field, _choice_values[maxi(_value_choice.selected, 0)])
 	PolicyCatalog.tint(_value_choice, color)
-	_value_choice.get_popup().add_theme_color_override("font_color", PolicyCatalog.COLOR_VALUE)
+	_value_choice.set_popup_text_color(PolicyCatalog.COLOR_VALUE)
 
 
 func _on_value_choice_selected(_index: int) -> void:
