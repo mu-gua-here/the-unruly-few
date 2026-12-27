@@ -30,7 +30,7 @@ static func job_task_for(job_id: String) -> int:
 	return Structure.JobTask.NONE
 
 ## What Citizen.task_name() can return
-const TASKS := ["idle", "gathering", "building", "pushing", "hauling", "eating", "resting", "walking", "wandering"]
+const TASKS := ["idle", "gathering", "building", "pushing", "hauling", "fetching water", "eating", "resting", "walking", "wandering"]
 
 ## Colours: a small warm palette so the editor reads as one piece. Yes / no always wins: any yes or no is green / red
 ## wherever it appears (values, the YES / NOT toggles). The rest of a sentence is: amber for structure (WHEN, THEN, the
@@ -121,6 +121,7 @@ const ACTIONS := [
 	{"kind": Action.Kind.CLEAR_STUMPS, "label": "Clear stumps", "cat": "Work"},
 	{"kind": Action.Kind.CLEAR_BUSHES, "label": "Clear bushes", "cat": "Work"},
 	{"kind": Action.Kind.DEMOLISH_HOMES, "label": "Demolish homes", "cat": "Work"},
+	{"kind": Action.Kind.FETCH_WATER, "label": "Fetch water", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_JOB, "label": "Take a job", "cat": "Work"},
 	{"kind": Action.Kind.ASSIGN_HOUSING, "label": "Move into a house", "cat": "Home & leisure"},
 	# Zone actions: Allow / Forbid are permissions (they never run, see PolicyEngine.is_permitted), Go to walks to a zone
@@ -139,6 +140,7 @@ const ACTION_GROUPS := [
 	{"id": "haul", "label": "Haul logs", "cat": "Work", "has_count": false},
 	{"id": "clear", "label": "Clear", "cat": "Work", "has_count": false},
 	{"id": "demolish", "label": "Demolish", "cat": "Work", "has_count": false},
+	{"id": "fetch_water", "label": "Fetch water", "cat": "Work", "has_count": false},
 	{"id": "take_job", "label": "Take a job", "cat": "Work", "has_count": false},
 	{"id": "move_in", "label": "Move into a house", "cat": "Home & leisure", "has_count": false},
 	{"id": "go_to", "label": "Go to", "cat": "Zones", "has_count": false},
@@ -164,6 +166,8 @@ static func action_group_for(kind: int) -> String:
 			return "clear"
 		Action.Kind.DEMOLISH_HOMES:
 			return "demolish"
+		Action.Kind.FETCH_WATER:
+			return "fetch_water"
 		Action.Kind.ASSIGN_JOB:
 			return "take_job"
 		Action.Kind.ASSIGN_HOUSING:
@@ -222,6 +226,7 @@ static func default_kind_for_group(group_id: String) -> int:
 		"haul": return Action.Kind.ASSIGN_HAUL
 		"clear": return Action.Kind.CLEAR_STUMPS
 		"demolish": return Action.Kind.DEMOLISH_HOMES
+		"fetch_water": return Action.Kind.FETCH_WATER
 		"take_job": return Action.Kind.ASSIGN_JOB
 		"move_in": return Action.Kind.ASSIGN_HOUSING
 		"go_to": return Action.Kind.GO_TO_ZONE

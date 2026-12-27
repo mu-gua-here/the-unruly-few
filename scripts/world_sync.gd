@@ -128,6 +128,7 @@ func _ready() -> void:
 	GDSync.expose_func(_req_ignite)
 	GDSync.expose_func(_req_torch)
 	GDSync.expose_func(_req_start_torch)
+	GDSync.expose_func(_req_use)
 	GDSync.expose_func(_req_extinguish)
 	GDSync.expose_func(boat_state, ENUMS.EXPOSE_PERMISSION.HOST)
 	GDSync.expose_func(boat_despawn, ENUMS.EXPOSE_PERMISSION.HOST)
@@ -411,8 +412,11 @@ func props_state(props: Array) -> void:
 		var prop := builder.get_node_or_null(NodePath(p[0])) as ResourceProp
 		if prop != null:
 			prop.set_net_target(p[1], p[2])
-			if prop is PlayerTorch and p.size() >= 4 and p[3] is bool:
-				(prop as PlayerTorch).set_lit(p[3])
+			if p.size() >= 4 and p[3] is bool:
+				if prop is PlayerTorch:
+					(prop as PlayerTorch).set_lit(p[3])
+				elif prop is WaterBucket:
+					(prop as WaterBucket).set_filled(p[3])
 
 
 # Host -> a joining client: the last message of the snapshot
@@ -516,6 +520,11 @@ func _apply(event: String, a: Array, replay: bool = false) -> void:
 		"ignite":
 			if a.size() >= 1:
 				builder._start_fire(String(a[0]))
+		"douse":
+			if a.size() >= 1:
+				var fire = builder.burning_targets.get(String(a[0]))
+				if fire != null and is_instance_valid(fire) and fire.has_method("douse"):
+					fire.douse()
 		"extinguish":
 			if a.size() >= 1:
 				builder._stop_fire(String(a[0]))
@@ -667,14 +676,14 @@ func _moved_props(full: bool) -> Array:
 			continue
 		var pos := prop.global_position
 		var rot := prop.rotation
-		var lit: bool = prop is PlayerTorch and (prop as PlayerTorch).lit
+		var flag: bool = (prop is PlayerTorch and (prop as PlayerTorch).lit) or (prop is WaterBucket and (prop as WaterBucket).filled)
 		var last = _props_sent.get(prop.name)
-		if full or last == null or last[0].distance_squared_to(pos) > 0.0001 or last[1].distance_squared_to(rot) > 0.0001 or last[2] != lit:
+		if full or last == null or last[0].distance_squared_to(pos) > 0.0001 or last[1].distance_squared_to(rot) > 0.0001 or last[2] != flag:
 			if not full: # a full list goes to one joiner only: everyone else still needs whatever moved
-				_props_sent[prop.name] = [pos, rot, lit]
+				_props_sent[prop.name] = [pos, rot, flag]
 			var entry := [String(prop.name), pos, rot]
-			if prop is PlayerTorch:
-				entry.append(lit)
+			if prop is PlayerTorch or prop is WaterBucket:
+				entry.append(flag)
 			out.append(entry)
 	return out
 
@@ -812,6 +821,11 @@ func req_ignite(id: String) -> void:
 func req_extinguish(id: String) -> void:
 	if _online():
 		GDSync.call_func_on(GDSync.get_host(), _req_extinguish, id)
+
+
+func req_use(prop_name: String, action: String, target_id: String) -> void:
+	if _online() and GDSync.get_host() >= 0:
+		GDSync.call_func_on(GDSync.get_host(), _req_use, prop_name, action, target_id)
 
 
 func _on_policies_changed() -> void:
@@ -1167,6 +1181,47 @@ func _req_torch(prop_name: String, reaching: bool, douse: bool) -> void:
 		torch.set_lit(false)
 
 
+func _req_use(prop_name: String, action: String, target_id: String) -> void:
+	if not GDSync.is_host():
+		return
+	var sender: int = GDSync.get_sender_id()
+	if not _allow_rpc(sender, "mutate", 20.0, 10.0):
+		return
+	var avatar := _avatar(sender)
+	if avatar == null or avatar.net_position == Vector3.ZERO:
+		return
+	var carried: Array = _held_by.get(sender, [])
+	var prop := builder.get_node_or_null(NodePath(prop_name)) as ResourceProp
+	if prop == null or not carried.has(prop.name):
+		return
+	match action:
+		"eat":
+			if prop.resource_type != "food" or prop.collected:
+				return
+			carried.erase(prop.name)
+			if carried.is_empty():
+				_held_by.erase(sender)
+			else:
+				_held_by[sender] = carried
+			builder.consume_prop(String(prop.name))
+		"drink":
+			if not (prop is WaterBucket) or not (prop as WaterBucket).filled:
+				return
+			(prop as WaterBucket).set_filled(false)
+		"splash":
+			if not (prop is WaterBucket) or not (prop as WaterBucket).filled:
+				return
+			if target_id == "" or not builder.is_burning(target_id):
+				return
+			var target_pos := builder.get_target_position(target_id)
+			if target_pos == Vector3.INF or Builder.flat_distance(avatar.net_position, target_pos) > PlayerScript.SPLASH_REACH + REACH_SLACK:
+				return
+			var bucket := prop as WaterBucket
+			bucket.set_filled(false)
+			bucket.play_splash(target_pos)
+			builder.douse_target(target_id)
+
+
 func _drop_held(peer_id: int, prop_name: String = "") -> void:
 	var carried: Array = _held_by.get(peer_id, [])
 	# Convert String RPC argument to StringName so Array.has/erase matches prop.name.
@@ -1197,7 +1252,7 @@ func _carry_held_props() -> void:
 			_carry_last_pos[peer_id] = avatar.net_position
 
 		var forward: Vector3 = _carry_facing.get(peer_id, Vector3.FORWARD)
-		var slot := 0
+		var stack_y := 0.0
 		for prop_name in carried.duplicate():
 			var prop := builder.get_node_or_null(NodePath(String(prop_name))) as ResourceProp
 			if prop == null or prop.collected:
@@ -1206,8 +1261,8 @@ func _carry_held_props() -> void:
 			if prop is PlayerTorch:
 				(prop as PlayerTorch).carry_beside(avatar.net_position, forward)
 			else:
-				prop.carry_to(avatar.net_position + ResourceProp.carry_offset(slot, forward), forward)
-				slot += 1
+				prop.carry_to(avatar.net_position + ResourceProp.carry_offset_at(stack_y, forward), forward)
+				stack_y += prop.carry_stack_height()
 
 		if carried.is_empty():
 			_held_by.erase(peer_id)

@@ -66,6 +66,7 @@
 [ext_resource type="PackedScene" uid="uid://c7r3bitpg28y" path="res://scenes/ui/research_window.tscn" id="112_research_window"]
 [ext_resource type="Texture2D" uid="uid://b7xcu4jhpjpmd" path="res://scenes/ui/research_icon.svg" id="113_research_icon"]
 [ext_resource type="PackedScene" uid="uid://ccpxy6yghlkqk" path="res://scenes/torch.tscn" id="113_torch_prop"]
+[ext_resource type="PackedScene" path="res://scenes/bucket.tscn" id="129_bucket_prop"]
 [ext_resource type="PackedScene" uid="uid://6owo65b6sggj" path="res://scenes/ui/mobile_hud.tscn" id="114_mobile_hud"]
 [ext_resource type="PackedScene" uid="uid://33tjcvllqawm" path="res://scenes/ui/inventory_bar.tscn" id="115_inventory_bar"]
 [ext_resource type="Script" uid="uid://xe2loijthdk6" path="res://addons/GD-Sync/Scripts/Types/NodeInstantiator.gd" id="116_node_instantiator"]
@@ -2138,7 +2139,8 @@ hay_stockpile_sign = NodePath("../Base/HayStockpileSign")
 resource_prop_scenes = Dictionary[String, PackedScene]({
 "food": ExtResource("98_fruit_prop"),
 "hay": ExtResource("112_hay_prop"),
-"torch": ExtResource("113_torch_prop")
+"torch": ExtResource("113_torch_prop"),
+"bucket": ExtResource("129_bucket_prop")
 })
 arrival_boat_scene = ExtResource("7_gqmmt")
 

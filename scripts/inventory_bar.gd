@@ -11,6 +11,9 @@ const SLOT_COUNT := ResourceProp.MAX_PLAYER_CARRY
 ## resource_type -> icon shown in the slot instead of text (set in the scene). Types without an icon fall back to their name.
 @export var item_icons: Dictionary = {}
 
+const BUCKET_EMPTY_ICON := preload("res://sprites/bucket.svg")
+const BUCKET_FULL_ICON := preload("res://sprites/bucket_full.svg")
+
 @onready var _bar: HBoxContainer = $Bar
 @onready var _zone_actions: HBoxContainer = %ZoneEditActions
 @onready var _confirm_button: Button = %ConfirmButton
@@ -92,7 +95,11 @@ func _signature(builder: Builder, building: bool, carried: Array[String]) -> Str
 		for i in SLOT_COUNT:
 			unlocked += "1" if (start + i < builder._hotbar_count and builder.is_unlocked(start + i)) else "0"
 		return "build|%s|%d|%d|%d|%s" % [builder.structures != null, builder.hotbar_page, builder.index, builder._hotbar_count, unlocked]
-	return "carry|%d|%s" % [_active_slot, ",".join(carried)]
+	var bucket_states := ""
+	for i in SLOT_COUNT:
+		var prop = _carried_slots[i]
+		bucket_states += "1" if (prop is WaterBucket and (prop as WaterBucket).filled) else "0"
+	return "carry|%d|%s|%s" % [_active_slot, ",".join(carried), bucket_states]
 
 
 # Keeps each carried item in its assigned slot index so removing an item leaves its slot empty instead of shifting later
@@ -169,17 +176,25 @@ func _rebuild(builder: Builder, building: bool, carried: Array[String]) -> void:
 		var selected := i == _active_slot
 		if carried[i] != "":
 			var rtype: String = carried[i]
+			var prop = _carried_slots[i]
+			var is_full_bucket := prop is WaterBucket and (prop as WaterBucket).filled
 			var display := "Log" if rtype == "wood" else rtype.capitalize()
-			_slots[i].show_item(number, display, 0, selected, false, item_icons.get(rtype) as Texture2D)
+			var icon: Texture2D = item_icons.get(rtype) as Texture2D
+			if rtype == "bucket":
+				icon = BUCKET_FULL_ICON if is_full_bucket else BUCKET_EMPTY_ICON
+				display = "Water" if is_full_bucket else "Bucket"
+			_slots[i].show_item(number, display, 0, selected, false, icon)
 			match rtype:
 				"wood":
 					_slots[i].tooltip_text = "Log — drop in Log stockpile [Q]"
 				"food":
-					_slots[i].tooltip_text = "Food — drop in Food stockpile [Q]"
+					_slots[i].tooltip_text = "Food — [E] to eat, [Q] to drop"
 				"hay":
 					_slots[i].tooltip_text = "Hay — drop in Hay stockpile [Q]"
 				"torch":
 					_slots[i].tooltip_text = "Torch — hold [I] by a flame to light, [Q] to throw away"
+				"bucket":
+					_slots[i].tooltip_text = "Full bucket — [E] to drink or splash fire, [Q] to drop" if is_full_bucket else "Bucket — dip in water to fill, [Q] to drop"
 				_:
 					_slots[i].tooltip_text = display
 		else:

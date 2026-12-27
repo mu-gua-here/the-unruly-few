@@ -176,23 +176,7 @@ func _player_within(distance: float) -> bool:
 	return player.global_position.distance_to(global_position) <= distance
 
 func _is_closest_board_in_reach() -> bool:
-	var player = Globals.player
-	if player == null:
-		return false
-	var p_pos: Vector3 = player.global_position
-	var my_dist_sq := p_pos.distance_squared_to(global_position)
-	if my_dist_sq > reach * reach:
-		return false
-	for group in ["policy_board", "feedback_board"]:
-		for node in get_tree().get_nodes_in_group(group):
-			if node == self or not (node is Node3D) or not is_instance_valid(node):
-				continue
-			var other := node as Node3D
-			var other_reach: float = float(other.get("reach")) if other.get("reach") != null else 0.0
-			var other_dist_sq := p_pos.distance_squared_to(other.global_position)
-			if other_dist_sq <= other_reach * other_reach and other_dist_sq < my_dist_sq:
-				return false
-	return true
+	return NoticeBoard.is_closest_board_in_reach(self, reach)
 
 func _update_prompt() -> void:
 	var shown := _prompt_alpha > 0.01

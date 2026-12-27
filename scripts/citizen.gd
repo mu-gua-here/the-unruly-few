@@ -56,6 +56,18 @@ var net_job := ""
 var net_happiness := 50.0
 var net_approval := 50.0
 var net_hunger := 100.0
+var net_thirst := 100.0
+
+const THIRSTY_BELOW := 50.0
+const DRINK_REACH := 2.5
+const HAND_DRINK_RATE := 20.0 # thirst per second, scooping at the shore
+const BUCKET_SEARCH_RADIUS := 25.0
+const DRINK_GIVE_UP_TIME := 90.0
+var _drinking := false # only meaningful while is_eating: a drink shares all of a meal's task handling
+var _drink_target := Vector3.INF
+var _drink_bucket: WaterBucket
+var _drink_elapsed := 0.0
+var _drink_retry_timer := 0.0
 var net_energy := 100.0
 var net_health := 100.0
 var net_hostile := false
@@ -147,6 +159,14 @@ const HAUL_CHECK_INTERVAL := 1.0 # how often an idle hauler looks for another lo
 const LOG_CHAIN_RADIUS := 8.0 # a chopper keeps pushing logs lying this close to the tree they felled
 var _haul_timer := 0.0
 var _chain_origin := Vector3.INF # where the tree a chopper just felled stood (INF = any log will do)
+
+# Fetching water: carry an empty WaterBucket to the nearest shore, fill it, and set it down.
+var is_fetching_water: bool = false
+const FETCH_WATER_TIMEOUT := 90.0
+var _fetch_water_bucket: WaterBucket = null
+var _fetch_water_shore := Vector3.INF
+var _fetch_water_elapsed := 0.0
+var _fetch_water_repath_timer := 0.0
 
 # Reproduction: while health AND hunger (well fed) stay above Builder.birth_min_stat, in-game days pile up here; reaching
 # Builder.birth_interval_days is a chance of a child (see Builder.try_birth). Dropping to the threshold or below starts over.
@@ -389,6 +409,7 @@ func _physics_process(delta):
 	_tick_work_updates(delta)
 	_update_pushing(delta)
 	_update_hauling(delta)
+	_update_fetching_water(delta)
 	_update_job(delta)
 	_update_reproduction()
 	
@@ -456,7 +477,7 @@ func _physics_process(delta):
 	
 	# Wander timer (skipped while actively gathering, building, pushing, eating or resting)
 	_stand_still_timer = maxf(_stand_still_timer - delta, 0.0)
-	if not is_gathering and not is_building and not is_pushing and not is_eating and not is_foraging and not is_burying and not is_clearing_stump and not is_heading_to_rest and not is_resting and not is_going_to_position and not is_going_to_zone:
+	if not is_gathering and not is_building and not is_pushing and not is_eating and not is_foraging and not is_burying and not is_clearing_stump and not is_heading_to_rest and not is_resting and not is_going_to_position and not is_going_to_zone and not is_fetching_water:
 		if not is_wandering:
 			idle_timer -= delta # counts down every frame they stand idle; at 0 wander_ready() lets the innate stroll start (see _update_policies)
 		wander_timer -= delta
@@ -561,7 +582,7 @@ func _physics_process(delta):
 		_spend_travel_energy(delta * effort, swimming) # walking tires, swimming more so
 	
 	# Walking, working, shoving or carrying is activity; anything else is idle and slowly recharges energy (Carrier.is_active)
-	is_active = wanted.length() > 0.0 or is_gathering or is_building or is_pushing or is_going_to_position or is_going_to_zone or is_wandering or not _carried.is_empty()
+	is_active = wanted.length() > 0.0 or is_gathering or is_building or is_pushing or is_fetching_water or is_going_to_position or is_going_to_zone or is_wandering or not _carried.is_empty()
 	_tick_vitals(delta) # hunger burns, healing costs hunger, starving / exhaustion hurt, sleeping (fast) or idling (slowly) recharges energy (carrier.gd)
 	
 	_before_slide()
@@ -897,6 +918,7 @@ func start_destroying(id: String, mode: int, standing := false) -> bool:
 	_warned_unreachable = false
 	_unreachable_time = 0.0
 	is_hauling = false
+	_clear_fetching_water()
 	is_going_to_position = false
 	is_going_to_zone = false
 	is_wandering = false
@@ -1121,6 +1143,7 @@ func _start_fruit_run(target_id := "") -> bool:
 		return false
 	is_gathering = false
 	is_hauling = false
+	_clear_fetching_water()
 	is_going_to_position = false
 	is_going_to_zone = false
 	is_wandering = false
@@ -1288,14 +1311,17 @@ func _hold_carried() -> void:
 		var held_prop := _carried[i] as ResourceProp
 		if not is_instance_valid(held_prop) or held_prop.collected:
 			_carried.remove_at(i)
-	if not is_pushing and not (is_building and _building_courier):
+	if not is_pushing and not (is_building and _building_courier) and not is_fetching_water:
 		_drop_carried()
 		return
 	var flat_velocity := Vector3(velocity.x, 0.0, velocity.z)
 	if flat_velocity.length() > 0.1:
 		_carry_forward = flat_velocity.normalized() # carried in front of them, the way they are walking
+	var stack_y := 0.0
 	for i in _carried.size():
-		(_carried[i] as ResourceProp).carry_to(global_position + ResourceProp.carry_offset(i, _carry_forward), _carry_forward, self)
+		var prop := _carried[i] as ResourceProp
+		prop.carry_to(global_position + ResourceProp.carry_offset_at(stack_y, _carry_forward), _carry_forward, self)
+		stack_y += prop.carry_stack_height()
 
 func _drop_carried(into_stockpile: bool = false) -> void:
 	var to_drop: Array[ResourceProp] = []
@@ -1322,6 +1348,7 @@ func _start_hauling(prop_name: String = "") -> void:
 	_manual_foraging = false
 	_forage_target_id = ""
 	is_hauling = true
+	_clear_fetching_water()
 	is_going_to_position = false
 	is_going_to_zone = false
 	is_gathering = false # leave the tree
@@ -1346,10 +1373,136 @@ func _update_hauling(delta: float) -> void:
 	_haul_timer = HAUL_CHECK_INTERVAL
 	_start_pushing_nearest_prop()
 
+# --- Fetching water -------------------------------------------------------
+
+func _clear_fetching_water() -> void:
+	is_fetching_water = false
+	_fetch_water_bucket = null
+	_fetch_water_shore = Vector3.INF
+	_fetch_water_elapsed = 0.0
+	_fetch_water_repath_timer = 0.0
+
+func _nearest_empty_bucket() -> WaterBucket:
+	if builder == null:
+		return null
+	var best: WaterBucket = null
+	var best_dist := INF
+	for node in builder.prop_snapshot():
+		if not (node is WaterBucket):
+			continue
+		var bucket := node as WaterBucket
+		if not is_instance_valid(bucket) or bucket.filled or bucket.collected or bucket.held or not bucket.can_be_grabbed():
+			continue
+		var d := Builder.flat_distance(global_position, bucket.global_position)
+		if d < best_dist:
+			best_dist = d
+			best = bucket
+	return best
+
+func start_fetching_water(bucket_name: String = "") -> bool:
+	if builder == null or collapsed or is_puppet:
+		return false
+	var bucket: WaterBucket = null
+	for node in _carried:
+		if node is WaterBucket and is_instance_valid(node) and not (node as WaterBucket).filled:
+			bucket = node as WaterBucket
+			break
+	if bucket == null and bucket_name != "":
+		var target: Node = builder.get_node_or_null(NodePath(bucket_name))
+		if target is WaterBucket and is_instance_valid(target):
+			var b := target as WaterBucket
+			if not b.filled and not b.collected and not b.held and b.can_be_grabbed():
+				bucket = b
+	if bucket == null:
+		bucket = _nearest_empty_bucket()
+	if bucket == null:
+		PolicyEngine.last_failure = "No empty bucket available."
+		return false
+	var shore: Vector3 = builder.nearest_shore_point(global_position)
+	if shore == Vector3.INF:
+		PolicyEngine.last_failure = "No water nearby."
+		return false
+	if is_resting or is_heading_to_rest:
+		_stop_resting(0.0)
+	if is_eating:
+		_stop_eating(0.0)
+	_manual_foraging = false
+	_forage_target_id = ""
+	is_gathering = false
+	is_building = false
+	is_pushing = false
+	push_target = null
+	is_hauling = false
+	is_going_to_position = false
+	is_going_to_zone = false
+	is_wandering = false
+	is_fetching_water = true
+	_fetch_water_bucket = bucket
+	_fetch_water_shore = shore
+	_fetch_water_elapsed = 0.0
+	_fetch_water_repath_timer = PUSH_REPATH_INTERVAL
+	if _carried.has(bucket):
+		set_new_destination(shore)
+	else:
+		set_new_destination(bucket.global_position)
+	return true
+
+func _update_fetching_water(delta: float) -> void:
+	if not is_fetching_water:
+		return
+	if builder == null or collapsed:
+		_clear_fetching_water()
+		return
+	_hold_carried()
+	_fetch_water_elapsed += delta
+	if _fetch_water_elapsed > FETCH_WATER_TIMEOUT:
+		_drop_carried()
+		_clear_fetching_water()
+		return
+	if not is_instance_valid(_fetch_water_bucket) or _fetch_water_bucket.collected:
+		_clear_fetching_water()
+		return
+	if _fetch_water_bucket.filled:
+		if _carried.has(_fetch_water_bucket):
+			_drop_carried()
+		_clear_fetching_water()
+		return
+	_fetch_water_repath_timer -= delta
+	if not _carried.has(_fetch_water_bucket):
+		if _fetch_water_bucket.held:
+			_clear_fetching_water()
+			return
+		if _fetch_water_repath_timer <= 0.0:
+			_fetch_water_repath_timer = PUSH_REPATH_INTERVAL
+			set_new_destination(_fetch_water_bucket.global_position)
+		if global_position.distance_to(_fetch_water_bucket.global_position) <= FRUIT_GRAB_REACH:
+			if _fetch_water_bucket.can_be_grabbed():
+				_fetch_water_bucket.grab()
+				_carried.append(_fetch_water_bucket)
+				_fetch_water_shore = builder.nearest_shore_point(global_position)
+				if _fetch_water_shore == Vector3.INF:
+					_drop_carried()
+					_clear_fetching_water()
+					return
+				_fetch_water_repath_timer = PUSH_REPATH_INTERVAL
+				set_new_destination(_fetch_water_shore)
+		return
+	if _fetch_water_repath_timer <= 0.0:
+		_fetch_water_repath_timer = PUSH_REPATH_INTERVAL
+		set_new_destination(_fetch_water_shore)
+	if is_in_fluid() or WaterBucket.under_water(self, _fetch_water_bucket.global_position) or Builder.flat_distance(global_position, _fetch_water_shore) <= DRINK_REACH:
+		_fetch_water_bucket.set_filled(true)
+		_drop_carried()
+		_clear_fetching_water()
+
 # --- Eating ---------------------------------------------------------------
 
 func _update_eating(delta: float) -> void:
 	if builder == null:
+		return
+	_drink_retry_timer = maxf(_drink_retry_timer - delta, 0.0)
+	if is_eating and _drinking:
+		_update_drinking(delta)
 		return
 	if not is_eating:
 		_eat_retry_timer = maxf(_eat_retry_timer - delta, 0.0)
@@ -1375,6 +1528,65 @@ func _update_eating(delta: float) -> void:
 func start_eating() -> bool:
 	if is_eating or collapsed or builder == null or hunger >= builder.hungry_below or not builder.has_food():
 		return false
+	_begin_meal()
+	_drinking = false
+	set_new_destination(builder.nearest_zone_point(ZoneMap.Type.FOOD_STOCKPILE, global_position))
+	return true
+
+## Walk to a full bucket lying nearby, else to the shore, and drink.
+func start_drinking() -> bool:
+	if is_eating or collapsed or builder == null or thirst >= THIRSTY_BELOW or _drink_retry_timer > 0.0:
+		return false
+	_drink_bucket = _nearest_full_bucket(BUCKET_SEARCH_RADIUS)
+	_drink_target = _drink_bucket.global_position if _drink_bucket != null else builder.nearest_shore_point(global_position)
+	if _drink_target == Vector3.INF:
+		_drink_retry_timer = 10.0
+		return false
+	cancel_innate_tasks()
+	_begin_meal()
+	_drop_tasks_for_food()
+	_drinking = true
+	_drink_elapsed = 0.0
+	set_new_destination(_drink_target)
+	return true
+
+func _update_drinking(delta: float) -> void:
+	_drink_elapsed += delta
+	if _drink_elapsed > DRINK_GIVE_UP_TIME:
+		_drink_retry_timer = 30.0
+		_stop_eating(0.0)
+		return
+	if _drink_bucket != null:
+		if not is_instance_valid(_drink_bucket) or not _drink_bucket.filled or _drink_bucket.held:
+			_drink_bucket = null # somebody else got it: head for the shore instead
+			_drink_target = builder.nearest_shore_point(global_position)
+			if _drink_target == Vector3.INF:
+				_drink_retry_timer = 10.0
+				_stop_eating(0.0)
+			else:
+				set_new_destination(_drink_target)
+		elif Builder.flat_distance(global_position, _drink_bucket.global_position) <= DRINK_REACH:
+			_drink_bucket.set_filled(false)
+			thirst = 100.0
+			_stop_eating(0.0)
+	elif is_in_fluid() or Builder.flat_distance(global_position, _drink_target) <= DRINK_REACH:
+		thirst += HAND_DRINK_RATE * delta
+		if thirst >= 99.0:
+			_stop_eating(0.0)
+
+func _nearest_full_bucket(radius: float) -> WaterBucket:
+	var best: WaterBucket = null
+	var best_distance := radius
+	for prop in builder.prop_snapshot():
+		if is_instance_valid(prop) and prop is WaterBucket and prop.filled and not prop.held and not prop.collected:
+			var distance := Builder.flat_distance(global_position, prop.global_position)
+			if distance < best_distance:
+				best = prop
+				best_distance = distance
+	return best
+
+## Remember what to go back to and put it aside, for a meal or a drink
+func _begin_meal() -> void:
 	if _eat_resume_hint != "":
 		_eat_resume = _eat_resume_hint
 	elif is_resting or is_heading_to_rest:
@@ -1397,8 +1609,6 @@ func start_eating() -> bool:
 	is_eating = true
 	_eat_elapsed = 0.0
 	_eat_bite_timer = 0.0
-	set_new_destination(builder.nearest_zone_point(ZoneMap.Type.FOOD_STOCKPILE, global_position))
-	return true
 
 func _stop_eating(retry_delay: float) -> void:
 	is_eating = false
@@ -1426,6 +1636,7 @@ func _start_building(site_id: String) -> void:
 	_manual_foraging = false
 	_forage_target_id = ""
 	is_hauling = false # an explicit site assignment replaces a hauling task
+	_clear_fetching_water()
 	is_going_to_position = false
 	_building_courier = false
 	_building_courier_timer = 0.0
@@ -2037,11 +2248,11 @@ func stand_still(seconds: float) -> void:
 # Situation getters read by PolicyEngine's citizen fields, and the actions its default traditions run.
 
 func is_busy() -> bool:
-	return is_gathering or is_building or is_pushing or is_eating or is_foraging or is_burying or is_clearing_stump or is_reading_board or is_heading_to_rest or is_resting \
+	return is_gathering or is_building or is_pushing or is_fetching_water or is_eating or is_foraging or is_burying or is_clearing_stump or is_reading_board or is_heading_to_rest or is_resting \
 			or is_going_to_position or is_going_to_zone or is_chasing_player
 
 func task_name() -> String:
-	if is_eating: return "eating"
+	if is_eating: return "drinking" if _drinking else "eating"
 	if is_foraging: return "foraging"
 	if is_burying: return "burying"
 	if is_clearing_stump: return "clearing a stump"
@@ -2052,6 +2263,7 @@ func task_name() -> String:
 	if is_pushing: return "pushing"
 	if is_building: return "building"
 	if is_gathering: return "gathering"
+	if is_fetching_water: return "fetching water"
 	if is_hauling: return "hauling"
 	if is_wandering: return "wandering"
 	return "idle"
@@ -2164,7 +2376,7 @@ func _update_wandering(delta: float) -> void:
 	if not is_wandering:
 		return
 	_wander_elapsed += delta
-	if is_gathering or is_building or is_pushing or is_eating or is_foraging or is_burying or is_clearing_stump or is_heading_to_rest or is_resting or is_going_to_position or is_chasing_player:
+	if is_gathering or is_building or is_pushing or is_fetching_water or is_eating or is_foraging or is_burying or is_clearing_stump or is_heading_to_rest or is_resting or is_going_to_position or is_chasing_player:
 		is_wandering = false # something else took over
 		return
 	if (_wander_elapsed > 0.5 and _navigation_ready() and nav_agent.is_navigation_finished()) or _wander_elapsed > WANDER_TIMEOUT:
@@ -2199,7 +2411,7 @@ func _update_going_to_zone(delta: float) -> void:
 	if not is_going_to_zone:
 		return
 	_go_zone_elapsed += delta
-	if is_gathering or is_building or is_pushing or is_eating or is_heading_to_rest or is_resting \
+	if is_gathering or is_building or is_pushing or is_fetching_water or is_eating or is_heading_to_rest or is_resting \
 			or is_going_to_position or is_chasing_player:
 		is_going_to_zone = false
 		return
@@ -2274,7 +2486,7 @@ func _update_going_to_position(delta: float) -> void:
 	if not is_going_to_position:
 		return
 	_go_elapsed += delta
-	if is_gathering or is_building or is_pushing or is_eating or is_heading_to_rest or is_resting:
+	if is_gathering or is_building or is_pushing or is_fetching_water or is_eating or is_heading_to_rest or is_resting:
 		is_going_to_position = false # something else took over
 		return
 	if not _has_nav_target and _near_navmesh and not _off_navmesh and _navigation_ready() and Time.get_ticks_msec() >= _nav_cooldown_until_ms:
@@ -2319,7 +2531,7 @@ func _update_reading_board(delta: float) -> void:
 		_update_uninformed_marker()
 
 func _update_policies(delta: float) -> void:
-	if manual_task and not (is_gathering or is_building or is_pushing or is_hauling or is_eating or is_heading_to_rest or is_resting or is_going_to_position or is_going_to_zone):
+	if manual_task and not (is_gathering or is_building or is_pushing or is_hauling or is_fetching_water or is_eating or is_heading_to_rest or is_resting or is_going_to_position or is_going_to_zone):
 		manual_task = false # the task the player gave them is finished
 	if is_reading_board:
 		return
@@ -2506,6 +2718,7 @@ func _drop_tasks_for_food() -> void:
 	push_target = null
 	_log_run = false
 	_fruit_delivering = false
+	_clear_fetching_water()
 	is_gathering = false
 	is_wandering = false
 
@@ -2516,6 +2729,13 @@ func _update_needs() -> bool:
 	if collapsed:
 		if hunger < builder.hungry_below:
 			_eat_what_is_at_hand(FOOD_SHARE_RADIUS) # out cold but food dropped beside them is still eaten (they used to starve asleep)
+		if thirst < THIRSTY_BELOW:
+			var bucket := _nearest_full_bucket(3.0)
+			if bucket != null:
+				bucket.set_filled(false)
+				thirst = 100.0
+			elif is_in_fluid():
+				thirst = 100.0
 		if energy < collapse_wake:
 			return true
 		_stop_resting(0.0)
@@ -2525,6 +2745,9 @@ func _update_needs() -> bool:
 	if is_eating:
 		return true
 	if is_foraging:
+		return true
+	# Thirst comes before food: same rule about not dropping a fresh order unless it is getting dangerous
+	if thirst < THIRSTY_BELOW and (thirst < starving_below or not (manual_task or is_busy())) and start_drinking():
 		return true
 	# A hungry citizen forages for itself when idle, or when starving (< starving_below) whatever it was told to do; a task the
 	# player just handed it is not abandoned for a snack.
@@ -2669,7 +2892,7 @@ func _on_death() -> void:
 		queue_free() # online copies follow the server, which decides what becomes of a body
 		return
 	if death_cause == "":
-		death_cause = "violence" if Time.get_ticks_msec() - _last_blow_msec < 5000 else ("starvation" if hunger < starving_below else "other")
+		death_cause = "violence" if Time.get_ticks_msec() - _last_blow_msec < 5000 else ("starvation" if hunger < starving_below or thirst < starving_below else "other")
 	is_corpse = true
 	_drop_carried()
 	is_gathering = false
@@ -2825,6 +3048,7 @@ func _collapse() -> void:
 	is_building = false
 	is_pushing = false
 	push_target = null
+	_clear_fetching_water()
 	is_eating = false
 	_eat_resume = ""
 	is_going_to_position = false
@@ -2951,6 +3175,7 @@ var _shown_name := "\n" # impossible name, so the first update always draws
 var _shown_health := -1
 var _shown_hunger := -1
 var _shown_energy := -1
+var _shown_thirst := -1
 
 ## Keeps the floating nameplate in step with the citizen. Only touches it when a value actually changed
 ## (each bar is a small viewport, so redrawing them every frame for every citizen would be wasteful).
@@ -2967,11 +3192,13 @@ func _update_nameplate() -> void:
 	var health_pct := roundi(health / maxf(max_health, 1.0) * 100.0)
 	var hunger_pct := roundi(hunger)
 	var energy_pct := roundi(energy)
-	if health_pct != _shown_health or hunger_pct != _shown_hunger or energy_pct != _shown_energy:
+	var thirst_pct := roundi(thirst)
+	if health_pct != _shown_health or hunger_pct != _shown_hunger or energy_pct != _shown_energy or thirst_pct != _shown_thirst:
+		_shown_thirst = thirst_pct
 		_shown_health = health_pct
 		_shown_hunger = hunger_pct
 		_shown_energy = energy_pct
-		nameplate.set_stats(health_pct, hunger_pct, energy_pct)
+		nameplate.set_stats(health_pct, hunger_pct, energy_pct, thirst_pct)
 
 func _update_visual_facing(delta: float) -> void:
 	var dir := Vector3(velocity.x, 0.0, velocity.z)
@@ -3237,7 +3464,7 @@ func strike_reason() -> String:
 
 ## Working for the player / the rules (a job, a build, a shove, a haul, a walk somebody ordered); not their own needs
 func _is_working_for_player() -> bool:
-	return is_gathering or is_building or is_pushing or is_hauling or is_going_to_position or is_going_to_zone
+	return is_gathering or is_building or is_pushing or is_hauling or is_fetching_water or is_going_to_position or is_going_to_zone
 
 ## Downs tools: the work flags are cleared (what they carry stays in their arms) and they stand about until something else takes them
 func _stop_working() -> void:
@@ -3246,6 +3473,7 @@ func _stop_working() -> void:
 	is_pushing = false
 	push_target = null
 	is_hauling = false
+	_clear_fetching_water()
 	is_going_to_position = false
 	is_going_to_zone = false
 	_log_run = false
@@ -3379,6 +3607,7 @@ func _publish_net_state(delta: float) -> void:
 	net_happiness = snappedf(data.happiness, 0.1)
 	net_approval = snappedf(data.approval, 0.1)
 	net_hunger = snappedf(hunger, 0.1)
+	net_thirst = snappedf(thirst, 0.1)
 	net_energy = snappedf(energy, 0.1)
 	net_health = snappedf(health, 0.1)
 	net_hostile = is_chasing_player
@@ -3422,6 +3651,7 @@ func _puppet_process(delta: float) -> void:
 	data.happiness = net_happiness
 	data.approval = net_approval
 	hunger = net_hunger
+	thirst = net_thirst
 	energy = net_energy
 	health = maxf(net_health, 0.01) # not 0: that would run the death logic here, the host decides who dies
 	is_chasing_player = net_hostile

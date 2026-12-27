@@ -5,9 +5,9 @@
 
 [sub_resource type="PhysicsMaterial" id="PhysMat_torch"]
 
-[sub_resource type="CylinderShape3D" id="Shape_torch"]
-height = 0.9
+[sub_resource type="CapsuleShape3D" id="Shape_torch"]
 radius = 0.09
+height = 0.9
 
 [sub_resource type="StandardMaterial3D" id="Mat_stick"]
 albedo_color = Color(0.36, 0.22, 0.1, 1)

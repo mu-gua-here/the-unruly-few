@@ -38,6 +38,7 @@ func release(throw_velocity: Vector3 = Vector3.ZERO) -> void:
 	super.release(throw_velocity)
 	reaching = false
 	set_lit(false) # thrown away: the flame goes out
+	angular_velocity = Vector3(randf_range(-4.0, 4.0), randf_range(-1.5, 1.5), randf_range(-4.0, 4.0))
 
 
 func become_authoritative() -> void:

@@ -23,6 +23,7 @@ class_name Carrier
 signal health_changed(current: float, max: float)
 signal hunger_changed(current: float, max: float)
 signal energy_changed(current: float, max: float)
+signal thirst_changed(current: float, max: float)
 
 @export_category("Movement")
 @export var SPEED := 4.0
@@ -78,6 +79,17 @@ signal energy_changed(current: float, max: float)
 		hunger = clamped
 		hunger_changed.emit(hunger, 100.0)
 @export var hunger_dmg := 0.1
+## Thirst: 100 = quenched, 0 = parched (same direction as hunger). Drinking raises it; going dry hurts like starving.
+@export_range(0.0, 100.0) var thirst: float = 100.0:
+	set(value):
+		var clamped := clampf(value, 0.0, 100.0)
+		if clamped == thirst:
+			return
+		thirst = clamped
+		thirst_changed.emit(thirst, 100.0)
+@export var thirst_rate := 0.1
+@export var thirst_dmg := 0.1
+@export var slow_below_thirst := 50.0
 ## Health lost per second while exhausted (energy below exhausted_below), same pace as starving
 @export var exhaustion_dmg := 0.01
 ## Landing (or splashing down) faster than this (m/s) hurts. Damage = excess speed, halved in water.
@@ -204,6 +216,7 @@ func _on_death() -> void:
 ## here: whatever does the work (walking, gathering, building, jumping) pays for it where it happens.
 func _tick_vitals(delta: float) -> void:
 	hunger -= metabolism * delta
+	thirst -= thirst_rate * delta
 	if is_resting:
 		var change := rest_recharge * (indoor_sleep_mult if sleeping_in_shelter else outdoor_sleep_mult) * delta
 		energy += change
@@ -211,12 +224,14 @@ func _tick_vitals(delta: float) -> void:
 	else:
 		energy -= idle_energy * delta
 	# The body only mends itself when it is fed and not worn out; mending costs hunger
-	if health < max_health and hunger > starving_below and energy > exhausted_below:
+	if health < max_health and hunger > starving_below and thirst > starving_below and energy > exhausted_below:
 		health += heal_rate * delta
 		hunger -= heal_hunger * delta
 	if hunger < starving_below:
 		# Reduce health more as more hungry
 		health -= 0.01 * pow(starving_below - hunger, 2) * (hunger_dmg * delta)
+	if thirst < starving_below:
+		health -= 0.01 * pow(starving_below - thirst, 2) * (thirst_dmg * delta)
 	if energy < exhausted_below:
 		health -= 0.01 * pow(exhausted_below - energy, 2) * (exhaustion_dmg * delta) * delta
 
@@ -235,7 +250,8 @@ func _vitality_mult() -> float:
 	var health_mult := clampf(smoothstep(0.0, 1.0, health / maxf(slow_below_health, 0.001)), 0.2, 1.0)
 	var hunger_mult := clampf(smoothstep(0.0, 1.0, hunger / maxf(slow_below_hunger, 0.001)), 0.2, 1.0)
 	var energy_mult := clampf(smoothstep(0.0, 1.0, energy / maxf(slow_below_energy, 0.001)), 0.2, 1.0)
-	return health_mult * hunger_mult * energy_mult
+	var thirst_mult := clampf(smoothstep(0.0, 1.0, thirst / maxf(slow_below_thirst, 0.001)), 0.2, 1.0)
+	return health_mult * hunger_mult * energy_mult * thirst_mult
 
 ## Mass of what is in the carrier's arms (kg). Player and Citizen override it: a log is heavy (ResourceProp.LOG_MASS)
 func _carried_mass() -> float:

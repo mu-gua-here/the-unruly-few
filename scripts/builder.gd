@@ -959,6 +959,8 @@ func zone_for_resource(resource_type: String) -> int:
 			return ZoneMap.Type.FOOD_STOCKPILE
 		"hay":
 			return ZoneMap.Type.HAY_STOCKPILE
+		"torch", "bucket":
+			return ZoneMap.Type.NONE # tools are not stored goods
 	return ZoneMap.Type.LOG_STOCKPILE
 
 # The board that stands at the stockpile a resource type is stored in (null if the scene has none)
@@ -1865,15 +1867,58 @@ func ignite_target(id: String) -> bool:
 	return true
 
 func extinguish_target(id: String) -> bool:
-	if not is_burning(id):
+	if not is_burning(id) or Globals.online_client:
 		return false
-	if Globals.online_client:
-		if Globals.world_sync != null:
-			Globals.world_sync.req_extinguish(id)
-		return true
 	_stop_fire(id)
 	_net("extinguish", [id])
 	return true
+
+## One bucket of water on a fire (server side). Big things need several before they are out.
+func douse_target(id: String) -> void:
+	if not is_burning(id) or Globals.online_client:
+		return
+	var fire := burning_targets[id] as StructureFire
+	if fire == null or fire.splashes_left <= 1:
+		extinguish_target(id)
+		return
+	fire.douse()
+	_net("douse", [id])
+
+# Land tiles that touch water, where a thirsty citizen can drink by hand. Worked out once, on first use.
+var _shore_points := PackedVector3Array()
+
+func nearest_shore_point(from: Vector3) -> Vector3:
+	if _shore_points.is_empty():
+		_collect_shore_points()
+	var best := Vector3.INF
+	var best_distance := INF
+	for point in _shore_points:
+		var distance := from.distance_squared_to(point)
+		if distance < best_distance and goal_on_main_island(point):
+			best = point
+			best_distance = distance
+	return best
+
+func _collect_shore_points() -> void:
+	var water := get_tree().get_first_node_in_group("water_body") as FluidArea3D
+	if water == null or ground == null or not world_physics_ready:
+		return
+	var columns := {} # Vector2i -> ground height there (NAN = open water)
+	for cell in ground.get_used_cells():
+		var key := Vector2i(cell.x, cell.z)
+		if not columns.has(key):
+			var at := ground.to_global(ground.map_to_local(cell))
+			var height := _terrain_height_or_nan(at)
+			var sea := water.get_surface_height(at)
+			columns[key] = height if height >= sea - ARRIVAL_WATERLINE_MARGIN else NAN
+	for key in columns:
+		if is_nan(columns[key]):
+			continue
+		for offset in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			if is_nan(columns.get(key + offset, NAN)):
+				var at := ground.to_global(ground.map_to_local(Vector3i(key.x, 0, key.y)))
+				_shore_points.append(Vector3(at.x, columns[key], at.z))
+				break
 
 func _fire_kind(id: String) -> String:
 	if construction_sites.has(id):
