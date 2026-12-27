@@ -143,6 +143,8 @@ func _execute_click_order(screen_pos: Vector2, world_pos: Vector3) -> bool:
 		# A loose log or fruit under the click: the citizen fetches that one (Action.ASSIGN_HAUL with the prop as its target)
 		var prop := _prop_at(screen_pos)
 		if prop != null:
+			if prop is WaterBucket and not (prop as WaterBucket).filled:
+				return PolicyEngine.execute(Action.new_fetch_water(), selected_citizen, String(prop.name))
 			return PolicyEngine.execute(Action.new_assign_haul(), selected_citizen, String(prop.name))
 		# A stump under the click comes before trees (its own collider, so surrounding trees can't claim the click): clear it
 		# (a task of its own, see Citizen.start_clearing_stump)
@@ -169,6 +171,8 @@ func _execute_click_order(screen_pos: Vector2, world_pos: Vector3) -> bool:
 				if Input.is_key_pressed(KEY_ALT) and clicked_node is Gatherable and clicked_node.is_pick_only():
 					return PolicyEngine.execute(Action.new_clear_bushes(), selected_citizen, id)
 				return PolicyEngine.execute(Action.new_assign_gather(), selected_citizen, id)
+		if WaterBucket.under_water(self, world_pos):
+			return PolicyEngine.execute(Action.new_fetch_water(), selected_citizen)
 	return _execute_go_to(world_pos)
 
 ## Orders the selected citizen to walk to a world position. Online the citizen lives on the server, so ask it to do this and
@@ -406,6 +410,8 @@ func _activity(c: Node3D) -> String:
 		return "Building"
 	if c.get("is_gathering") == true:
 		return "Gathering"
+	if c.get("is_fetching_water") == true:
+		return "Fetching water"
 	if c.get("is_pushing") == true:
 		return "Hauling"
 	if c.get("is_going_to_position") == true:

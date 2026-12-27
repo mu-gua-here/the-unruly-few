@@ -116,16 +116,20 @@ func _editor_open() -> bool:
 	return editor != null and editor.is_open()
 
 func _is_closest_board_in_reach() -> bool:
+	return is_closest_board_in_reach(self, reach)
+
+## True when the player is within `board`'s reach and no other board is nearer (shared with FeedbackBoard)
+static func is_closest_board_in_reach(board: Node3D, board_reach: float) -> bool:
 	var player = Globals.player
 	if player == null:
 		return false
 	var p_pos: Vector3 = player.global_position
-	var my_dist_sq := p_pos.distance_squared_to(global_position)
-	if my_dist_sq > reach * reach:
+	var my_dist_sq := p_pos.distance_squared_to(board.global_position)
+	if my_dist_sq > board_reach * board_reach:
 		return false
 	for group in ["policy_board", "feedback_board"]:
-		for node in get_tree().get_nodes_in_group(group):
-			if node == self or not (node is Node3D) or not is_instance_valid(node):
+		for node in board.get_tree().get_nodes_in_group(group):
+			if node == board or not (node is Node3D) or not is_instance_valid(node):
 				continue
 			var other := node as Node3D
 			var other_reach: float = float(other.get("reach")) if other.get("reach") != null else 0.0

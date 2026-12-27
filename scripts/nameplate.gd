@@ -28,7 +28,7 @@ func set_player_name(text: String) -> void:
 
 
 ## All values 0..100.
-func set_stats(health: float, hunger: float, energy: float) -> void:
+func set_stats(health: float, hunger: float, energy: float, _thirst: float = 100.0) -> void:
 	health_bar.set_progress(health / 100.0)
 	hunger_bar.set_progress(hunger / 100.0)
 	energy_bar.set_progress(energy / 100.0)

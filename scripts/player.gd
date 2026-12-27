@@ -117,6 +117,8 @@ func _place_start_torch() -> void:
 	if Globals.game_mode == "competitive":
 		torch_pos = spawn_point + Vector3(1.0, 1.5, 0.0)
 	builder.spawn_single_prop(torch_pos, "torch", 1, true)
+	for i in 3:
+		builder.spawn_single_prop(torch_pos + Vector3(-0.8 - i * 0.5, 0.0, 0.0), "bucket", 1, true)
 
 func _exit_tree() -> void:
 	Globals.clear_player(self)
@@ -268,6 +270,7 @@ func _physics_process(delta: float) -> void:
 			health = max_health
 		if hunger < max_hunger:
 			hunger = max_hunger
+		thirst = 100.0
 		if energy < max_energy:
 			energy = max_energy
 	else:
@@ -680,6 +683,7 @@ func _on_death() -> void:
 		velocity = Vector3.ZERO
 		health = max_health
 		hunger = max_hunger
+		thirst = 100.0
 		energy = max_energy
 		is_dead = false
 		return
@@ -717,6 +721,7 @@ func respawn() -> void:
 	velocity = Vector3.ZERO
 	health = max_health
 	hunger = max_hunger
+	thirst = 100.0
 	energy = max_energy
 	invuln_timer = maxf(invuln_time, 8.0) # spawn protection: see Builder.ARRIVAL_PROTECTION
 	is_dead = false
@@ -737,29 +742,32 @@ func _update_grab() -> void:
 			_held_props.remove_at(i) # collected / gone: the stack closes up
 	var carry_forward := Vector3.FORWARD.rotated(Vector3.UP, view_node.rotation.y) if view_node != null else Vector3.FORWARD # carried in front of the player (the way the camera looks)
 	var fp_amount: float = view_node.first_person_amount() if view_node != null and view_node.has_method("first_person_amount") else 0.0
-	var slot := 0 # the torch is held at the side, so it takes no place in the stack
+	var stack_y := 0.0 # the torch is held at the side, so it takes no place in the stack
 	for i in _held_props.size():
 		var prop := _held_props[i] as ResourceProp
 		if prop is PlayerTorch:
 			(prop as PlayerTorch).carry_beside(global_position, carry_forward, self)
 		else:
-			prop.carry_to(global_position + ResourceProp.carry_offset(slot, carry_forward, fp_amount), carry_forward, self)
-			slot += 1
+			prop.carry_to(global_position + ResourceProp.carry_offset_at(stack_y, carry_forward, fp_amount), carry_forward, self)
+			stack_y += prop.carry_stack_height()
 	if Globals.is_gameplay_input_blocked():
 		_set_grab_hint("")
 		return
 	_auto_drop_in_stockpile()
 	_auto_deliver_to_site()
-	_eat_held_fruit()
+	if is_in_fluid():
+		for held_prop in _held_props:
+			if held_prop is WaterBucket:
+				(held_prop as WaterBucket).set_filled(true)
 	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("drop") and not is_resting and not _held_props.is_empty():
 		var to_drop := _active_held_prop if (_active_held_prop != null and _held_props.has(_active_held_prop)) else (_held_props.back() as ResourceProp)
 		_held_props.erase(to_drop)
 		to_drop.visible = true
 		to_drop.release(Vector3(velocity.x, 0.0, velocity.z))
 	_update_pick_hover(false) # outlines the prop / bush under the cursor; a left click grabs it (_try_click_grab)
-	if _hover_burning_id != NO_ID and not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab") and not is_resting:
-		builder.extinguish_target(_hover_burning_id)
-	_set_carry_hint(("   [Q] Drop  (hold [Q]: all)" + ("   [C] Eat" if _holding_food() else "")) if not _held_props.is_empty() else "")
+	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab"):
+		use_active_item()
+	_set_carry_hint(("   [Q] Drop  (hold [Q]: all)" + _use_hint()) if not _held_props.is_empty() else "")
 
 ## The grab hint for whatever the cursor is over (drop_hint is non-empty while something is carried)
 func _set_carry_hint(drop_hint: String) -> void:
@@ -767,7 +775,7 @@ func _set_carry_hint(drop_hint: String) -> void:
 	if torch_hint != "":
 		_set_grab_hint(torch_hint + drop_hint)
 	elif _hover_burning_id != NO_ID:
-		_set_grab_hint("Click or [E] to put out fire%s" % drop_hint)
+		_set_grab_hint(("[E] Splash water%s" if _active_full_bucket() != null else "Needs a full water bucket%s") % drop_hint)
 	elif _hover_prop != null:
 		var item_name := String(_hover_prop.get_meta("resource_type", "")).replace("_", " ").capitalize()
 		if item_name == "":
@@ -780,27 +788,91 @@ func _set_carry_hint(drop_hint: String) -> void:
 	else:
 		_set_grab_hint("[Q] Drop" if drop_hint != "" else "")
 
-# Holding fruit: hold C to eat it right out of your hands, one bite per EAT_BITE_INTERVAL (offline / host only, like eating at the store)
-const EAT_HELD_KEY := KEY_C
-var _eat_held_timer := 0.0
-var mobile_eat_held := false
+# [E] uses whatever is in the selected inventory slot: food is eaten; a full bucket is splashed on a fire in reach,
+# otherwise drunk.
+const SPLASH_REACH := 4.5
+var _used_item_frame := -1 ## so the press that ate the last fruit does not also send us to sleep
 var mobile_bury_held := false
 var mobile_sleep_held := false
 
-func _eat_held_fruit() -> void:
-	if Globals.is_gameplay_input_blocked() or not (Input.is_key_pressed(EAT_HELD_KEY) or mobile_eat_held) or Globals.online_client or Globals.dev_mode or is_resting or hunger >= 100.0:
-		_eat_held_timer = 0.0
+func _usable_item() -> ResourceProp:
+	var prop := _active_held_prop
+	if prop == null or not is_instance_valid(prop) or prop.collected:
+		return null
+	var carried := _held_prop_names.has(String(prop.name)) if Globals.online_client else _held_props.has(prop)
+	return prop if carried else null
+
+func _active_full_bucket() -> WaterBucket:
+	var bucket := _usable_item() as WaterBucket
+	return bucket if bucket != null and bucket.filled else null
+
+func use_active_item() -> void:
+	if is_resting or is_dead or collapsed or builder == null:
 		return
-	_eat_held_timer -= get_physics_process_delta_time()
-	if _eat_held_timer > 0.0:
+	var prop := _usable_item()
+	if prop == null:
 		return
-	for i in range(_held_props.size() - 1, -1, -1):
-		var held_prop := _held_props[i] as ResourceProp
-		if is_instance_valid(held_prop) and String(held_prop.get_meta("resource_type", "")) == "food":
-			_eat_held_timer = EAT_BITE_INTERVAL
-			_held_props.remove_at(i)
-			hunger += builder.eat_held_prop(held_prop)
+	if prop is WaterBucket:
+		_use_bucket(prop as WaterBucket)
+	elif String(prop.get_meta("resource_type", "")) == "food" and hunger < 100.0 and not Globals.dev_mode:
+		_used_item_frame = Engine.get_physics_frames()
+		if Globals.online_client:
+			if Globals.world_sync == null:
+				return
+			_held_prop_names.erase(String(prop.name))
+			hunger += builder.food_hunger
+			Globals.world_sync.req_use(String(prop.name), "eat", "")
+		else:
+			_held_props.erase(prop)
+			hunger += builder.eat_held_prop(prop)
+
+func _use_bucket(bucket: WaterBucket) -> void:
+	if not bucket.filled:
+		return # it fills by itself once we wade in
+	var fire_id := _splash_target()
+	if fire_id == NO_ID and thirst >= 99.0:
+		return
+	_used_item_frame = Engine.get_physics_frames()
+	if fire_id != NO_ID:
+		bucket.play_splash(builder.get_target_position(fire_id))
+	else:
+		thirst = 100.0
+	if Globals.online_client:
+		if Globals.world_sync == null:
 			return
+		Globals.world_sync.req_use(String(bucket.name), "drink" if fire_id == NO_ID else "splash", fire_id)
+		bucket.set_filled(false)
+	else:
+		bucket.set_filled(false)
+		if fire_id != NO_ID:
+			builder.douse_target(fire_id)
+
+## The fire the cursor is on if it is close enough to splash, else the nearest one in reach
+func _splash_target() -> String:
+	if _hover_burning_id != NO_ID and builder.is_burning(_hover_burning_id) and Builder.flat_distance(global_position, builder.get_target_position(_hover_burning_id)) <= SPLASH_REACH:
+		return _hover_burning_id
+	var best := NO_ID
+	var best_distance := SPLASH_REACH
+	for id in builder.burning_targets:
+		var distance := Builder.flat_distance(global_position, builder.get_target_position(id))
+		if distance <= best_distance:
+			best = id
+			best_distance = distance
+	return best
+
+func _use_hint() -> String:
+	var prop := _usable_item()
+	if prop is WaterBucket:
+		if not (prop as WaterBucket).filled:
+			return "   Wade into water to fill"
+		return "   [E] Splash" if _splash_target() != NO_ID else "   [E] Drink"
+	if prop != null and String(prop.get_meta("resource_type", "")) == "food":
+		return "   [E] Eat"
+	return ""
+
+func mobile_use() -> void:
+	if not Globals.is_gameplay_input_blocked():
+		use_active_item()
 
 # A starving citizen next to you takes a fruit out of your arms (Citizen._take_food_from_nearby)
 func take_carried_food() -> ResourceProp:
@@ -812,12 +884,6 @@ func take_carried_food() -> ResourceProp:
 			_held_props.remove_at(i)
 			return held_prop
 	return null
-
-func _holding_food() -> bool:
-	for held_prop in _held_props:
-		if is_instance_valid(held_prop) and String(held_prop.get_meta("resource_type", "")) == "food":
-			return true
-	return false
 
 func _holding_log() -> bool:
 	for held_prop in _carried_props(Globals.online_client):
@@ -1044,8 +1110,8 @@ func _update_grab_online() -> void:
 		if held == null or held.collected:
 			_held_prop_names.remove_at(i) # it was collected (or is gone)
 	_update_pick_hover(true)
-	if _hover_burning_id != NO_ID and not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab") and not is_resting:
-		builder.extinguish_target(_hover_burning_id)
+	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("grab"):
+		use_active_item()
 	if not Globals.is_gameplay_input_blocked() and Input.is_action_just_pressed("drop") and not _held_prop_names.is_empty():
 		var drop_name := String(_active_held_prop.name) if (_active_held_prop != null and is_instance_valid(_active_held_prop) and _held_prop_names.has(String(_active_held_prop.name))) else String(_held_prop_names.back())
 		if _active_held_prop != null and is_instance_valid(_active_held_prop) and String(_active_held_prop.name) == drop_name:
@@ -1115,7 +1181,7 @@ func _set_grab_hint(text: String) -> void:
 	grab_hint.modulate.a = 1.0
 	grab_hint.visible = text != ""
 	grab_hint_label.text = text
-	var is_active_progress := text.contains("Igniting...") or text.contains("Lighting torch...") or text.contains("Burying...") or (text.contains("to sleep...") and _sleep_holding)
+	var is_active_progress := text.contains("Igniting...") or text.contains("Lighting torch...") or text.contains("Burying...") or _drop_all_timer > 0.0 or (text.contains("to sleep...") and _sleep_holding)
 	if text == "" or (not is_active_progress and _progress_arc != null and _progress_arc.progress > 0.0):
 		_set_progress_arc(0.0)
 
@@ -1170,16 +1236,8 @@ func _auto_deliver_to_site() -> void:
 # --- Hold the "drop" action (Q) to put down everything you are carrying at once; tap Q drops the top one ---
 const DROP_ALL_HOLD := 0.9 # seconds: long enough that dropping everything is never an accident
 var _drop_all_timer := 0.0
-var _drop_ring: DemolishRing3D # the arc over your head that fills while you hold the key (the demolish ring, reused)
-
 func _show_drop_ring(progress01: float) -> void:
-	if _drop_ring == null and builder != null and builder.demolish_ring_scene != null:
-		_drop_ring = builder.demolish_ring_scene.instantiate()
-		add_child(_drop_ring)
-		_drop_ring.position = Vector3(0.0, 2.4, 0.0)
-	if _drop_ring != null:
-		_drop_ring.visible = progress01 > 0.0
-		_drop_ring.set_progress(progress01)
+	_set_progress_arc(progress01)
 
 func _update_drop_all(delta: float) -> void:
 	var online := Globals.online_client
@@ -1320,7 +1378,7 @@ func _update_hut_sleep() -> void:
 		return
 	var holding := not (_held_prop_names.is_empty() if Globals.online_client else _held_props.is_empty())
 	var shelter_id: String = builder.nearby_shelter_id(global_position)
-	if shelter_id == NO_ID:
+	if shelter_id == NO_ID or _used_item_frame == Engine.get_physics_frames():
 		return
 	if holding:
 		if _sleep_msg_timer <= 0.0 and not _sleep_holding and _hover_prop == null and _hover_bush == null:
@@ -1414,7 +1472,7 @@ func mobile_context_actions() -> PackedStringArray:
 	var holding := not (_held_prop_names.is_empty() if online else _held_props.is_empty())
 	if holding:
 		out.append("drop")
-		if not online and not Globals.dev_mode and hunger < 100.0 and _holding_food():
+		if _use_hint().contains("[E]"):
 			out.append("eat")
 	elif builder.is_near_shelter(global_position) or (energy < max_energy * 0.5 and _sleep_block_reason() == ""):
 		out.append("sleep")
@@ -1518,8 +1576,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			if _can_pick_by_click():
 				var burning_id := _aimed_burning_target(Globals.aim_position())
-				if burning_id != NO_ID:
-					builder.extinguish_target(burning_id)
+				if burning_id != NO_ID and _active_full_bucket() != null:
+					use_active_item()
 					get_viewport().set_input_as_handled()
 					return
 			_try_start_work(Globals.aim_position())

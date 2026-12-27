@@ -19,6 +19,7 @@ class_name FluidArea3D
 @export var headroom := 2.0
 
 func _ready() -> void:
+	add_to_group("water_body")
 	if water_surface == null:
 		water_surface = _find_water_surface(get_tree().current_scene)
 	if water_surface == null:

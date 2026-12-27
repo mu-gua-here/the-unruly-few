@@ -114,16 +114,6 @@ func get_item_id(index: int) -> int:
 	return -1
 
 
-func get_item_text(index: int) -> String:
-	if index >= 0 and index < _items.size():
-		return String(_items[index]["label"])
-	return ""
-
-
-func get_selected_id() -> int:
-	return get_item_id(selected)
-
-
 func set_popup_text_color(color: Color) -> void:
 	_popup_text_color = color
 

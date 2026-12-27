@@ -59,7 +59,7 @@ func _ready() -> void:
 		_context_buttons["ignite"] = ignite_btn
 		_bind(ignite_btn, _on_ignite_button.bind(true), _on_ignite_button.bind(false))
 	_bind(_context_buttons["feedback"], _on_feedback_pressed)
-	_bind(_context_buttons["eat"], _set_player_flag.bind("mobile_eat_held", true), _set_player_flag.bind("mobile_eat_held", false))
+	_bind(_context_buttons["eat"], _on_use_pressed)
 	_bind(_context_buttons["bury"], _set_player_flag.bind("mobile_bury_held", true), _set_player_flag.bind("mobile_bury_held", false))
 	_bind(_context_buttons["sleep"], _on_sleep_button.bind(true), _on_sleep_button.bind(false))
 
@@ -174,7 +174,6 @@ func _cancel_all_holds() -> void:
 	_held.clear()
 	Input.action_release(&"player_jump")
 	Input.action_release(&"drop")
-	_set_player_flag("mobile_eat_held", false)
 	_set_player_flag("mobile_bury_held", false)
 	_on_ignite_button(false)
 	_on_sleep_button(false)
@@ -203,8 +202,6 @@ func _release_context(id: String) -> void:
 	match id:
 		"drop":
 			Input.action_release(&"drop")
-		"eat":
-			_set_player_flag("mobile_eat_held", false)
 		"bury":
 			_set_player_flag("mobile_bury_held", false)
 		"ignite":
@@ -288,6 +285,11 @@ func _feedback_board_in_reach() -> FeedbackBoard:
 func _on_attack_pressed() -> void:
 	if Globals.player != null and Globals.player.has_method("mobile_attack"):
 		Globals.player.call("mobile_attack")
+
+
+func _on_use_pressed() -> void:
+	if Globals.player != null and Globals.player.has_method("mobile_use"):
+		Globals.player.call("mobile_use")
 
 
 func _on_destroy_pressed() -> void:

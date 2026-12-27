@@ -49,18 +49,29 @@ const GRAB_ANIM_POP := 0.3 # extra scale at the peak of the hop (0.3 = 30% bigge
 ## `first_person` (0..1, View.first_person_amount()) moves the load down and to the right, below the eye line, so a big armful
 ## (hay) does not fill the player's own view.
 static func carry_offset(index: int, forward: Vector3 = Vector3.FORWARD, first_person := 0.0) -> Vector3:
+	return carry_offset_at(index * CARRY_SPACING, forward, first_person)
+
+static func carry_offset_at(stack_height: float, forward: Vector3 = Vector3.FORWARD, first_person := 0.0) -> Vector3:
 	var flat := Vector3(forward.x, 0.0, forward.z)
 	flat = flat.normalized() if flat.length() > 0.001 else Vector3.FORWARD
-	var offset := flat * CARRY_FORWARD + Vector3.UP * (CARRY_HEIGHT + index * CARRY_SPACING)
+	var offset := flat * CARRY_FORWARD + Vector3.UP * (CARRY_HEIGHT + stack_height)
 	if first_person > 0.0:
 		var right := flat.cross(Vector3.UP)
-		var low := flat * FP_CARRY_FORWARD + right * FP_CARRY_SIDE + Vector3.UP * (FP_CARRY_HEIGHT + index * FP_CARRY_SPACING)
+		var fp_stack := stack_height if stack_height > CARRY_SPACING * 1.5 else stack_height * (FP_CARRY_SPACING / CARRY_SPACING)
+		var low := flat * FP_CARRY_FORWARD + right * FP_CARRY_SIDE + Vector3.UP * (FP_CARRY_HEIGHT + fp_stack)
 		offset = offset.lerp(low, first_person)
 	return offset
 
+## Vertical space this prop takes in a carried stack (override for tall props like buckets).
+func carry_stack_height() -> float:
+	return CARRY_SPACING
+
 ## True for a log (a stacked resource type): heavy, see LOG_MASS
+func _owning_builder():
+	return get_meta("builder") if has_meta("builder") else null
+
 func is_log() -> bool:
-	var owning_builder = get_meta("builder", null)
+	var owning_builder = _owning_builder()
 	return owning_builder != null and owning_builder.is_stacked_type(String(get_meta("resource_type", "")))
 
 const LOG_MASS := 50.0 # kg a carried log adds to its carrier (a 50 kg carrier holding one moves at half speed, falls harder: Carrier._weight_factor)
@@ -155,6 +166,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.angular_velocity = state.angular_velocity.limit_length(MAX_ANGULAR_SPEED)
 
 func _physics_process(delta: float) -> void:
+	if Engine.is_editor_hint():
+		return
 	if is_puppet:
 		if _has_target and Engine.get_physics_frames() - predicted_frame > 1:
 			var t := 1.0 - exp(-PUPPET_SMOOTHING * delta)
@@ -168,10 +181,10 @@ func _physics_process(delta: float) -> void:
 		return # flying to its slot, or lying frozen on it: nothing to simulate
 	if not sleeping and contact_monitor and max_contacts_reported > 0:
 		PhysicsPush.solve_rigid_contacts(self) # loose props are shoved around like any physics body
-	var owning_builder = get_meta("builder", null)
+	var owning_builder = _owning_builder()
 	var resource_type := String(get_meta("resource_type", ""))
 	var in_stockpile: Variant = owning_builder != null and resource_type != "" and owning_builder.is_in_pile_block(resource_type, global_position)
-	if in_stockpile or resource_type == "torch":
+	if in_stockpile or resource_type == "torch" or resource_type == "bucket":
 		_reset_loose_despawn()
 	else:
 		_tick_loose_despawn(delta)
@@ -232,7 +245,7 @@ func _land_on_pile() -> void:
 	if has_meta("pile_popup_amount"):
 		remove_meta("pile_popup_amount")
 	if popup_amount != 0:
-		var owning_builder = get_meta("builder", null)
+		var owning_builder = _owning_builder()
 		if owning_builder != null and owning_builder.has_method("on_prop_collected"):
 			owning_builder.on_prop_collected(self, popup_amount)
 
@@ -248,7 +261,7 @@ func _leave_pile() -> void:
 		collision_layer = _pile_layer
 		collision_mask = _pile_mask
 	_set_contact_monitoring(_tracks_carrier_contacts)
-	var owning_builder = get_meta("builder", null)
+	var owning_builder = _owning_builder()
 	if owning_builder != null:
 		owning_builder.release_stack_slot(self)
 	in_pile = false
@@ -405,7 +418,7 @@ func release(throw_velocity: Vector3 = Vector3.ZERO) -> void:
 ## in front of them and may sit just over the tile's edge, so the pile claim does not re-check the prop's own position.)
 func drop_into_stockpile() -> void:
 	release(Vector3.ZERO)
-	var owning_builder = get_meta("builder", null)
+	var owning_builder = _owning_builder()
 	if owning_builder == null or collected or is_puppet:
 		return
 	if owning_builder.is_piled_type(String(get_meta("resource_type", ""))):
@@ -423,7 +436,7 @@ func _tick_loose_despawn(delta: float) -> void:
 	_loose_age += delta
 	var remaining := limit - _loose_age
 	if remaining <= 0.0:
-		if Globals.hosting_world and Globals.world_sync != null:
+		if Globals.get("hosting_world") == true and Globals.get("world_sync") != null:
 			Globals.world_sync.broadcast("prop_consume", [String(name)])
 		consume()
 		return

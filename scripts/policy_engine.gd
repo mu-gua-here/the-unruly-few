@@ -257,7 +257,7 @@ func execute(action: Action, subject, resolved_target = null) -> bool:
 		return false
 	# A hand-given order overrides what the citizen was doing on its own account (foraging, burying, clearing a stump)
 	if resolved_target != null and _is_citizen(subject) and subject.has_method("cancel_innate_tasks") and action != null \
-			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION, Action.Kind.CLEAR_BUSHES, Action.Kind.DEMOLISH_HOMES]):
+			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION, Action.Kind.CLEAR_BUSHES, Action.Kind.DEMOLISH_HOMES, Action.Kind.FETCH_WATER]):
 		subject.cancel_innate_tasks()
 	var ok := _dispatch(action, subject, resolved_target)
 	# A task the player handed a citizen by hand: ordinary policies leave that citizen alone until it is done.
@@ -267,7 +267,7 @@ func execute(action: Action, subject, resolved_target = null) -> bool:
 	if persistent_forage:
 		subject.manual_task = false
 	elif ok and resolved_target != null and _is_citizen(subject) and action != null \
-			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION, Action.Kind.CLEAR_BUSHES, Action.Kind.DEMOLISH_HOMES]):
+			and (Action.is_gather_action(action.kind) or action.kind in [Action.Kind.ASSIGN_BUILD_TASK, Action.Kind.ASSIGN_HAUL, Action.Kind.GO_TO_POSITION, Action.Kind.CLEAR_BUSHES, Action.Kind.DEMOLISH_HOMES, Action.Kind.FETCH_WATER]):
 		subject.manual_task = true
 	return ok
 
@@ -323,6 +323,9 @@ func _dispatch(action: Action, subject, resolved_target = null) -> bool:
 			if resolved_target is String and resolved_target != b.NO_ID:
 				return subject.start_destroying(resolved_target, subject.DESTROY_HOME, false)
 			return subject.start_demolishing_nearest_home()
+
+		Action.Kind.FETCH_WATER:
+			return _is_citizen(subject) and subject.has_method("start_fetching_water") and subject.start_fetching_water(resolved_target if resolved_target is String else "")
 
 		Action.Kind.ALLOW, Action.Kind.FORBID:
 			return false # permissions are read by is_permitted(); they are never "run"
